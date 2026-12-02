@@ -1,0 +1,411 @@
+package com.betterbgu.app.feature.videos
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.DownloadEntity
+import com.betterbgu.app.core.database.DownloadStatus
+import com.betterbgu.app.core.database.LectureEntity
+import com.betterbgu.app.core.database.WatchProgressEntity
+import com.betterbgu.app.core.download.DownloadCoordinator
+import com.betterbgu.app.core.download.DualStreamDownloadChoice
+import com.betterbgu.app.core.download.MediaStoreExporter
+import com.betterbgu.app.core.repository.MoodleRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class LectureSortOrder {
+    NEWEST_FIRST,
+    OLDEST_FIRST,
+}
+
+data class LectureRowItem(
+    val lecture: LectureEntity,
+    val progress: WatchProgressEntity?,
+    val downloads: List<DownloadEntity>,
+) {
+    val isWatched: Boolean get() = progress?.isWatched == true
+    val isDownloaded: Boolean get() = downloads.any { it.status == DownloadStatus.COMPLETED }
+    val activeDownload: DownloadEntity?
+        get() = downloads.firstOrNull {
+            it.status == DownloadStatus.DOWNLOADING ||
+                it.status == DownloadStatus.QUEUED ||
+                it.status == DownloadStatus.PAUSED
+        }
+    val completedPrimary: DownloadEntity?
+        get() = downloads.firstOrNull { it.status == DownloadStatus.COMPLETED }
+}
+
+sealed interface PendingDownloadPrompt {
+    data class StreamChoice(
+        val lectures: List<LectureEntity>,
+        val hasDualStream: Boolean,
+    ) : PendingDownloadPrompt
+
+    data class MeteredDataWarning(
+        val lectures: List<LectureEntity>,
+        val streamChoice: DualStreamDownloadChoice,
+    ) : PendingDownloadPrompt
+}
+
+data class CourseVideosUiState(
+    val course: CourseEntity? = null,
+    val lectures: List<LectureRowItem> = emptyList(),
+    val availableGroups: List<String> = emptyList(),
+    val availableLecturers: List<String> = emptyList(),
+    val searchQuery: String = "",
+    val unwatchedOnly: Boolean = false,
+    val downloadedOnly: Boolean = false,
+    val selectedGroup: String? = null,
+    val selectedLecturer: String? = null,
+    val sortOrder: LectureSortOrder = LectureSortOrder.NEWEST_FIRST,
+    val isSelectionMode: Boolean = false,
+    val selectedLectureIds: Set<Long> = emptySet(),
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+    val snackbarMessage: String? = null,
+    val pendingPrompt: PendingDownloadPrompt? = null,
+)
+
+class CourseVideosViewModel(
+    private val courseId: Long,
+    private val repository: MoodleRepository,
+    private val downloadCoordinator: DownloadCoordinator,
+    private val mediaStoreExporter: MediaStoreExporter,
+) : ViewModel() {
+
+    private val searchQuery = MutableStateFlow("")
+    private val unwatchedOnly = MutableStateFlow(false)
+    private val downloadedOnly = MutableStateFlow(false)
+    private val selectedGroup = MutableStateFlow<String?>(null)
+    private val selectedLecturer = MutableStateFlow<String?>(null)
+    private val sortOrder = MutableStateFlow(LectureSortOrder.NEWEST_FIRST)
+    private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val selectionMode = MutableStateFlow(false)
+    private val isRefreshing = MutableStateFlow(false)
+    private val errorMessage = MutableStateFlow<String?>(null)
+    private val snackbarMessage = MutableStateFlow<String?>(null)
+    private val pendingPrompt = MutableStateFlow<PendingDownloadPrompt?>(null)
+
+    private data class FilterState(
+        val query: String,
+        val unwatchedOnly: Boolean,
+        val downloadedOnly: Boolean,
+        val group: String?,
+        val lecturer: String?,
+        val sort: LectureSortOrder,
+    )
+
+    private val filterFlow = combine(
+        searchQuery,
+        unwatchedOnly,
+        downloadedOnly,
+        selectedGroup,
+        selectedLecturer,
+    ) { query, unwatched, downloaded, group, lecturer ->
+        FilterState(query, unwatched, downloaded, group, lecturer, LectureSortOrder.NEWEST_FIRST)
+    }.combine(sortOrder) { state, sort ->
+        state.copy(sort = sort)
+    }
+
+    private val selectionFlow = combine(selectionMode, selectedIds) { mode, ids -> mode to ids }
+    private val transientFlow = combine(isRefreshing, errorMessage, snackbarMessage, pendingPrompt) { r, e, s, p ->
+        TransientState(r, e, s, p)
+    }
+
+    private data class TransientState(
+        val isRefreshing: Boolean,
+        val errorMessage: String?,
+        val snackbarMessage: String?,
+        val pendingPrompt: PendingDownloadPrompt?,
+    )
+
+    private val dataFlow = combine(
+        repository.observeCourse(courseId),
+        repository.observeLecturesForCourse(courseId),
+        repository.observeWatchProgressForCourse(courseId),
+        downloadCoordinator.observeDownloadsForCourse(courseId),
+    ) { course, lectures, progressList, downloads ->
+        val progressByLecture = progressList.associateBy { it.lectureId }
+        val downloadsByLecture = downloads.groupBy { it.lectureId }
+        val rows = lectures.map { lecture ->
+            LectureRowItem(
+                lecture = lecture,
+                progress = progressByLecture[lecture.id],
+                downloads = downloadsByLecture[lecture.id].orEmpty(),
+            )
+        }
+        course to rows
+    }
+
+    val uiState: StateFlow<CourseVideosUiState> = combine(
+        dataFlow,
+        filterFlow,
+        selectionFlow,
+        transientFlow,
+    ) { (course, allRows), filters, (inSelection, ids), transient ->
+        val groups = allRows.map { it.lecture.groupName }.filter { it.isNotBlank() }.distinct().sorted()
+        val lecturers = allRows.map { it.lecture.lecturer }.filter { it.isNotBlank() }.distinct().sorted()
+
+        val q = filters.query.trim()
+        val filtered = allRows.filter { row ->
+            if (filters.unwatchedOnly && row.isWatched) return@filter false
+            if (filters.downloadedOnly && !row.isDownloaded) return@filter false
+            if (filters.group != null && row.lecture.groupName != filters.group) return@filter false
+            if (filters.lecturer != null && row.lecture.lecturer != filters.lecturer) return@filter false
+            if (q.isNotEmpty()) {
+                val matches = row.lecture.title.contains(q, ignoreCase = true) ||
+                    row.lecture.lecturer.contains(q, ignoreCase = true) ||
+                    row.lecture.groupName.contains(q, ignoreCase = true) ||
+                    row.lecture.createdDateText.contains(q, ignoreCase = true)
+                if (!matches) return@filter false
+            }
+            true
+        }
+
+        val sorted = when (filters.sort) {
+            LectureSortOrder.NEWEST_FIRST -> filtered.sortedWith(
+                compareByDescending<LectureRowItem> { it.lecture.createdAtEpochMs }
+                    .thenBy { it.lecture.orderIndex },
+            )
+            LectureSortOrder.OLDEST_FIRST -> filtered.sortedWith(
+                compareBy<LectureRowItem> {
+                    if (it.lecture.createdAtEpochMs > 0L) it.lecture.createdAtEpochMs else Long.MAX_VALUE
+                }.thenByDescending { it.lecture.orderIndex },
+            )
+        }
+
+        CourseVideosUiState(
+            course = course,
+            lectures = sorted,
+            availableGroups = groups,
+            availableLecturers = lecturers,
+            searchQuery = filters.query,
+            unwatchedOnly = filters.unwatchedOnly,
+            downloadedOnly = filters.downloadedOnly,
+            selectedGroup = filters.group,
+            selectedLecturer = filters.lecturer,
+            sortOrder = filters.sort,
+            isSelectionMode = inSelection,
+            selectedLectureIds = ids,
+            isRefreshing = transient.isRefreshing,
+            errorMessage = transient.errorMessage,
+            snackbarMessage = transient.snackbarMessage,
+            pendingPrompt = transient.pendingPrompt,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = CourseVideosUiState(),
+    )
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            isRefreshing.value = true
+            errorMessage.value = null
+            repository.refreshCourseLectures(courseId).onFailure { err ->
+                errorMessage.value = err.message ?: "Offline — showing cached lectures"
+            }
+            isRefreshing.value = false
+        }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        searchQuery.value = query
+    }
+
+    fun toggleUnwatchedOnly() {
+        unwatchedOnly.value = !unwatchedOnly.value
+    }
+
+    fun toggleDownloadedOnly() {
+        downloadedOnly.value = !downloadedOnly.value
+    }
+
+    fun selectGroup(group: String?) {
+        selectedGroup.value = group
+    }
+
+    fun selectLecturer(lecturer: String?) {
+        selectedLecturer.value = lecturer
+    }
+
+    fun toggleSortOrder() {
+        sortOrder.value = if (sortOrder.value == LectureSortOrder.NEWEST_FIRST) {
+            LectureSortOrder.OLDEST_FIRST
+        } else {
+            LectureSortOrder.NEWEST_FIRST
+        }
+    }
+
+    fun enterSelectionMode(initialLectureId: Long? = null) {
+        selectionMode.value = true
+        if (initialLectureId != null) {
+            selectedIds.value = selectedIds.value + initialLectureId
+        }
+    }
+
+    fun toggleSelection(lectureId: Long) {
+        val next = if (lectureId in selectedIds.value) {
+            selectedIds.value - lectureId
+        } else {
+            selectedIds.value + lectureId
+        }
+        selectedIds.value = next
+        if (next.isEmpty()) {
+            selectionMode.value = false
+        }
+    }
+
+    fun selectAllUnwatched() {
+        val unwatchedIds = uiState.value.lectures
+            .filter { !it.isWatched }
+            .map { it.lecture.id }
+            .toSet()
+        if (unwatchedIds.isEmpty()) {
+            snackbarMessage.value = "All visible lectures are already watched"
+            return
+        }
+        selectionMode.value = true
+        selectedIds.value = unwatchedIds
+    }
+
+    fun clearSelection() {
+        selectedIds.value = emptySet()
+        selectionMode.value = false
+    }
+
+    fun toggleWatched(row: LectureRowItem) {
+        viewModelScope.launch {
+            repository.setLectureWatched(
+                lectureId = row.lecture.id,
+                courseId = row.lecture.courseId,
+                watched = !row.isWatched,
+            )
+        }
+    }
+
+    fun requestDownloadSingle(lecture: LectureEntity) {
+        requestDownloadLectures(listOf(lecture))
+    }
+
+    fun requestDownloadSelected() {
+        val selected = uiState.value.lectures
+            .filter { it.lecture.id in selectedIds.value }
+            .map { it.lecture }
+        if (selected.isEmpty()) return
+        requestDownloadLectures(selected)
+    }
+
+    private fun requestDownloadLectures(lectures: List<LectureEntity>) {
+        val hasDual = lectures.any { it.isDualStream }
+        if (hasDual) {
+            pendingPrompt.value = PendingDownloadPrompt.StreamChoice(
+                lectures = lectures,
+                hasDualStream = true,
+            )
+        } else {
+            proceedWithStreamChoice(lectures, DualStreamDownloadChoice.PRIMARY_ONLY)
+        }
+    }
+
+    fun onStreamChoiceSelected(choice: DualStreamDownloadChoice) {
+        val prompt = pendingPrompt.value as? PendingDownloadPrompt.StreamChoice ?: return
+        pendingPrompt.value = null
+        proceedWithStreamChoice(prompt.lectures, choice)
+    }
+
+    private fun proceedWithStreamChoice(
+        lectures: List<LectureEntity>,
+        choice: DualStreamDownloadChoice,
+    ) {
+        viewModelScope.launch {
+            if (downloadCoordinator.shouldPromptForMeteredData()) {
+                pendingPrompt.value = PendingDownloadPrompt.MeteredDataWarning(
+                    lectures = lectures,
+                    streamChoice = choice,
+                )
+            } else {
+                enqueueNow(lectures, choice, allowMetered = true)
+            }
+        }
+    }
+
+    fun onMeteredDataDecision(downloadNowAnyway: Boolean) {
+        val prompt = pendingPrompt.value as? PendingDownloadPrompt.MeteredDataWarning ?: return
+        pendingPrompt.value = null
+        viewModelScope.launch {
+            enqueueNow(
+                lectures = prompt.lectures,
+                choice = prompt.streamChoice,
+                allowMetered = downloadNowAnyway,
+            )
+        }
+    }
+
+    private suspend fun enqueueNow(
+        lectures: List<LectureEntity>,
+        choice: DualStreamDownloadChoice,
+        allowMetered: Boolean,
+    ) {
+        val courseName = uiState.value.course?.fullname ?: "Course $courseId"
+        downloadCoordinator.enqueueBulk(
+            lectures = lectures,
+            courseName = courseName,
+            streamChoice = choice,
+            allowMetered = allowMetered,
+        )
+        clearSelection()
+        snackbarMessage.value = if (allowMetered) {
+            if (lectures.size == 1) "Download queued" else "Queued ${lectures.size} lectures for download"
+        } else {
+            if (lectures.size == 1) "Queued (waiting for Wi-Fi)" else "Queued ${lectures.size} lectures (waiting for Wi-Fi)"
+        }
+    }
+
+    fun dismissPrompt() {
+        pendingPrompt.value = null
+    }
+
+    fun exportCompletedDownload(download: DownloadEntity) {
+        viewModelScope.launch {
+            mediaStoreExporter.exportToPublicMovies(download).fold(
+                onSuccess = { exported ->
+                    snackbarMessage.value = "Exported to ${exported.displayPath}"
+                },
+                onFailure = { err ->
+                    snackbarMessage.value = "Export failed: ${err.message}"
+                },
+            )
+        }
+    }
+
+    fun consumeSnackbar() {
+        snackbarMessage.value = null
+    }
+
+    fun dismissError() {
+        errorMessage.value = null
+    }
+
+    class Factory(
+        private val courseId: Long,
+        private val repository: MoodleRepository,
+        private val downloadCoordinator: DownloadCoordinator,
+        private val mediaStoreExporter: MediaStoreExporter,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return CourseVideosViewModel(courseId, repository, downloadCoordinator, mediaStoreExporter) as T
+        }
+    }
+}

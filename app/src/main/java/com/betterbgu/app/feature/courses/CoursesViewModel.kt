@@ -1,0 +1,126 @@
+package com.betterbgu.app.feature.courses
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.database.ContinueWatchingItem
+import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.core.repository.MoodleRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class CoursesUiState(
+    val selectedFilter: CourseClassification = CourseClassification.IN_PROGRESS,
+    val searchQuery: String = "",
+    val courses: List<CourseEntity> = emptyList(),
+    val continueWatching: List<ContinueWatchingItem> = emptyList(),
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CoursesViewModel(
+    private val repository: MoodleRepository,
+) : ViewModel() {
+
+    private val selectedFilter = MutableStateFlow(CourseClassification.IN_PROGRESS)
+    private val searchQuery = MutableStateFlow("")
+    private val isRefreshing = MutableStateFlow(false)
+    private val errorMessage = MutableStateFlow<String?>(null)
+
+    private val cachedCourses = selectedFilter.flatMapLatest { filter ->
+        repository.observeCourses(filter)
+    }
+
+    val uiState: StateFlow<CoursesUiState> = combine(
+        selectedFilter,
+        searchQuery,
+        cachedCourses,
+        repository.observeContinueWatching(),
+        combine(isRefreshing, errorMessage) { refreshing, err -> refreshing to err },
+    ) { filter, query, courses, continueWatching, (refreshing, err) ->
+        val trimmed = query.trim()
+        val filtered = if (trimmed.isEmpty()) {
+            courses
+        } else {
+            courses.filter { course ->
+                course.fullname.contains(trimmed, ignoreCase = true) ||
+                    course.shortname.contains(trimmed, ignoreCase = true) ||
+                    course.teachers.contains(trimmed, ignoreCase = true) ||
+                    course.courseCategory.contains(trimmed, ignoreCase = true)
+            }
+        }
+        CoursesUiState(
+            selectedFilter = filter,
+            searchQuery = query,
+            courses = filtered,
+            continueWatching = continueWatching,
+            isRefreshing = refreshing,
+            errorMessage = err,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = CoursesUiState(),
+    )
+
+    private val syncedClassifications = mutableSetOf<CourseClassification>()
+
+    init {
+        refresh(force = false)
+    }
+
+    fun selectFilter(filter: CourseClassification) {
+        if (selectedFilter.value == filter) return
+        selectedFilter.value = filter
+        if (filter !in syncedClassifications) {
+            refresh(force = false)
+        }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        searchQuery.value = query
+    }
+
+    fun togglePin(courseId: Long) {
+        viewModelScope.launch {
+            repository.togglePinCourse(courseId)
+        }
+    }
+
+    fun refresh(force: Boolean = true) {
+        val target = selectedFilter.value
+        if (!force && target in syncedClassifications) return
+        viewModelScope.launch {
+            isRefreshing.value = true
+            errorMessage.value = null
+            repository.refreshCourses(target).fold(
+                onSuccess = {
+                    syncedClassifications.add(target)
+                },
+                onFailure = { err ->
+                    errorMessage.value = err.message ?: "Offline — showing cached courses"
+                },
+            )
+            isRefreshing.value = false
+        }
+    }
+
+    fun dismissError() {
+        errorMessage.value = null
+    }
+
+    class Factory(private val repository: MoodleRepository) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return CoursesViewModel(repository) as T
+        }
+    }
+}
