@@ -36,6 +36,35 @@ class AppContainer(context: Context) {
         )
     }
 
+    /**
+     * OkHttpClient for Coil image loading sharing the same MoodleCookieJar and connection pool,
+     * with automatic single-retry silent re-login if Moodle redirects thumb.php to an HTML login page.
+     */
+    val imageHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val response = chain.proceed(request)
+                val isMoodleHost = request.url.host.contains("moodle.bgu.ac.il", ignoreCase = true)
+                val contentType = response.header("Content-Type").orEmpty()
+                val isHtmlRedirect = isMoodleHost && contentType.contains("text/html", ignoreCase = true)
+                if (!isHtmlRedirect) {
+                    return@addInterceptor response
+                }
+                authManager.invalidateCachedSesskey()
+                val refreshed = kotlinx.coroutines.runBlocking {
+                    authManager.ensureSession().isSuccess
+                }
+                if (refreshed) {
+                    response.close()
+                    chain.proceed(request)
+                } else {
+                    response
+                }
+            }
+            .build()
+    }
+
     val apiClient: MoodleApiClient by lazy {
         MoodleApiClient(
             httpClient = httpClient,

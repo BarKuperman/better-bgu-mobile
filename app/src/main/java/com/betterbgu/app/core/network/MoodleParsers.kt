@@ -325,12 +325,18 @@ object MoodleParsers {
             val isDualFromIcon = c0.selectFirst("""img[src*="icondual"]""") != null
             val isDualStream = isDualFromHref || isDualFromIcon
 
-            val thumbImg = c0.selectFirst("""img[src*="thumb.php"]""")
-                ?: c0.select("img").firstOrNull { !it.attr("src").contains("icondual", ignoreCase = true) }
-            val thumbUrl = thumbImg?.let { img ->
-                img.attr("abs:href").ifBlank { img.attr("abs:src") }
-                    .ifBlank { resolveUrl(baseUrl, img.attr("src")) }
+            val thumbImg = c0.selectFirst("""img[src*="thumb.php"], img[data-src*="thumb.php"]""")
+                ?: c0.select("img").firstOrNull { img ->
+                    val s = img.attr("src").ifBlank { img.attr("data-src") }
+                    s.isNotBlank() && !s.contains("icondual", ignoreCase = true)
+                }
+            val parsedThumbUrl = thumbImg?.let { img ->
+                img.attr("abs:src")
+                    .ifBlank { img.attr("abs:data-src") }
+                    .ifBlank { resolveUrl(baseUrl, img.attr("src").ifBlank { img.attr("data-src") }) }
             }?.takeIf { it.isNotBlank() }
+            val thumbUrl = parsedThumbUrl ?: resolveUrl(baseUrl, "/moodle/local/video_directory/thumb.php?id=$videoId")
+                .takeIf { it.startsWith("http") }
 
             val cells = row.select("td")
             val title = (row.selectFirst("td.cell.c1") ?: cells.getOrNull(1))?.text()?.trim().orEmpty()

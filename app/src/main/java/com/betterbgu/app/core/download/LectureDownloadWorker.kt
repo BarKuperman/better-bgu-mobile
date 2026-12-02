@@ -145,6 +145,22 @@ class LectureDownloadWorker(
                 existing.subtitlePathsJson
             }
 
+            // Prefetch lecture thumbnail into persistent disk cache so offline cards display instantly
+            val thumbUrl = lecture?.thumbnailUrl ?: resolved?.posterUrl
+            if (!thumbUrl.isNullOrBlank()) {
+                runCatching {
+                    val imageLoader = coil3.SingletonImageLoader.get(applicationContext)
+                    val thumbKey = "lecture_thumb_${existing.lectureId}"
+                    val thumbRequest = coil3.request.ImageRequest.Builder(applicationContext)
+                        .data(thumbUrl)
+                        .diskCacheKey(thumbKey)
+                        .memoryCacheKey(thumbKey)
+                        .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                        .build()
+                    imageLoader.execute(thumbRequest)
+                }
+            }
+
             downloadDao.markCompleted(
                 downloadKey = downloadKey,
                 localFilePath = outcome.finalFile.absolutePath,

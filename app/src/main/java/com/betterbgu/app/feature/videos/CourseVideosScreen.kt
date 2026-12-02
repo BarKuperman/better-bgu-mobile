@@ -314,7 +314,13 @@ private fun CourseVideosFilterBar(
         OutlinedTextField(
             value = uiState.searchQuery,
             onValueChange = onSearchChange,
-            placeholder = { Text("Search lectures, dates, lecturers...") },
+            placeholder = {
+                Text(
+                    text = "Search lectures...",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             trailingIcon = {
                 if (uiState.searchQuery.isNotEmpty()) {
@@ -470,6 +476,7 @@ private fun LectureVideoCard(
             }
 
             // Thumbnail with duration, dual badge, and progress bar
+            val thumbContext = LocalContext.current
             Box(
                 modifier = Modifier
                     .width(124.dp)
@@ -477,19 +484,29 @@ private fun LectureVideoCard(
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             ) {
-                if (!row.lecture.thumbnailUrl.isNullOrBlank()) {
+                Icon(
+                    imageVector = Icons.Outlined.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.align(Alignment.Center),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val thumbUrl = row.lecture.thumbnailUrl
+                if (!thumbUrl.isNullOrBlank()) {
+                    val thumbKey = "lecture_thumb_${row.lecture.id}"
+                    val request = remember(thumbUrl, thumbKey) {
+                        coil3.request.ImageRequest.Builder(thumbContext)
+                            .data(thumbUrl)
+                            .diskCacheKey(thumbKey)
+                            .memoryCacheKey(thumbKey)
+                            .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .build()
+                    }
                     AsyncImage(
-                        model = row.lecture.thumbnailUrl,
+                        model = request,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.align(Alignment.Center),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 

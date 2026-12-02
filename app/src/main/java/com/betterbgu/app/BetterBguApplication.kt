@@ -6,7 +6,11 @@ import android.app.NotificationManager
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.CachePolicy
 import coil3.request.crossfade
 import com.betterbgu.app.core.download.DownloadPaths
 import com.betterbgu.app.core.download.LectureDownloadWorker
@@ -27,9 +31,23 @@ class BetterBguApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(context)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { appContainer.httpClient }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { appContainer.imageHttpClient }))
             }
-            .crossfade(true)
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.25)
+                    .build()
+            }
+            .diskCache {
+                // Store thumbnails in filesDir so Android does not wipe them as temp cache
+                DiskCache.Builder()
+                    .directory(filesDir.resolve("thumbnail_cache"))
+                    .maxSizeBytes(150L * 1024L * 1024L)
+                    .build()
+            }
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .crossfade(150)
             .build()
     }
 

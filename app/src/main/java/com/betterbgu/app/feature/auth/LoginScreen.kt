@@ -122,7 +122,7 @@ fun LoginScreen(
                     value = uiState.username,
                     onValueChange = viewModel::onUsernameChange,
                     label = { Text("BGU Username") },
-                    placeholder = { Text("e.g. username (without @post.bgu.ac.il)") },
+                    placeholder = { Text("Username (without @post.bgu.ac.il)", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
                     singleLine = true,
                     enabled = !uiState.isLoading,

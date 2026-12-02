@@ -166,7 +166,13 @@ fun CoursesScreen(
                         OutlinedTextField(
                             value = uiState.searchQuery,
                             onValueChange = viewModel::onSearchQueryChange,
-                            placeholder = { Text("Search courses or lecturers...") },
+                            placeholder = {
+                                Text(
+                                    text = "Search courses...",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (uiState.searchQuery.isNotEmpty()) {
@@ -274,15 +280,27 @@ private fun ContinueWatchingCard(
         modifier = Modifier.width(236.dp),
     ) {
         Column {
+            val cwContext = androidx.compose.ui.platform.LocalContext.current
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             ) {
-                if (!item.thumbnailUrl.isNullOrBlank()) {
+                val cwThumbUrl = item.thumbnailUrl
+                if (!cwThumbUrl.isNullOrBlank()) {
+                    val thumbKey = "lecture_thumb_${item.lectureId}"
+                    val request = androidx.compose.runtime.remember(cwThumbUrl, thumbKey) {
+                        coil3.request.ImageRequest.Builder(cwContext)
+                            .data(cwThumbUrl)
+                            .diskCacheKey(thumbKey)
+                            .memoryCacheKey(thumbKey)
+                            .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .build()
+                    }
                     AsyncImage(
-                        model = item.thumbnailUrl,
+                        model = request,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -383,6 +401,7 @@ private fun CourseCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val courseContext = androidx.compose.ui.platform.LocalContext.current
             Box(
                 modifier = Modifier
                     .size(54.dp)
@@ -390,18 +409,31 @@ private fun CourseCard(
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!course.courseImage.isNullOrBlank() && !course.courseImage.endsWith("noimg.jpg")) {
+                Icon(
+                    imageVector = Icons.Outlined.School,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                val imgUrl = course.courseImage
+                val isRasterUrl = !imgUrl.isNullOrBlank() &&
+                    !imgUrl.endsWith("noimg.jpg", ignoreCase = true) &&
+                    !imgUrl.startsWith("data:", ignoreCase = true)
+                if (isRasterUrl) {
+                    val imgKey = "course_img_${course.id}"
+                    val request = androidx.compose.runtime.remember(imgUrl, imgKey) {
+                        coil3.request.ImageRequest.Builder(courseContext)
+                            .data(imgUrl)
+                            .diskCacheKey(imgKey)
+                            .memoryCacheKey(imgKey)
+                            .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .build()
+                    }
                     AsyncImage(
-                        model = course.courseImage,
+                        model = request,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.School,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
