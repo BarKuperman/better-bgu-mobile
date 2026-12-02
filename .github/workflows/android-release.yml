@@ -1,0 +1,50 @@
+name: Android Pre-Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests and assemble Debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug
+
+      - name: Prepare APK artifact
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME:-dev}"
+          cp app/build/outputs/apk/debug/app-debug.apk "better-bgu-${TAG_NAME}-debug.apk"
+
+      - name: Upload APK to GitHub Pre-Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK="better-bgu-${TAG}-debug.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --prerelease \
+              --title "Better BGU ${TAG}" \
+              --notes "Automated debug APK pre-release for Better BGU (${TAG})."
+          fi
