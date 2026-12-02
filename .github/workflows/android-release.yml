@@ -1,10 +1,12 @@
 name: Android Pre-Release APK
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the APK to (e.g. v1.0.0-alpha.2)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -30,15 +32,14 @@ jobs:
 
       - name: Prepare APK artifact
         run: |
-          TAG_NAME="${GITHUB_REF_NAME:-dev}"
+          TAG_NAME="${{ inputs.tag }}"
           cp app/build/outputs/apk/debug/app-debug.apk "better-bgu-${TAG_NAME}-debug.apk"
 
       - name: Upload APK to GitHub Pre-Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${{ inputs.tag }}"
           APK="better-bgu-${TAG}-debug.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
@@ -46,5 +47,5 @@ jobs:
             gh release create "$TAG" "$APK" \
               --prerelease \
               --title "Better BGU ${TAG}" \
-              --notes "Automated debug APK pre-release for Better BGU (${TAG})."
+              --notes "Manual pre-release debug APK build for Better BGU (${TAG})."
           fi

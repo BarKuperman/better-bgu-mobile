@@ -152,33 +152,15 @@ class CourseVideosViewModel(
         val groups = allRows.map { it.lecture.groupName }.filter { it.isNotBlank() }.distinct().sorted()
         val lecturers = allRows.map { it.lecture.lecturer }.filter { it.isNotBlank() }.distinct().sorted()
 
-        val q = filters.query.trim()
-        val filtered = allRows.filter { row ->
-            if (filters.unwatchedOnly && row.isWatched) return@filter false
-            if (filters.downloadedOnly && !row.isDownloaded) return@filter false
-            if (filters.group != null && row.lecture.groupName != filters.group) return@filter false
-            if (filters.lecturer != null && row.lecture.lecturer != filters.lecturer) return@filter false
-            if (q.isNotEmpty()) {
-                val matches = row.lecture.title.contains(q, ignoreCase = true) ||
-                    row.lecture.lecturer.contains(q, ignoreCase = true) ||
-                    row.lecture.groupName.contains(q, ignoreCase = true) ||
-                    row.lecture.createdDateText.contains(q, ignoreCase = true)
-                if (!matches) return@filter false
-            }
-            true
-        }
-
-        val sorted = when (filters.sort) {
-            LectureSortOrder.NEWEST_FIRST -> filtered.sortedWith(
-                compareByDescending<LectureRowItem> { it.lecture.createdAtEpochMs }
-                    .thenBy { it.lecture.orderIndex },
-            )
-            LectureSortOrder.OLDEST_FIRST -> filtered.sortedWith(
-                compareBy<LectureRowItem> {
-                    if (it.lecture.createdAtEpochMs > 0L) it.lecture.createdAtEpochMs else Long.MAX_VALUE
-                }.thenByDescending { it.lecture.orderIndex },
-            )
-        }
+        val sorted = LectureListFilter.apply(
+            rows = allRows,
+            query = filters.query,
+            unwatchedOnly = filters.unwatchedOnly,
+            downloadedOnly = filters.downloadedOnly,
+            selectedGroup = filters.group,
+            selectedLecturer = filters.lecturer,
+            sortOrder = filters.sort,
+        )
 
         CourseVideosUiState(
             course = course,
@@ -409,3 +391,48 @@ class CourseVideosViewModel(
         }
     }
 }
+
+object LectureListFilter {
+    fun apply(
+        rows: List<LectureRowItem>,
+        query: String = "",
+        unwatchedOnly: Boolean = false,
+        downloadedOnly: Boolean = false,
+        selectedGroup: String? = null,
+        selectedLecturer: String? = null,
+        sortOrder: LectureSortOrder = LectureSortOrder.NEWEST_FIRST,
+    ): List<LectureRowItem> {
+        val q = query.trim()
+        val filtered = rows.filter { row ->
+            if (unwatchedOnly && row.isWatched) return@filter false
+            if (downloadedOnly && !row.isDownloaded) return@filter false
+            if (selectedGroup != null && row.lecture.groupName != selectedGroup) return@filter false
+            if (selectedLecturer != null && row.lecture.lecturer != selectedLecturer) return@filter false
+            if (q.isNotEmpty()) {
+                val matches = row.lecture.title.contains(q, ignoreCase = true) ||
+                    row.lecture.lecturer.contains(q, ignoreCase = true) ||
+                    row.lecture.groupName.contains(q, ignoreCase = true) ||
+                    row.lecture.createdDateText.contains(q, ignoreCase = true)
+                if (!matches) return@filter false
+            }
+            true
+        }
+
+        return when (sortOrder) {
+            LectureSortOrder.NEWEST_FIRST -> filtered.sortedWith(
+                compareByDescending<LectureRowItem> { it.lecture.createdAtEpochMs }
+                    .thenBy { it.lecture.orderIndex },
+            )
+            LectureSortOrder.OLDEST_FIRST -> filtered.sortedWith(
+                compareBy<LectureRowItem> {
+                    if (it.lecture.createdAtEpochMs > 0L) it.lecture.createdAtEpochMs else Long.MAX_VALUE
+                }.thenByDescending { it.lecture.orderIndex },
+            )
+        }
+    }
+
+    fun unwatchedIds(rows: List<LectureRowItem>): Set<Long> {
+        return rows.filter { !it.isWatched }.map { it.lecture.id }.toSet()
+    }
+}
+

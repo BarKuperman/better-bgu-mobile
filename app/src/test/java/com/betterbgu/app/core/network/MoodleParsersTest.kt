@@ -368,4 +368,105 @@ class MoodleParsersTest {
         )
         assertEquals(1, resolved.subtitles.size)
     }
+
+    @Test
+    fun `handles malformed, empty, and array-formatted coursesteachers defensively`() {
+        val malformedJson = """
+            [{"error":false,"data":{"courses":[{"id":1,"fullname":"Course A","shortname":"A","coursecategory":"","viewurl":"","courseimage":"","isfavourite":false,"startdate":0,"enddate":0,"visible":true}],"nextoffset":1,"coursesteachers":"{not valid json"}}]
+        """.trimIndent()
+        val parsedMalformed = MoodleParsers.parseCoursesAjaxResponse(malformedJson)
+        assertFalse(parsedMalformed.isError)
+        assertTrue(parsedMalformed.courses[0].teachers.isEmpty())
+
+        val arrayTeachersJson = """
+            [{"error":false,"data":{"courses":[{"id":2,"fullname":"Course B","shortname":"B","coursecategory":"","viewurl":"","courseimage":"","isfavourite":false,"startdate":0,"enddate":0,"visible":true}],"nextoffset":1,"coursesteachers":"[{\"courseid\":2,\"teachers\":[{\"firstname\":\"Alice\",\"lastname\":\"Smith\"},{\"firstname\":\"Bob\",\"lastname\":\"Jones\"}]}]"}}]
+        """.trimIndent()
+        val parsedArray = MoodleParsers.parseCoursesAjaxResponse(arrayTeachersJson)
+        assertEquals(listOf("Alice Smith", "Bob Jones"), parsedArray.courses[0].teachers)
+    }
+
+    @Test
+    fun `classifies AJAX auth errors separately from non-auth Moodle errors`() {
+        val authErrJson = """[{"error":true,"exception":{"errorcode":"servicerequireslogin","message":"You are not logged in"}}]"""
+        val authResp = MoodleParsers.parseCoursesAjaxResponse(authErrJson)
+        assertTrue(authResp.isError)
+        assertTrue(authResp.isAuthError)
+
+        val otherErrJson = """[{"error":true,"exception":{"errorcode":"dmlreadexception","message":"DB error"}}]"""
+        val otherResp = MoodleParsers.parseCoursesAjaxResponse(otherErrJson)
+        assertTrue(otherResp.isError)
+        assertFalse(otherResp.isAuthError)
+    }
+
+    @Test
+    fun `falls back to inline script CloudFront MP4 and HLS URLs and deduplicates tracks`() {
+        val scriptMp4Html = """
+            <html><body>
+              <div id="region-main"><h3>Script Video</h3></div>
+              <script>
+                var playerConfig = { file: "https://dn70lgttucvdk.cloudfront.net/ff/abcdef0123456789abcdef0123456789abcdef01.mp4" };
+              </script>
+              <video>
+                <track label="Hebrew" srclang="he" src="/moodle/local/video_directory/subs.php?video_id=77&amp;language=he" default />
+                <track label="Hebrew" srclang="he" src="/moodle/local/video_directory/subs.php?video_id=77&amp;language=he" />
+              </video>
+            </body></html>
+        """.trimIndent()
+
+        val resolved = MoodleParsers.parseVideoPlaybackPage(
+            html = scriptMp4Html,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/blocks/video/viewvideo.php?id=77&courseid=1",
+            videoId = 77L,
+            courseId = 1L,
+        )
+        assertNotNull(resolved)
+        resolved!!
+        assertEquals(
+            "https://dn70lgttucvdk.cloudfront.net/ff/abcdef0123456789abcdef0123456789abcdef01.mp4",
+            resolved.primaryUrl,
+        )
+        assertFalse(resolved.isHls)
+        assertEquals(1, resolved.subtitles.size)
+        assertEquals(
+            "https://moodle.bgu.ac.il/moodle/local/video_directory/subs.php?video_id=77&language=he",
+            resolved.subtitles[0].src,
+        )
+
+        val scriptHlsHtml = """
+            <html><body>
+              <div id="region-main"><h3>Script HLS</h3></div>
+              <script>const src = "https://stream.bgu.ac.il/vod/playlist.m3u8?token=abc";</script>
+            </body></html>
+        """.trimIndent()
+        val resolvedHls = MoodleParsers.parseVideoPlaybackPage(
+            html = scriptHlsHtml,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/blocks/video/viewvideo.php?id=78&courseid=1",
+            videoId = 78L,
+            courseId = 1L,
+        )
+        assertNotNull(resolvedHls)
+        assertTrue(resolvedHls!!.isHls)
+        assertEquals("https://stream.bgu.ac.il/vod/playlist.m3u8?token=abc", resolvedHls.primaryUrl)
+    }
+
+    @Test
+    fun `extracts login error alerts and handles duration and date edge cases`() {
+        val errHtml = """<div class="loginerrors"><div class="alert alert-danger">Invalid login, please try again</div></div>"""
+        assertEquals("Invalid login, please try again", MoodleParsers.extractLoginError(errHtml))
+        assertNull(MoodleParsers.extractLoginError("<html><body><form id='login'></form></body></html>"))
+
+        assertEquals(0L, MoodleParsers.parseDurationToSeconds(""))
+        assertEquals(0L, MoodleParsers.parseDurationToSeconds("unknown"))
+        assertEquals(90L, MoodleParsers.parseDurationToSeconds("1:30"))
+        assertEquals(3661L, MoodleParsers.parseDurationToSeconds("1:01:01"))
+
+        assertEquals(0L, MoodleParsers.parseBguDateToEpochMs(""))
+        assertEquals(0L, MoodleParsers.parseBguDateToEpochMs("not-a-date"))
+        assertTrue(MoodleParsers.parseBguDateToEpochMs("05/11/2025 14:10:00") > 0L)
+        assertTrue(
+            MoodleParsers.parseBguDateToEpochMs("12-11-2025 16:00:00") >
+                MoodleParsers.parseBguDateToEpochMs("05-11-2025 14:10:00"),
+        )
+    }
 }
+

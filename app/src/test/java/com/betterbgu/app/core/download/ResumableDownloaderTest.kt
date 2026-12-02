@@ -164,4 +164,125 @@ class ResumableDownloaderTest {
         assertFalse(partFile.exists())
         assertFalse(finalFile.exists())
     }
+
+    @Test
+    fun `pause cancellation with deletePartOnCancel false preserves partial file for resume`() = runTest {
+        val slowPayload = ByteArray(128 * 1024) { 55 }
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .throttleBody(1024, 50, TimeUnit.MILLISECONDS)
+                .setBody(Buffer().write(slowPayload)),
+        )
+
+        val partFile = File(tempFolder.root, "450_primary.mp4.part")
+        val finalFile = File(tempFolder.root, "450_primary.mp4")
+        var caughtCancel = false
+
+        val job = launch {
+            try {
+                downloader.download(
+                    url = server.url("/pausable.mp4").toString(),
+                    partFile = partFile,
+                    finalFile = finalFile,
+                    deletePartOnCancel = false,
+                ) { downloaded, _ ->
+                    if (downloaded > 0L) {
+                        throw CancellationException("Paused by user")
+                    }
+                }
+            } catch (_: CancellationException) {
+                caughtCancel = true
+            }
+        }
+        job.join()
+
+        assertTrue(caughtCancel)
+        assertTrue("Part file must remain for HTTP Range resume", partFile.exists())
+        assertTrue(partFile.length() > 0L)
+        assertFalse(finalFile.exists())
+    }
+
+    @Test
+    fun `http 416 matching local part size finalizes download directly`() = runTest {
+        val completedBytes = "ALREADY_COMPLETE_MP4_DATA".toByteArray()
+        val partFile = File(tempFolder.root, "500_primary.mp4.part").apply {
+            writeBytes(completedBytes)
+        }
+        val finalFile = File(tempFolder.root, "500_primary.mp4")
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(416)
+                .addHeader("Content-Range", "bytes */${completedBytes.size}"),
+        )
+
+        val outcome = downloader.download(
+            url = server.url("/complete.mp4").toString(),
+            partFile = partFile,
+            finalFile = finalFile,
+        )
+
+        assertFalse(partFile.exists())
+        assertTrue(finalFile.exists())
+        assertEquals(completedBytes.size.toLong(), outcome.bytesDownloaded)
+        assertArrayEquals(completedBytes, finalFile.readBytes())
+    }
+
+    @Test
+    fun `http 416 with oversized stale part resets and downloads cleanly from byte 0`() = runTest {
+        val serverPayload = "NEW_SMALLER_VIDEO".toByteArray()
+        val partFile = File(tempFolder.root, "600_primary.mp4.part").apply {
+            writeBytes(ByteArray(500) { 9 })
+        }
+        val finalFile = File(tempFolder.root, "600_primary.mp4")
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(416)
+                .addHeader("Content-Range", "bytes */${serverPayload.size}"),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(Buffer().write(serverPayload)),
+        )
+
+        val outcome = downloader.download(
+            url = server.url("/stale.mp4").toString(),
+            partFile = partFile,
+            finalFile = finalFile,
+        )
+
+        val firstReq = server.takeRequest()
+        val secondReq = server.takeRequest()
+        assertEquals("bytes=500-", firstReq.getHeader("Range"))
+        assertEquals(null, secondReq.getHeader("Range"))
+        assertFalse(partFile.exists())
+        assertTrue(finalFile.exists())
+        assertEquals(serverPayload.size.toLong(), outcome.bytesDownloaded)
+        assertArrayEquals(serverPayload, finalFile.readBytes())
+    }
+
+    @Test
+    fun `http 404 throws IOException and does not create final mp4`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+        val partFile = File(tempFolder.root, "700_primary.mp4.part")
+        val finalFile = File(tempFolder.root, "700_primary.mp4")
+
+        var failed = false
+        try {
+            downloader.download(
+                url = server.url("/missing.mp4").toString(),
+                partFile = partFile,
+                finalFile = finalFile,
+            )
+        } catch (_: java.io.IOException) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        assertFalse(finalFile.exists())
+    }
 }
+
