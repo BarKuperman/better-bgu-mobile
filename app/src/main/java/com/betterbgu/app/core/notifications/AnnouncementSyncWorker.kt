@@ -15,6 +15,7 @@ import com.betterbgu.app.BetterBguApplication
 import com.betterbgu.app.MainActivity
 import com.betterbgu.app.R
 import com.betterbgu.app.core.database.AnnouncementEntity
+import com.betterbgu.app.core.repository.ForumNotificationEvent
 
 class AnnouncementSyncWorker(
     appContext: Context,
@@ -28,34 +29,62 @@ class AnnouncementSyncWorker(
         }
 
         val settings = appContainer.settingsRepository.currentSettings()
-        if (!settings.announcementNotificationsEnabled) {
+        val hasWatchedForums = appContainer.repository.hasWatchedForumsOrThreads()
+        if (!settings.announcementNotificationsEnabled && !hasWatchedForums) {
             return Result.success()
         }
 
-        val result = appContainer.repository.refreshMultipleCoursesAnnouncements(
-            scope = settings.announcementNotificationScope,
-            isBackgroundSync = true,
-            forceAll = false,
+        // Single shared mod_forum_get_forums_by_courses batch call across announcements + watched forums
+        val sharedBatchForums = appContainer.repository.fetchSharedForumsBatch(
+            includeAnnouncementsScope = if (settings.announcementNotificationsEnabled) {
+                settings.announcementNotificationScope
+            } else {
+                null
+            },
+            includeWatchedForums = hasWatchedForums,
         )
 
-        val newlyDiscovered = result.getOrNull().orEmpty()
-        if (newlyDiscovered.isNotEmpty()) {
-            postAnnouncementNotifications(newlyDiscovered)
-            appContainer.repository.markAnnouncementsNotified(newlyDiscovered.map { it.discussionId })
+        if (settings.announcementNotificationsEnabled) {
+            val result = appContainer.repository.refreshMultipleCoursesAnnouncements(
+                scope = settings.announcementNotificationScope,
+                isBackgroundSync = true,
+                forceAll = false,
+                preFetchedAllForums = sharedBatchForums,
+            )
+
+            val newlyDiscovered = result.getOrNull().orEmpty()
+            if (newlyDiscovered.isNotEmpty()) {
+                postAnnouncementNotifications(newlyDiscovered)
+                appContainer.repository.markAnnouncementsNotified(newlyDiscovered.map { it.discussionId })
+            }
+        }
+
+        if (hasWatchedForums) {
+            val forumEvents = appContainer.repository.refreshWatchedForumsAndThreads(
+                preFetchedAllForums = sharedBatchForums,
+                isBackgroundSync = true,
+            ).getOrNull().orEmpty()
+
+            if (forumEvents.isNotEmpty()) {
+                postForumNotifications(forumEvents)
+            }
         }
 
         return Result.success()
     }
 
-    private fun postAnnouncementNotifications(items: List<AnnouncementEntity>) {
+    private fun hasNotificationPermission(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
+            return ContextCompat.checkSelfPermission(
                 applicationContext,
                 Manifest.permission.POST_NOTIFICATIONS,
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
         }
+        return true
+    }
 
+    private fun postAnnouncementNotifications(items: List<AnnouncementEntity>) {
+        if (!hasNotificationPermission()) return
         val manager = applicationContext.getSystemService(NotificationManager::class.java) ?: return
 
         if (items.size == 1) {
@@ -133,15 +162,110 @@ class AnnouncementSyncWorker(
         }
     }
 
+    private fun postForumNotifications(events: List<ForumNotificationEvent>) {
+        if (!hasNotificationPermission()) return
+        val manager = applicationContext.getSystemService(NotificationManager::class.java) ?: return
+
+        if (events.size == 1) {
+            val event = events.first()
+            val disc = event.discussion
+            val intent = Intent(applicationContext, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_FORUM_DISCUSSION_ID, disc.discussionId)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                applicationContext,
+                FORUM_NOTIFICATION_BASE_ID + (disc.discussionId.hashCode() and 0x3FFF),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            val title = listOf(disc.courseName, disc.forumName)
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+                .ifBlank { "Forum update" }
+            val text = when (event) {
+                is ForumNotificationEvent.NewTopic -> "New topic: ${disc.subject}"
+                is ForumNotificationEvent.NewReplies -> {
+                    val plural = if (event.newReplyDelta == 1) "reply" else "replies"
+                    "${event.newReplyDelta} new $plural in \"${disc.subject}\""
+                }
+            }
+
+            val notification = NotificationCompat.Builder(applicationContext, FORUMS_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_download)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(
+                    NotificationCompat.BigTextStyle().bigText(
+                        if (event is ForumNotificationEvent.NewTopic && disc.bodyPreview.isNotBlank()) {
+                            "$text\n${disc.bodyPreview}"
+                        } else {
+                            text
+                        },
+                    ),
+                )
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+
+            manager.notify(FORUM_NOTIFICATION_BASE_ID + (disc.discussionId.hashCode() and 0x3FFF), notification)
+        } else {
+            val intent = Intent(applicationContext, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_WATCHED_FORUMS, true)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                applicationContext,
+                FORUM_SUMMARY_NOTIFICATION_ID,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            val inboxStyle = NotificationCompat.InboxStyle()
+                .setBigContentTitle("${events.size} forum updates")
+            events.take(6).forEach { event ->
+                val disc = event.discussion
+                val line = when (event) {
+                    is ForumNotificationEvent.NewTopic -> "${disc.forumName}: ${disc.subject}"
+                    is ForumNotificationEvent.NewReplies ->
+                        "${disc.forumName}: +${event.newReplyDelta} reply in ${disc.subject}"
+                }
+                inboxStyle.addLine(line)
+            }
+            if (events.size > 6) {
+                inboxStyle.setSummaryText("+${events.size - 6} more")
+            }
+
+            val summary = NotificationCompat.Builder(applicationContext, FORUMS_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_download)
+                .setContentTitle("${events.size} watched forum updates")
+                .setContentText(events.first().discussion.subject)
+                .setStyle(inboxStyle)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+
+            manager.notify(FORUM_SUMMARY_NOTIFICATION_ID, summary)
+        }
+    }
+
     companion object {
         const val ANNOUNCEMENTS_CHANNEL_ID = "better_bgu_announcements"
+        const val FORUMS_CHANNEL_ID = "better_bgu_forums"
         const val WORK_NAME = "better_bgu_announcement_sync"
         private const val NOTIFICATION_BASE_ID = 5200
         private const val SUMMARY_NOTIFICATION_ID = 5199
+        private const val FORUM_NOTIFICATION_BASE_ID = 6200
+        private const val FORUM_SUMMARY_NOTIFICATION_ID = 6199
 
         const val EXTRA_OPEN_ALL_ANNOUNCEMENTS = "extra_open_all_announcements"
+        const val EXTRA_OPEN_WATCHED_FORUMS = "extra_open_watched_forums"
         const val EXTRA_OPEN_COURSE_ID = "extra_open_course_id"
         const val EXTRA_OPEN_ANNOUNCEMENTS_TAB = "extra_open_announcements_tab"
         const val EXTRA_OPEN_DISCUSSION_ID = "extra_open_discussion_id"
+        const val EXTRA_OPEN_FORUM_DISCUSSION_ID = "extra_open_forum_discussion_id"
     }
 }

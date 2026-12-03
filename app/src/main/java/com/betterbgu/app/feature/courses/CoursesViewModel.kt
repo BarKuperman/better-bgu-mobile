@@ -51,8 +51,13 @@ class CoursesViewModel(
         val errorMessage: String?,
     )
 
-    private val metaFlow = combine(
+    private val totalUnreadFlow = combine(
         repository.observeTotalUnreadAnnouncements(),
+        repository.observeUnreadWatchedForumCount(),
+    ) { annUnread, forumUnread -> annUnread + forumUnread }
+
+    private val metaFlow = combine(
+        totalUnreadFlow,
         isRefreshing,
         errorMessage,
     ) { unread, refreshing, err -> CoursesMeta(unread, refreshing, err) }

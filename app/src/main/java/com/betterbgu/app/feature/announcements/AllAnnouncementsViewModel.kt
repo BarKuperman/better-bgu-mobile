@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.AnnouncementEntity
+import com.betterbgu.app.core.database.ForumDiscussionEntity
 import com.betterbgu.app.core.repository.MoodleRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,21 +21,33 @@ enum class AllAnnouncementsFilter {
     UNREAD,
 }
 
+enum class NotificationsHubTab {
+    ANNOUNCEMENTS,
+    WATCHED_FORUMS,
+}
+
 data class AllAnnouncementsUiState(
+    val selectedTab: NotificationsHubTab = NotificationsHubTab.ANNOUNCEMENTS,
     val selectedFilter: AllAnnouncementsFilter = AllAnnouncementsFilter.ALL,
     val searchQuery: String = "",
     val announcements: List<AnnouncementEntity> = emptyList(),
+    val watchedForumItems: List<ForumDiscussionEntity> = emptyList(),
     val totalUnreadCount: Int = 0,
+    val unreadWatchedForumsCount: Int = 0,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
-)
+) {
+    val combinedUnreadCount: Int get() = totalUnreadCount + unreadWatchedForumsCount
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AllAnnouncementsViewModel(
     private val repository: MoodleRepository,
+    initialTab: NotificationsHubTab = NotificationsHubTab.ANNOUNCEMENTS,
 ) : ViewModel() {
 
+    private val selectedTab = MutableStateFlow(initialTab)
     private val selectedFilter = MutableStateFlow(AllAnnouncementsFilter.ALL)
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
@@ -49,6 +62,7 @@ class AllAnnouncementsViewModel(
     }
 
     private data class TransientState(
+        val tab: NotificationsHubTab,
         val filter: AllAnnouncementsFilter,
         val query: String,
         val refreshing: Boolean,
@@ -57,20 +71,26 @@ class AllAnnouncementsViewModel(
     )
 
     private val transientFlow = combine(
+        selectedTab,
         selectedFilter,
         searchQuery,
         isRefreshing,
-        errorMessage,
-        snackbarMessage,
-    ) { f, q, r, e, s -> TransientState(f, q, r, e, s) }
+        combine(errorMessage, snackbarMessage) { e, s -> e to s },
+    ) { tab, f, q, r, (e, s) -> TransientState(tab, f, q, r, e, s) }
+
+    private val forumHubFlow = combine(
+        repository.observeWatchedForumActivity(),
+        repository.observeUnreadWatchedForumCount(),
+    ) { items, unread -> items to unread }
 
     val uiState: StateFlow<AllAnnouncementsUiState> = combine(
         sourceFlow,
         repository.observeTotalUnreadAnnouncements(),
+        forumHubFlow,
         transientFlow,
-    ) { items, totalUnread, ts ->
+    ) { items, totalUnread, (watchedItems, unreadWatched), ts ->
         val q = ts.query.trim()
-        val filtered = items.filter { item ->
+        val filteredAnnouncements = items.filter { item ->
             if (ts.filter == AllAnnouncementsFilter.UNREAD && item.isRead) return@filter false
             if (q.isNotEmpty()) {
                 val matches = item.subject.contains(q, ignoreCase = true) ||
@@ -81,11 +101,25 @@ class AllAnnouncementsViewModel(
             }
             true
         }
+        val filteredWatchedForums = if (q.isEmpty()) {
+            watchedItems
+        } else {
+            watchedItems.filter { item ->
+                item.subject.contains(q, ignoreCase = true) ||
+                    item.courseName.contains(q, ignoreCase = true) ||
+                    item.forumName.contains(q, ignoreCase = true) ||
+                    item.authorName.contains(q, ignoreCase = true) ||
+                    item.bodyPreview.contains(q, ignoreCase = true)
+            }
+        }
         AllAnnouncementsUiState(
+            selectedTab = ts.tab,
             selectedFilter = ts.filter,
             searchQuery = ts.query,
-            announcements = filtered,
+            announcements = filteredAnnouncements,
+            watchedForumItems = filteredWatchedForums,
             totalUnreadCount = totalUnread,
+            unreadWatchedForumsCount = unreadWatched,
             isRefreshing = ts.refreshing,
             errorMessage = ts.error,
             snackbarMessage = ts.snackbar,
@@ -93,11 +127,17 @@ class AllAnnouncementsViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = AllAnnouncementsUiState(),
+        initialValue = AllAnnouncementsUiState(selectedTab = initialTab),
     )
 
     init {
-        refresh(forceAll = false)
+        if (initialTab == NotificationsHubTab.ANNOUNCEMENTS) {
+            refresh(forceAll = false)
+        }
+    }
+
+    fun selectTab(tab: NotificationsHubTab) {
+        selectedTab.value = tab
     }
 
     fun selectFilter(filter: AllAnnouncementsFilter) {
@@ -112,12 +152,19 @@ class AllAnnouncementsViewModel(
         viewModelScope.launch {
             isRefreshing.value = true
             errorMessage.value = null
-            repository.refreshMultipleCoursesAnnouncements(
-                scope = null,
-                isBackgroundSync = false,
-                forceAll = forceAll,
-            ).onFailure { err ->
-                errorMessage.value = err.message ?: "Offline — showing cached announcements"
+            if (selectedTab.value == NotificationsHubTab.WATCHED_FORUMS) {
+                repository.refreshWatchedForumsAndThreads(isBackgroundSync = true)
+                    .onFailure { err ->
+                        errorMessage.value = err.message ?: "Offline — showing cached watched forum updates"
+                    }
+            } else {
+                repository.refreshMultipleCoursesAnnouncements(
+                    scope = null,
+                    isBackgroundSync = false,
+                    forceAll = forceAll,
+                ).onFailure { err ->
+                    errorMessage.value = err.message ?: "Offline — showing cached announcements"
+                }
             }
             isRefreshing.value = false
         }
@@ -125,8 +172,13 @@ class AllAnnouncementsViewModel(
 
     fun markAllRead() {
         viewModelScope.launch {
-            repository.markAllAnnouncementsRead()
-            snackbarMessage.value = "All announcements marked as read"
+            if (selectedTab.value == NotificationsHubTab.WATCHED_FORUMS) {
+                repository.markAllWatchedForumActivityRead()
+                snackbarMessage.value = "All watched forum updates marked as read"
+            } else {
+                repository.markAllAnnouncementsRead()
+                snackbarMessage.value = "All announcements marked as read"
+            }
         }
     }
 
@@ -140,10 +192,11 @@ class AllAnnouncementsViewModel(
 
     class Factory(
         private val repository: MoodleRepository,
+        private val initialTab: NotificationsHubTab = NotificationsHubTab.ANNOUNCEMENTS,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AllAnnouncementsViewModel(repository) as T
+            return AllAnnouncementsViewModel(repository, initialTab) as T
         }
     }
 }

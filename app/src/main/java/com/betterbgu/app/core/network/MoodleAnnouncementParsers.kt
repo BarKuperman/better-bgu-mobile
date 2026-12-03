@@ -43,6 +43,8 @@ data class ParsedForumInfo(
     val type: String,
     val numDiscussions: Int,
     val timeModifiedSec: Long,
+    val introHtml: String = "",
+    val introPreview: String = "",
 ) {
     val isNewsForum: Boolean get() = type.equals("news", ignoreCase = true)
 }
@@ -65,6 +67,7 @@ data class AnnouncementReply(
     val createdText: String = "",
     val bodyHtml: String,
     val attachments: List<AnnouncementAttachment> = emptyList(),
+    val parentPostId: Long = 0L,
 )
 
 data class ParsedAnnouncement(
@@ -182,6 +185,8 @@ object MoodleAnnouncementParsers {
             val type = obj["type"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             val numDiscussions = obj["numdiscussions"]?.jsonPrimitive?.intOrNull ?: 0
             val timeModified = obj["timemodified"]?.jsonPrimitive?.longOrNull ?: 0L
+            val introHtml = obj["intro"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val introPreview = extractPlainPreview(introHtml, maxLength = 160)
             ParsedForumInfo(
                 forumId = forumId,
                 cmId = cmId,
@@ -190,6 +195,8 @@ object MoodleAnnouncementParsers {
                 type = type,
                 numDiscussions = numDiscussions,
                 timeModifiedSec = timeModified,
+                introHtml = introHtml,
+                introPreview = introPreview,
             )
         }
     }
@@ -213,7 +220,7 @@ object MoodleAnnouncementParsers {
             val subject = obj["subject"]?.jsonPrimitive?.contentOrNull?.trim()
                 ?.ifBlank { obj["name"]?.jsonPrimitive?.contentOrNull?.trim() }
                 .orEmpty()
-                .ifBlank { "Announcement #$discussionId" }
+                .ifBlank { "Discussion #$discussionId" }
             val authorName = obj["userfullname"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             val authorAvatar = obj["userpictureurl"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             val createdSec = obj["created"]?.jsonPrimitive?.longOrNull
@@ -259,8 +266,8 @@ object MoodleAnnouncementParsers {
             val obj = el as? JsonObject ?: return@mapNotNull null
             val postId = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
             val hasParent = obj["hasparent"]?.jsonPrimitive?.booleanOrNull
-            val parentId = obj["parentid"]?.jsonPrimitive?.longOrNull
-            // Skip the root post (parentId == 0 or hasparent == false) since it's the announcement body itself
+            val parentId = obj["parentid"]?.jsonPrimitive?.longOrNull ?: 0L
+            // Skip the root post (parentId == 0 or hasparent == false) since it's the discussion body itself
             if (hasParent == false || parentId == 0L) return@mapNotNull null
 
             val subject = obj["subject"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
@@ -285,6 +292,7 @@ object MoodleAnnouncementParsers {
                 createdText = formatEpochMs(createdMs),
                 bodyHtml = messageHtml,
                 attachments = attachments,
+                parentPostId = parentId,
             )
         }
         return parsed.sortedBy { it.createdAtEpochMs }
@@ -311,6 +319,45 @@ object MoodleAnnouncementParsers {
                 mimeType = mime,
             )
         }
+    }
+
+    /**
+     * HTML fallback: discovers all non-news discussion forums from `course/view.php?id=<cid>`.
+     */
+    fun parseCourseForumsFromHtml(
+        html: String,
+        baseUrl: String,
+        courseId: Long,
+    ): List<ParsedForumInfo> {
+        val doc = Jsoup.parse(html, baseUrl)
+        val announcementsCmId = parseAnnouncementsForumCmIdFromCourseHtml(html, baseUrl)
+        val anchors = doc.select("""li.activity.modtype_forum a[href*="mod/forum/view.php"]""")
+        val seen = mutableSetOf<Long>()
+        val results = mutableListOf<ParsedForumInfo>()
+
+        for (anchor in anchors) {
+            val href = anchor.absUrl("href").ifBlank { anchor.attr("href") }
+            val cmId = MoodleParsers.extractQueryParam(href, "id")?.toLongOrNull() ?: continue
+            if (cmId == announcementsCmId || !seen.add(cmId)) continue
+
+            val rawName = anchor.selectFirst(".instancename")?.let { inst ->
+                inst.clone().apply { select(".accesshide").remove() }.text()
+            } ?: anchor.text()
+            val name = rawName.trim().ifBlank { "Forum #$cmId" }
+            val lower = name.lowercase()
+            if (announcementTitleHints.any { hint -> lower == hint }) continue
+
+            results += ParsedForumInfo(
+                forumId = -cmId, // Stable negative key when HTML fallback lacks Moodle's internal forumId
+                cmId = cmId,
+                courseId = courseId,
+                name = name,
+                type = "general",
+                numDiscussions = 0,
+                timeModifiedSec = 0L,
+            )
+        }
+        return results
     }
 
     /**

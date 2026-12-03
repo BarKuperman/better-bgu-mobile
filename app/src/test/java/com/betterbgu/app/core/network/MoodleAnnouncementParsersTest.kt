@@ -308,4 +308,60 @@ class MoodleAnnouncementParsersTest {
         assertTrue(firstParaText.contains("exams. Or"))
         assertTrue(firstParaText.endsWith("prof.seg@bgu.ac.il!"))
     }
+
+    @Test
+    fun `parses forum intro preview, nested reply parentPostId, and non-news course forums HTML fallback`() {
+        val forumsJson = """
+            [
+              {
+                "id": 201,
+                "course": 68800,
+                "type": "general",
+                "name": "פורום שאלות כללי",
+                "cmid": 55010,
+                "intro": "<p>שאלו כאן שאלות על <strong>תרגילי הבית</strong></p>",
+                "numdiscussions": 14,
+                "timemodified": 1763200100
+              }
+            ]
+        """.trimIndent()
+        val parsedForums = MoodleAnnouncementParsers.parseForumsByCoursesJson(forumsJson)
+        assertEquals(1, parsedForums.size)
+        assertFalse(parsedForums[0].isNewsForum)
+        assertTrue(parsedForums[0].introPreview.contains("תרגילי הבית"))
+
+        val nestedPostsJson = """
+            {
+              "posts": [
+                {"id": 10, "hasparent": false, "parentid": 0, "subject": "Root", "message": "<p>Q</p>", "timecreated": 1000, "author": {"fullname": "Student"}},
+                {"id": 11, "hasparent": true, "parentid": 10, "subject": "Re: Root", "message": "<p>A</p>", "timecreated": 2000, "author": {"fullname": "TA"}},
+                {"id": 12, "hasparent": true, "parentid": 11, "subject": "Re: Root", "message": "<p>Thanks</p>", "timecreated": 3000, "author": {"fullname": "Student"}}
+              ]
+            }
+        """.trimIndent()
+        val replies = MoodleAnnouncementParsers.parseDiscussionPostsJson(nestedPostsJson)
+        assertEquals(2, replies.size)
+        assertEquals(10L, replies[0].parentPostId)
+        assertEquals(11L, replies[1].parentPostId)
+
+        val courseHtml = """
+            <ul class="topics">
+              <li id="section-0" class="section main">
+                <ul>
+                  <li class="activity modtype_forum"><a href="/moodle/mod/forum/view.php?id=7001"><span class="instancename">הודעות<span class="accesshide"> Forum</span></span></a></li>
+                  <li class="activity modtype_forum"><a href="/moodle/mod/forum/view.php?id=7002"><span class="instancename">פורום שאלות<span class="accesshide"> Forum</span></span></a></li>
+                  <li class="activity modtype_forum"><a href="/moodle/mod/forum/view.php?id=7003"><span class="instancename">HW1 Discussion</span></a></li>
+                </ul>
+              </li>
+            </ul>
+        """.trimIndent()
+        val htmlForums = MoodleAnnouncementParsers.parseCourseForumsFromHtml(
+            html = courseHtml,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/course/view.php?id=68800",
+            courseId = 68800L,
+        )
+        assertEquals(2, htmlForums.size)
+        assertEquals(listOf(7002L, 7003L), htmlForums.map { it.cmId })
+        assertEquals(listOf("פורום שאלות", "HW1 Discussion"), htmlForums.map { it.name })
+    }
 }

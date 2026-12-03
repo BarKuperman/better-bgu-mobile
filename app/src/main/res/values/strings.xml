@@ -5,4 +5,6 @@
     <string name="download_channel_description">Shows progress for offline BGU lecture video downloads.</string>
     <string name="announcements_channel_name">Course Announcements</string>
     <string name="announcements_channel_description">Alerts when new course announcements are posted on BGU Moodle.</string>
+    <string name="forums_channel_name">Forum Notifications</string>
+    <string name="forums_channel_description">Alerts for new topics and replies in watched BGU course forums and threads.</string>
 </resources>

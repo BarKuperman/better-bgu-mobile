@@ -59,6 +59,13 @@ class MainActivity : ComponentActivity() {
     private fun handleDeepLinkIntent(intent: Intent?) {
         if (intent == null) return
         when {
+            intent.getBooleanExtra(AnnouncementSyncWorker.EXTRA_OPEN_WATCHED_FORUMS, false) -> {
+                pendingDeepLink = DeepLinkRequest.OpenWatchedForums
+            }
+            intent.getLongExtra(AnnouncementSyncWorker.EXTRA_OPEN_FORUM_DISCUSSION_ID, -1L) > 0L -> {
+                val discussionId = intent.getLongExtra(AnnouncementSyncWorker.EXTRA_OPEN_FORUM_DISCUSSION_ID, -1L)
+                pendingDeepLink = DeepLinkRequest.OpenForumDiscussion(discussionId)
+            }
             intent.getBooleanExtra(AnnouncementSyncWorker.EXTRA_OPEN_ALL_ANNOUNCEMENTS, false) -> {
                 pendingDeepLink = DeepLinkRequest.OpenAllAnnouncements
             }

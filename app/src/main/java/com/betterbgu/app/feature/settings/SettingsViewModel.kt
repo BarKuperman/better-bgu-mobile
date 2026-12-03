@@ -101,8 +101,9 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.setAnnouncementNotificationsEnabled(enabled)
             val current = settingsRepository.currentSettings()
+            val shouldKeepScheduled = enabled || repository.hasWatchedForumsOrThreads()
             notificationScheduler.syncSchedule(
-                enabled = enabled,
+                enabled = shouldKeepScheduled,
                 intervalMinutes = current.announcementCheckIntervalMinutes,
             )
         }
@@ -112,7 +113,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.setAnnouncementCheckIntervalMinutes(minutes)
             val current = settingsRepository.currentSettings()
-            if (current.announcementNotificationsEnabled) {
+            if (current.announcementNotificationsEnabled || repository.hasWatchedForumsOrThreads()) {
                 notificationScheduler.syncSchedule(enabled = true, intervalMinutes = minutes)
             }
         }

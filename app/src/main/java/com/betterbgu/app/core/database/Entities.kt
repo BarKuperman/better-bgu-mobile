@@ -201,3 +201,70 @@ data class CourseFileEntity(
             downloadedModifiedAtMs > 0L &&
             remoteModifiedAtMs > downloadedModifiedAtMs
 }
+
+object ForumNotifyMode {
+    const val OFF = "OFF"
+    const val NEW_TOPICS = "NEW_TOPICS"
+    const val TOPICS_AND_REPLIES = "TOPICS_AND_REPLIES"
+}
+
+@Entity(
+    tableName = "course_forums",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["notifyMode"]),
+    ],
+)
+data class CourseForumEntity(
+    @PrimaryKey val forumId: Long,
+    val courseId: Long,
+    val courseName: String,
+    val cmId: Long,
+    val name: String,
+    val type: String,
+    val introPreview: String,
+    val forumUrl: String,
+    val numDiscussions: Int,
+    val timeModifiedSec: Long,
+    val notifyMode: String = ForumNotifyMode.OFF,
+    val lastSyncedAt: Long,
+)
+
+@Entity(
+    tableName = "forum_discussions",
+    indices = [
+        Index(value = ["forumId"]),
+        Index(value = ["courseId"]),
+        Index(value = ["modifiedAtEpochMs"]),
+        Index(value = ["watchReplies"]),
+        Index(value = ["hasUnreadActivity"]),
+    ],
+)
+data class ForumDiscussionEntity(
+    @PrimaryKey val discussionId: Long,
+    val forumId: Long,
+    val forumCmId: Long,
+    val forumName: String,
+    val courseId: Long,
+    val courseName: String,
+    val subject: String,
+    val authorName: String,
+    val authorAvatarUrl: String?,
+    val createdText: String,
+    val createdAtEpochMs: Long,
+    val modifiedAtEpochMs: Long,
+    val replyCount: Int,
+    val isPinned: Boolean,
+    val isLocked: Boolean,
+    val discussionUrl: String,
+    val bodyHtml: String?,
+    val bodyPreview: String,
+    val attachmentsJson: String?,
+    val repliesJson: String?,
+    val watchReplies: Boolean = false,
+    val hasUnreadActivity: Boolean = false,
+    val lastNotifiedReplyCount: Int = 0,
+    val lastNotifiedModifiedAtMs: Long = 0L,
+    val hasNotifiedTopic: Boolean = true,
+    val lastSyncedAt: Long,
+)

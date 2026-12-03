@@ -98,18 +98,22 @@ fun CourseVideosScreen(
     viewModel: CourseVideosViewModel,
     filesViewModel: com.betterbgu.app.feature.files.CourseFilesViewModel,
     announcementsViewModel: com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
+    forumsViewModel: com.betterbgu.app.feature.forums.CourseForumsViewModel,
     initialTab: Int = 0,
     onNavigateBack: () -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
     onOpenAnnouncement: (Long) -> Unit,
+    onOpenForum: (Long) -> Unit,
+    onOpenForumDiscussion: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val filesState by filesViewModel.uiState.collectAsStateWithLifecycle()
     val announcementsState by announcementsViewModel.uiState.collectAsStateWithLifecycle()
+    val forumsState by forumsViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember(courseId, initialTab) {
-        androidx.compose.runtime.mutableIntStateOf(initialTab.coerceIn(0, 2))
+        androidx.compose.runtime.mutableIntStateOf(initialTab.coerceIn(0, 3))
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -133,6 +137,14 @@ fun CourseVideosScreen(
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             announcementsViewModel.consumeSnackbar()
+        }
+    }
+
+    LaunchedEffect(forumsState.snackbarMessage) {
+        val msg = forumsState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            forumsViewModel.consumeSnackbar()
         }
     }
 
@@ -206,6 +218,10 @@ fun CourseVideosScreen(
                                         Icon(Icons.Outlined.SelectAll, contentDescription = "Select files")
                                     }
                                 }
+                            } else if (selectedTab == 3) {
+                                IconButton(onClick = forumsViewModel::refresh) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course forums")
+                                }
                             }
                             IconButton(onClick = { openInMoodleCustomTab(context, moodleCourseUrl) }) {
                                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
@@ -260,6 +276,15 @@ fun CourseVideosScreen(
                                 }
                             }
                         },
+                    )
+                    androidx.compose.material3.Tab(
+                        selected = selectedTab == 3,
+                        onClick = {
+                            if (uiState.isSelectionMode) viewModel.clearSelection()
+                            if (filesState.isSelectionMode) filesViewModel.clearSelection()
+                            selectedTab = 3
+                        },
+                        text = { Text("Forums", maxLines = 1, softWrap = false) },
                     )
                 }
             }
@@ -317,6 +342,23 @@ fun CourseVideosScreen(
                 onMarkAllRead = announcementsViewModel::markAllRead,
                 onOpenAnnouncement = onOpenAnnouncement,
                 onDismissError = announcementsViewModel::dismissError,
+                modifier = Modifier.padding(innerPadding),
+            )
+            return@Scaffold
+        }
+
+        if (selectedTab == 3) {
+            com.betterbgu.app.feature.forums.CourseForumsTabContent(
+                uiState = forumsState,
+                onRefresh = forumsViewModel::refresh,
+                onSearchChange = forumsViewModel::onSearchQueryChange,
+                onOpenForum = onOpenForum,
+                onOpenDiscussion = onOpenForumDiscussion,
+                onLoadMoreSingleForum = forumsViewModel::loadMoreSingleForum,
+                onOpenNotifySheet = forumsViewModel::openNotifySheet,
+                onDismissNotifySheet = forumsViewModel::dismissNotifySheet,
+                onSetNotifyMode = forumsViewModel::setForumNotifyMode,
+                onDismissError = forumsViewModel::dismissError,
                 modifier = Modifier.padding(innerPadding),
             )
             return@Scaffold

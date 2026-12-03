@@ -67,6 +67,8 @@ import com.betterbgu.app.feature.videos.CourseVideosViewModel
 
 sealed interface DeepLinkRequest {
     data object OpenAllAnnouncements : DeepLinkRequest
+    data object OpenWatchedForums : DeepLinkRequest
+    data class OpenForumDiscussion(val discussionId: Long) : DeepLinkRequest
     data class OpenCourseAnnouncements(
         val courseId: Long,
         val discussionId: Long = -1L,
@@ -77,15 +79,24 @@ private object Routes {
     const val COURSES = "courses"
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
-    const val ALL_ANNOUNCEMENTS = "all_announcements"
+    const val ALL_ANNOUNCEMENTS = "all_announcements?tab={tab}"
     const val API_ERROR_LOGS = "api_error_logs"
     const val COURSE_DETAIL = "course/{courseId}?tab={tab}"
     const val ANNOUNCEMENT_DETAIL = "announcement/{discussionId}?showCourseJump={showCourseJump}"
+    const val FORUM_DISCUSSIONS = "forum/{forumId}"
+    const val FORUM_DISCUSSION_DETAIL = "forum_discussion/{discussionId}?showCourseJump={showCourseJump}"
+
+    fun allAnnouncements(tab: Int = 0): String = "all_announcements?tab=$tab"
 
     fun courseDetail(courseId: Long, tab: Int = 0): String = "course/$courseId?tab=$tab"
 
     fun announcementDetail(discussionId: Long, showCourseJump: Boolean): String =
         "announcement/$discussionId?showCourseJump=$showCourseJump"
+
+    fun forumDiscussions(forumId: Long): String = "forum/$forumId"
+
+    fun forumDiscussionDetail(discussionId: Long, showCourseJump: Boolean): String =
+        "forum_discussion/$discussionId?showCourseJump=$showCourseJump"
 }
 
 private enum class MainTab(
@@ -157,7 +168,18 @@ fun AppNavHost(
         if (!isAuthenticated) return@LaunchedEffect
         when (link) {
             DeepLinkRequest.OpenAllAnnouncements -> {
-                navController.navigate(Routes.ALL_ANNOUNCEMENTS) { launchSingleTop = true }
+                navController.navigate(Routes.allAnnouncements(tab = 0)) { launchSingleTop = true }
+            }
+            DeepLinkRequest.OpenWatchedForums -> {
+                navController.navigate(Routes.allAnnouncements(tab = 1)) { launchSingleTop = true }
+            }
+            is DeepLinkRequest.OpenForumDiscussion -> {
+                navController.navigate(
+                    Routes.forumDiscussionDetail(
+                        discussionId = link.discussionId,
+                        showCourseJump = true,
+                    ),
+                ) { launchSingleTop = true }
             }
             is DeepLinkRequest.OpenCourseAnnouncements -> {
                 if (link.discussionId > 0L) {
@@ -270,15 +292,31 @@ fun AppNavHost(
                         )
                     },
                     onOpenAllAnnouncements = {
-                        navController.navigate(Routes.ALL_ANNOUNCEMENTS)
+                        navController.navigate(Routes.allAnnouncements(tab = 0))
                     },
                 )
             }
 
-            composable(Routes.ALL_ANNOUNCEMENTS) {
+            composable(
+                route = Routes.ALL_ANNOUNCEMENTS,
+                arguments = listOf(
+                    navArgument("tab") {
+                        type = NavType.IntType
+                        defaultValue = 0
+                    },
+                ),
+            ) { backStackEntry ->
+                val tabArg = backStackEntry.arguments?.getInt("tab") ?: 0
+                val initialTab = if (tabArg == 1) {
+                    com.betterbgu.app.feature.announcements.NotificationsHubTab.WATCHED_FORUMS
+                } else {
+                    com.betterbgu.app.feature.announcements.NotificationsHubTab.ANNOUNCEMENTS
+                }
                 val allVm: AllAnnouncementsViewModel = viewModel(
+                    key = "all_notifications_$tabArg",
                     factory = AllAnnouncementsViewModel.Factory(
                         repository = appContainer.repository,
+                        initialTab = initialTab,
                     ),
                 )
                 AllAnnouncementsScreen(
@@ -287,6 +325,14 @@ fun AppNavHost(
                     onOpenAnnouncement = { discussionId ->
                         navController.navigate(
                             Routes.announcementDetail(
+                                discussionId = discussionId,
+                                showCourseJump = true,
+                            ),
+                        )
+                    },
+                    onOpenForumDiscussion = { discussionId ->
+                        navController.navigate(
+                            Routes.forumDiscussionDetail(
                                 discussionId = discussionId,
                                 showCourseJump = true,
                             ),
@@ -321,6 +367,68 @@ fun AppNavHost(
                     onNavigateBack = { navController.popBackStack() },
                     onOpenCourse = { courseId ->
                         navController.navigate(Routes.courseDetail(courseId, tab = 0))
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.FORUM_DISCUSSIONS,
+                arguments = listOf(
+                    navArgument("forumId") { type = NavType.LongType },
+                ),
+            ) { backStackEntry ->
+                val forumId = backStackEntry.arguments?.getLong("forumId") ?: return@composable
+                val forumVm: com.betterbgu.app.feature.forums.ForumDiscussionsViewModel = viewModel(
+                    key = "forum_discussions_$forumId",
+                    factory = com.betterbgu.app.feature.forums.ForumDiscussionsViewModel.Factory(
+                        forumId = forumId,
+                        repository = appContainer.repository,
+                        settingsRepository = appContainer.settingsRepository,
+                        notificationScheduler = appContainer.announcementNotificationScheduler,
+                    ),
+                )
+                com.betterbgu.app.feature.forums.ForumDiscussionsScreen(
+                    viewModel = forumVm,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenDiscussion = { discussionId ->
+                        navController.navigate(
+                            Routes.forumDiscussionDetail(
+                                discussionId = discussionId,
+                                showCourseJump = false,
+                            ),
+                        )
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.FORUM_DISCUSSION_DETAIL,
+                arguments = listOf(
+                    navArgument("discussionId") { type = NavType.LongType },
+                    navArgument("showCourseJump") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
+                ),
+            ) { backStackEntry ->
+                val discussionId = backStackEntry.arguments?.getLong("discussionId") ?: return@composable
+                val showCourseJump = backStackEntry.arguments?.getBoolean("showCourseJump") ?: false
+                val detailVm: com.betterbgu.app.feature.forums.ForumDiscussionDetailViewModel = viewModel(
+                    key = "forum_discussion_detail_$discussionId",
+                    factory = com.betterbgu.app.feature.forums.ForumDiscussionDetailViewModel.Factory(
+                        discussionId = discussionId,
+                        repository = appContainer.repository,
+                        attachmentOpener = appContainer.attachmentOpener,
+                        settingsRepository = appContainer.settingsRepository,
+                        notificationScheduler = appContainer.announcementNotificationScheduler,
+                    ),
+                )
+                com.betterbgu.app.feature.forums.ForumDiscussionDetailScreen(
+                    viewModel = detailVm,
+                    showCourseJumpButton = showCourseJump,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenCourse = { courseId ->
+                        navController.navigate(Routes.courseDetail(courseId, tab = 3))
                     },
                 )
             }
@@ -363,11 +471,21 @@ fun AppNavHost(
                         repository = appContainer.repository,
                     ),
                 )
+                val forumsVm: com.betterbgu.app.feature.forums.CourseForumsViewModel = viewModel(
+                    key = "course_forums_$courseId",
+                    factory = com.betterbgu.app.feature.forums.CourseForumsViewModel.Factory(
+                        courseId = courseId,
+                        repository = appContainer.repository,
+                        settingsRepository = appContainer.settingsRepository,
+                        notificationScheduler = appContainer.announcementNotificationScheduler,
+                    ),
+                )
                 CourseVideosScreen(
                     courseId = courseId,
                     viewModel = videosVm,
                     filesViewModel = filesVm,
                     announcementsViewModel = announcementsVm,
+                    forumsViewModel = forumsVm,
                     initialTab = initialTab,
                     onNavigateBack = { navController.popBackStack() },
                     onPlayLecture = { lecture, courseName ->
@@ -386,6 +504,17 @@ fun AppNavHost(
                     onOpenAnnouncement = { discussionId ->
                         navController.navigate(
                             Routes.announcementDetail(
+                                discussionId = discussionId,
+                                showCourseJump = false,
+                            ),
+                        )
+                    },
+                    onOpenForum = { forumId ->
+                        navController.navigate(Routes.forumDiscussions(forumId))
+                    },
+                    onOpenForumDiscussion = { discussionId ->
+                        navController.navigate(
+                            Routes.forumDiscussionDetail(
                                 discussionId = discussionId,
                                 showCourseJump = false,
                             ),

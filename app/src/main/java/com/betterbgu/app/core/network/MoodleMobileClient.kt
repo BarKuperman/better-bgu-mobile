@@ -109,9 +109,9 @@ class MoodleMobileClient(
     }
 
     /**
-     * Fetches all courses' `type == "news"` (Announcements) forums in 1 single JSON request.
+     * Fetches ALL forums (news + general/qanda/etc.) across courses in 1 single JSON request.
      */
-    suspend fun getNewsForumsByCourses(courseIds: List<Long>): Map<Long, ParsedForumInfo> {
+    suspend fun getAllForumsByCourses(courseIds: List<Long>): Map<Long, List<ParsedForumInfo>> {
         if (courseIds.isEmpty()) return emptyMap()
         val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
         val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
@@ -121,12 +121,21 @@ class MoodleMobileClient(
             requestSummary = summary,
         )
         val forums = MoodleAnnouncementParsers.parseForumsByCoursesJson(rawJson)
-        val byCourse = linkedMapOf<Long, ParsedForumInfo>()
-        // Prefer type == "news"; if a course has none, leave absent
+        val byCourse = linkedMapOf<Long, MutableList<ParsedForumInfo>>()
         for (forum in forums) {
-            if (forum.isNewsForum) {
-                byCourse.putIfAbsent(forum.courseId, forum)
-            }
+            byCourse.getOrPut(forum.courseId) { mutableListOf() }.add(forum)
+        }
+        return byCourse
+    }
+
+    /**
+     * Fetches all courses' `type == "news"` (Announcements) forums in 1 single JSON request.
+     */
+    suspend fun getNewsForumsByCourses(courseIds: List<Long>): Map<Long, ParsedForumInfo> {
+        val allByCourse = getAllForumsByCourses(courseIds)
+        val byCourse = linkedMapOf<Long, ParsedForumInfo>()
+        for ((courseId, forums) in allByCourse) {
+            forums.firstOrNull { it.isNewsForum }?.let { byCourse[courseId] = it }
         }
         return byCourse
     }
@@ -138,6 +147,7 @@ class MoodleMobileClient(
         forumId: Long,
         forumCmId: Long,
         courseId: Long,
+        page: Int = 0,
         perPage: Int = 25,
     ): List<ParsedAnnouncement> {
         val rawJson = callRestFunction(
@@ -145,10 +155,10 @@ class MoodleMobileClient(
             params = listOf(
                 "forumid" to forumId.toString(),
                 "sortorder" to "1",
-                "page" to "0",
+                "page" to page.coerceAtLeast(0).toString(),
                 "perpage" to perPage.toString(),
             ),
-            requestSummary = "courseId=$courseId, forumId=$forumId, perPage=$perPage",
+            requestSummary = "courseId=$courseId, forumId=$forumId, page=$page, perPage=$perPage",
         )
         return MoodleAnnouncementParsers.parseForumDiscussionsJson(
             rawJson = rawJson,

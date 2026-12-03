@@ -361,3 +361,149 @@ interface CourseFileDao {
     @Query("DELETE FROM course_files")
     suspend fun clearAll()
 }
+
+@Dao
+interface CourseForumDao {
+    @Query(
+        """
+        SELECT * FROM course_forums
+        WHERE courseId = :courseId
+        ORDER BY cmId ASC, forumId ASC
+        """,
+    )
+    fun observeByCourse(courseId: Long): Flow<List<CourseForumEntity>>
+
+    @Query("SELECT * FROM course_forums WHERE forumId = :forumId LIMIT 1")
+    fun observeById(forumId: Long): Flow<CourseForumEntity?>
+
+    @Query("SELECT * FROM course_forums WHERE forumId = :forumId LIMIT 1")
+    suspend fun getById(forumId: Long): CourseForumEntity?
+
+    @Query("SELECT * FROM course_forums WHERE courseId = :courseId")
+    suspend fun getByCourseOnce(courseId: Long): List<CourseForumEntity>
+
+    @Query("SELECT * FROM course_forums WHERE notifyMode != 'OFF'")
+    suspend fun getWatchedForumsOnce(): List<CourseForumEntity>
+
+    @Query("SELECT COUNT(*) FROM course_forums WHERE notifyMode != 'OFF'")
+    suspend fun getWatchedForumCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(forums: List<CourseForumEntity>)
+
+    @Query("UPDATE course_forums SET notifyMode = :notifyMode WHERE forumId = :forumId")
+    suspend fun updateNotifyMode(forumId: Long, notifyMode: String)
+
+    @Query(
+        """
+        UPDATE course_forums
+        SET numDiscussions = :numDiscussions,
+            timeModifiedSec = :timeModifiedSec,
+            lastSyncedAt = :lastSyncedAt
+        WHERE forumId = :forumId
+        """,
+    )
+    suspend fun updateMeta(
+        forumId: Long,
+        numDiscussions: Int,
+        timeModifiedSec: Long,
+        lastSyncedAt: Long,
+    )
+
+    @Query("DELETE FROM course_forums WHERE courseId = :courseId AND forumId NOT IN (:keepIds)")
+    suspend fun deleteMissingForCourse(courseId: Long, keepIds: List<Long>)
+
+    @Query("DELETE FROM course_forums WHERE courseId = :courseId")
+    suspend fun deleteAllForCourse(courseId: Long)
+
+    @Query("DELETE FROM course_forums")
+    suspend fun clearAll()
+}
+
+@Dao
+interface ForumDiscussionDao {
+    @Query(
+        """
+        SELECT * FROM forum_discussions
+        WHERE forumId = :forumId
+        ORDER BY isPinned DESC, modifiedAtEpochMs DESC, discussionId DESC
+        """,
+    )
+    fun observeByForum(forumId: Long): Flow<List<ForumDiscussionEntity>>
+
+    @Query("SELECT * FROM forum_discussions WHERE discussionId = :discussionId LIMIT 1")
+    fun observeById(discussionId: Long): Flow<ForumDiscussionEntity?>
+
+    @Query("SELECT * FROM forum_discussions WHERE discussionId = :discussionId LIMIT 1")
+    suspend fun getById(discussionId: Long): ForumDiscussionEntity?
+
+    @Query("SELECT * FROM forum_discussions WHERE forumId = :forumId")
+    suspend fun getByForumOnce(forumId: Long): List<ForumDiscussionEntity>
+
+    @Query(
+        """
+        SELECT d.* FROM forum_discussions d
+        LEFT JOIN course_forums f ON f.forumId = d.forumId
+        WHERE d.watchReplies = 1 OR d.hasUnreadActivity = 1 OR (f.notifyMode IS NOT NULL AND f.notifyMode != 'OFF')
+        ORDER BY d.hasUnreadActivity DESC, d.modifiedAtEpochMs DESC, d.discussionId DESC
+        LIMIT 120
+        """,
+    )
+    fun observeWatchedActivity(): Flow<List<ForumDiscussionEntity>>
+
+    @Query("SELECT COUNT(*) FROM forum_discussions WHERE hasUnreadActivity = 1")
+    fun observeUnreadWatchedActivityCount(): Flow<Int>
+
+    @Query("SELECT * FROM forum_discussions WHERE watchReplies = 1")
+    suspend fun getWatchedThreadsOnce(): List<ForumDiscussionEntity>
+
+    @Query("SELECT COUNT(*) FROM forum_discussions WHERE watchReplies = 1")
+    suspend fun getWatchedThreadCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(discussions: List<ForumDiscussionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(discussion: ForumDiscussionEntity)
+
+    @Query(
+        """
+        UPDATE forum_discussions
+        SET watchReplies = :watchReplies,
+            lastNotifiedReplyCount = :baselineReplyCount,
+            lastNotifiedModifiedAtMs = :baselineModifiedAtMs
+        WHERE discussionId = :discussionId
+        """,
+    )
+    suspend fun updateWatchReplies(
+        discussionId: Long,
+        watchReplies: Boolean,
+        baselineReplyCount: Int,
+        baselineModifiedAtMs: Long,
+    )
+
+    @Query(
+        """
+        UPDATE forum_discussions
+        SET hasUnreadActivity = 0,
+            lastNotifiedReplyCount = replyCount,
+            lastNotifiedModifiedAtMs = modifiedAtEpochMs
+        WHERE discussionId = :discussionId
+        """,
+    )
+    suspend fun markActivityRead(discussionId: Long)
+
+    @Query(
+        """
+        UPDATE forum_discussions
+        SET hasUnreadActivity = 0,
+            lastNotifiedReplyCount = replyCount,
+            lastNotifiedModifiedAtMs = modifiedAtEpochMs
+        WHERE hasUnreadActivity = 1
+        """,
+    )
+    suspend fun markAllWatchedActivityRead()
+
+    @Query("DELETE FROM forum_discussions")
+    suspend fun clearAll()
+}

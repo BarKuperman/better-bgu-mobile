@@ -587,6 +587,207 @@ class MoodleApiClient(
         }
     }
 
+    /**
+     * Fetches ALL forums (news + non-news) across courses in 1 Mobile REST call.
+     */
+    suspend fun fetchAllForumsBatch(courseIds: List<Long>): Map<Long, List<ParsedForumInfo>>? {
+        val mobile = mobileClient ?: return null
+        if (courseIds.isEmpty()) return emptyMap()
+        return try {
+            mobile.getAllForumsByCourses(courseIds)
+        } catch (err: Exception) {
+            mobile.logFailure(
+                error = err,
+                fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
+                requestSummary = "allForums courseIds=${courseIds.take(15)}",
+                usedFallback = true,
+            )
+            null
+        }
+    }
+
+    /**
+     * Fetches all non-news discussion forums for a course.
+     * Primary: Mobile REST `mod_forum_get_forums_by_courses`.
+     * Fallback: Session-authenticated HTML scraping of `/course/view.php?id=$courseId`.
+     */
+    suspend fun fetchCourseForums(courseId: Long): CourseForumsFetchResult {
+        val mobile = mobileClient
+        if (mobile != null) {
+            try {
+                val all = mobile.getAllForumsByCourses(listOf(courseId))[courseId].orEmpty()
+                val nonNews = all.filter { !it.isNewsForum }
+                return CourseForumsFetchResult(
+                    forums = nonNews,
+                    usedHtmlFallback = false,
+                )
+            } catch (restError: Exception) {
+                return try {
+                    val fallback = fetchCourseForumsHtml(courseId)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
+                        requestSummary = "courseForums courseId=$courseId",
+                        usedFallback = true,
+                    )
+                    CourseForumsFetchResult(
+                        forums = fallback,
+                        usedHtmlFallback = true,
+                    )
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
+                        requestSummary = "courseForums courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+        return CourseForumsFetchResult(
+            forums = fetchCourseForumsHtml(courseId),
+            usedHtmlFallback = true,
+        )
+    }
+
+    /**
+     * Fetches a page of discussions for a specific forum.
+     * Primary: Mobile REST `mod_forum_get_forum_discussions`.
+     * Fallback: HTML scraping of `/mod/forum/view.php?id=$forumCmId` (page 0).
+     */
+    suspend fun fetchForumDiscussionsPage(
+        courseId: Long,
+        forumId: Long,
+        forumCmId: Long,
+        page: Int = 0,
+        perPage: Int = 25,
+    ): ForumDiscussionsPageResult {
+        val mobile = mobileClient
+        if (mobile != null && forumId > 0L) {
+            try {
+                val items = mobile.getForumDiscussions(
+                    forumId = forumId,
+                    forumCmId = forumCmId,
+                    courseId = courseId,
+                    page = page,
+                    perPage = perPage,
+                )
+                return ForumDiscussionsPageResult(
+                    discussions = items,
+                    hasMore = items.size >= perPage,
+                    usedHtmlFallback = false,
+                )
+            } catch (restError: Exception) {
+                if (page > 0 || forumCmId <= 0L) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUM_DISCUSSIONS,
+                        requestSummary = "forumId=$forumId, page=$page",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
+                return try {
+                    val fallback = fetchForumDiscussionsHtmlPage(
+                        courseId = courseId,
+                        forumId = forumId,
+                        forumCmId = forumCmId,
+                    )
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUM_DISCUSSIONS,
+                        requestSummary = "forumId=$forumId, page=$page",
+                        usedFallback = true,
+                    )
+                    ForumDiscussionsPageResult(
+                        discussions = fallback,
+                        hasMore = false,
+                        usedHtmlFallback = true,
+                    )
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUM_DISCUSSIONS,
+                        requestSummary = "forumId=$forumId, page=$page",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+
+        if (page > 0 || forumCmId <= 0L) {
+            return ForumDiscussionsPageResult(emptyList(), hasMore = false, usedHtmlFallback = true)
+        }
+        val fallback = fetchForumDiscussionsHtmlPage(
+            courseId = courseId,
+            forumId = forumId,
+            forumCmId = forumCmId,
+        )
+        return ForumDiscussionsPageResult(
+            discussions = fallback,
+            hasMore = false,
+            usedHtmlFallback = true,
+        )
+    }
+
+    private suspend fun fetchCourseForumsHtml(courseId: Long): List<ParsedForumInfo> {
+        val url = "$normalizedBaseUrl/course/view.php?id=$courseId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch course page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleAnnouncementParsers.parseCourseForumsFromHtml(
+                            html = html,
+                            baseUrl = finalUrl,
+                            courseId = courseId,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchForumDiscussionsHtmlPage(
+        courseId: Long,
+        forumId: Long,
+        forumCmId: Long,
+    ): List<ParsedAnnouncement> {
+        val url = "$normalizedBaseUrl/mod/forum/view.php?id=$forumCmId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to load forum (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    val parsed = MoodleAnnouncementParsers.parseForumDiscussionsHtml(
+                        html = html,
+                        baseUrl = finalUrl,
+                        courseId = courseId,
+                        forumCmId = forumCmId,
+                    ).map { it.copy(forumId = forumId) }
+                    AuthCallOutcome.Success(parsed)
+                }
+            }
+        }
+    }
+
     private fun deduplicatePreservingOrder(lectures: List<ParsedLecture>): List<ParsedLecture> {
         val seen = LinkedHashMap<Long, ParsedLecture>(lectures.size)
         for (lecture in lectures) {
@@ -610,5 +811,16 @@ data class CourseAnnouncementsFetchResult(
 
 data class CourseFilesFetchResult(
     val files: List<ParsedCourseFile>,
+    val usedHtmlFallback: Boolean,
+)
+
+data class CourseForumsFetchResult(
+    val forums: List<ParsedForumInfo>,
+    val usedHtmlFallback: Boolean,
+)
+
+data class ForumDiscussionsPageResult(
+    val discussions: List<ParsedAnnouncement>,
+    val hasMore: Boolean,
     val usedHtmlFallback: Boolean,
 )

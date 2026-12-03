@@ -16,8 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AnnouncementEntity::class,
         ApiErrorLogEntity::class,
         CourseFileEntity::class,
+        CourseForumEntity::class,
+        ForumDiscussionEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -28,6 +30,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun announcementDao(): AnnouncementDao
     abstract fun apiErrorLogDao(): ApiErrorLogDao
     abstract fun courseFileDao(): CourseFileDao
+    abstract fun courseForumDao(): CourseForumDao
+    abstract fun forumDiscussionDao(): ForumDiscussionDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -123,13 +127,78 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_forums` (
+                        `forumId` INTEGER NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `courseName` TEXT NOT NULL,
+                        `cmId` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `introPreview` TEXT NOT NULL,
+                        `forumUrl` TEXT NOT NULL,
+                        `numDiscussions` INTEGER NOT NULL,
+                        `timeModifiedSec` INTEGER NOT NULL,
+                        `notifyMode` TEXT NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`forumId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_forums_courseId` ON `course_forums` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_forums_notifyMode` ON `course_forums` (`notifyMode`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `forum_discussions` (
+                        `discussionId` INTEGER NOT NULL,
+                        `forumId` INTEGER NOT NULL,
+                        `forumCmId` INTEGER NOT NULL,
+                        `forumName` TEXT NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `courseName` TEXT NOT NULL,
+                        `subject` TEXT NOT NULL,
+                        `authorName` TEXT NOT NULL,
+                        `authorAvatarUrl` TEXT,
+                        `createdText` TEXT NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        `modifiedAtEpochMs` INTEGER NOT NULL,
+                        `replyCount` INTEGER NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        `isLocked` INTEGER NOT NULL,
+                        `discussionUrl` TEXT NOT NULL,
+                        `bodyHtml` TEXT,
+                        `bodyPreview` TEXT NOT NULL,
+                        `attachmentsJson` TEXT,
+                        `repliesJson` TEXT,
+                        `watchReplies` INTEGER NOT NULL,
+                        `hasUnreadActivity` INTEGER NOT NULL,
+                        `lastNotifiedReplyCount` INTEGER NOT NULL,
+                        `lastNotifiedModifiedAtMs` INTEGER NOT NULL,
+                        `hasNotifiedTopic` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`discussionId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_forum_discussions_forumId` ON `forum_discussions` (`forumId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_forum_discussions_courseId` ON `forum_discussions` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_forum_discussions_modifiedAtEpochMs` ON `forum_discussions` (`modifiedAtEpochMs`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_forum_discussions_watchReplies` ON `forum_discussions` (`watchReplies`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_forum_discussions_hasUnreadActivity` ON `forum_discussions` (`hasUnreadActivity`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "better_bgu.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
         }
     }

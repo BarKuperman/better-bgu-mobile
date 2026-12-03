@@ -317,7 +317,7 @@ fun AnnouncementDetailScreen(
 }
 
 @Composable
-private fun HtmlBlocksRenderer(
+internal fun HtmlBlocksRenderer(
     blocks: List<HtmlBlock>,
     onLinkClick: (String) -> Unit,
 ) {
@@ -439,7 +439,7 @@ private fun RichSpansText(
 }
 
 @Composable
-private fun AttachmentCard(
+internal fun AttachmentCard(
     attachment: AnnouncementAttachment,
     isDownloading: Boolean,
     onClick: () -> Unit,
