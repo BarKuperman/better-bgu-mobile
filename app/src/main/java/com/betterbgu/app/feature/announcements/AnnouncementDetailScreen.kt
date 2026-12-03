@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,11 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.School
@@ -31,12 +33,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,8 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.betterbgu.app.core.database.AnnouncementEntity
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.HtmlBlock
@@ -70,73 +77,46 @@ import com.betterbgu.app.ui.theme.BidiText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AnnouncementReaderSheet(
-    announcement: AnnouncementEntity,
-    isLoadingDetail: Boolean,
-    openingAttachmentUrl: String?,
-    showCourseJumpButton: Boolean = false,
-    onOpenCourse: ((Long) -> Unit)? = null,
-    onOpenAttachment: (AnnouncementAttachment) -> Unit,
-    onDismiss: () -> Unit,
+fun AnnouncementDetailScreen(
+    viewModel: AnnouncementDetailViewModel,
+    showCourseJumpButton: Boolean,
+    onNavigateBack: () -> Unit,
+    onOpenCourse: (Long) -> Unit,
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val attachments = remember(announcement.attachmentsJson) {
-        AnnouncementDiffRules.parseAttachments(announcement.attachmentsJson)
-    }
-    val replies = remember(announcement.repliesJson) {
-        AnnouncementDiffRules.parseReplies(announcement.repliesJson)
-    }
-    val blocks = remember(announcement.bodyHtml) {
-        MoodleAnnouncementParsers.parseHtmlBlocks(
-            html = announcement.bodyHtml.orEmpty(),
-            baseUrl = MoodleHttpClient.BASE_URL,
-        )
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.consumeSnackbar()
+        }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Top bar: course badge + Open in Moodle + Close
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                if (announcement.courseName.isNotBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f, fill = false),
-                    ) {
-                        BidiText(
-                            text = announcement.courseName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+    val announcement = uiState.announcement
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    BidiText(
+                        text = announcement?.courseName?.ifBlank { "Announcement" } ?: "Announcement",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (showCourseJumpButton && onOpenCourse != null) {
-                        TextButton(onClick = {
-                            onDismiss()
-                            onOpenCourse(announcement.courseId)
-                        }) {
+                },
+                actions = {
+                    if (showCourseJumpButton && announcement != null) {
+                        TextButton(onClick = { onOpenCourse(announcement.courseId) }) {
                             Icon(
                                 imageVector = Icons.Outlined.School,
                                 contentDescription = null,
@@ -146,137 +126,191 @@ fun AnnouncementReaderSheet(
                             Text("Course")
                         }
                     }
-                    if (announcement.discussionUrl.isNotBlank()) {
-                        IconButton(onClick = { openUrlInCustomTab(context, announcement.discussionUrl) }) {
+                    val moodleUrl = announcement?.discussionUrl?.takeIf { it.isNotBlank() }
+                    if (moodleUrl != null) {
+                        IconButton(onClick = { openAnnouncementLink(context, moodleUrl) }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                 contentDescription = "Open in Moodle",
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close")
-                    }
-                }
-            }
-
-            // Title & metadata
-            BidiText(
-                text = announcement.subject,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                },
             )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        },
+    ) { innerPadding ->
+        if (announcement == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center,
             ) {
-                if (announcement.authorName.isNotBlank()) {
-                    Icon(
-                        imageVector = Icons.Outlined.Person,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    BidiText(
-                        text = announcement.authorName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-                if (announcement.createdText.isNotBlank()) {
+                if (uiState.isLoadingDetail) {
+                    CircularProgressIndicator()
+                } else {
                     Text(
-                        text = "· ${announcement.createdText}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Announcement not found",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
+            return@Scaffold
+        }
 
-            HorizontalDivider()
+        val attachments = remember(announcement.attachmentsJson) {
+            AnnouncementDiffRules.parseAttachments(announcement.attachmentsJson)
+        }
+        val replies = remember(announcement.repliesJson) {
+            AnnouncementDiffRules.parseReplies(announcement.repliesJson)
+        }
+        val blocks = remember(announcement.bodyHtml) {
+            MoodleAnnouncementParsers.parseHtmlBlocks(
+                html = announcement.bodyHtml.orEmpty(),
+                baseUrl = MoodleHttpClient.BASE_URL,
+            )
+        }
 
-            // Main message body
-            if (isLoadingDetail && blocks.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 28.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                }
-            } else if (blocks.isNotEmpty()) {
-                HtmlBlocksRenderer(
-                    blocks = blocks,
-                    onLinkClick = { url -> openUrlInCustomTab(context, url) },
-                )
-            } else if (announcement.bodyPreview.isNotBlank()) {
-                BidiText(
-                    text = announcement.bodyPreview,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            } else {
-                Text(
-                    text = "No message body available offline. Pull to refresh or open in Moodle.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            // Attachments
-            if (attachments.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Attachments (${attachments.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    attachments.forEach { attachment ->
-                        AttachmentCard(
-                            attachment = attachment,
-                            isDownloading = openingAttachmentUrl == attachment.fileUrl,
-                            onClick = { onOpenAttachment(attachment) },
+        PullToRefreshBox(
+            isRefreshing = uiState.isLoadingDetail,
+            onRefresh = viewModel::loadDetail,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // Selectable title, metadata, and rich formatted body with clickable links
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        BidiText(
+                            text = announcement.subject,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
                         )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (announcement.authorName.isNotBlank()) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Person,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                BidiText(
+                                    text = announcement.authorName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (announcement.createdText.isNotBlank()) {
+                                Text(
+                                    text = "· ${announcement.createdText}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        if (uiState.isLoadingDetail && blocks.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                            }
+                        } else if (blocks.isNotEmpty()) {
+                            HtmlBlocksRenderer(
+                                blocks = blocks,
+                                onLinkClick = { url -> openAnnouncementLink(context, url) },
+                            )
+                        } else if (announcement.bodyPreview.isNotBlank()) {
+                            BidiText(
+                                text = announcement.bodyPreview,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        } else {
+                            Text(
+                                text = "No message body available offline. Pull down to refresh or open in Moodle.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            }
 
-            // Follow-up replies
-            if (replies.isNotEmpty() || (isLoadingDetail && announcement.replyCount > 0)) {
-                Spacer(modifier = Modifier.height(6.dp))
-                HorizontalDivider()
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Forum,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                // Attachments
+                if (attachments.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Replies (${replies.size.coerceAtLeast(announcement.replyCount)})",
+                        text = "Attachments (${attachments.size})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    if (isLoadingDetail) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        attachments.forEach { attachment ->
+                            AttachmentCard(
+                                attachment = attachment,
+                                isDownloading = uiState.openingAttachmentUrl == attachment.fileUrl,
+                                onClick = { viewModel.openAttachment(context, attachment) },
+                            )
+                        }
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    replies.forEach { reply ->
-                        ReplyCard(
-                            reply = reply,
-                            openingAttachmentUrl = openingAttachmentUrl,
-                            onLinkClick = { url -> openUrlInCustomTab(context, url) },
-                            onOpenAttachment = onOpenAttachment,
+                // Follow-up replies (also fully selectable with clickable links)
+                if (replies.isNotEmpty() || (uiState.isLoadingDetail && announcement.replyCount > 0)) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Forum,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
+                        Text(
+                            text = "Replies (${replies.size.coerceAtLeast(announcement.replyCount)})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (uiState.isLoadingDetail) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        }
+                    }
+
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            replies.forEach { reply ->
+                                ReplyCard(
+                                    reply = reply,
+                                    openingAttachmentUrl = uiState.openingAttachmentUrl,
+                                    onLinkClick = { url -> openAnnouncementLink(context, url) },
+                                    onOpenAttachment = { att -> viewModel.openAttachment(context, att) },
+                                )
+                            }
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
@@ -305,7 +339,7 @@ private fun HtmlBlocksRenderer(
                 is HtmlBlock.Paragraph -> {
                     RichSpansText(
                         spans = block.spans,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         onLinkClick = onLinkClick,
                     )
                 }
@@ -319,13 +353,13 @@ private fun HtmlBlocksRenderer(
                     ) {
                         Text(
                             text = block.prefix,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         RichSpansText(
                             spans = block.spans,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             onLinkClick = onLinkClick,
                             modifier = Modifier.weight(1f),
                         )
@@ -515,8 +549,12 @@ private fun formatAttachmentSize(bytes: Long): String {
     }
 }
 
-internal fun openUrlInCustomTab(context: Context, url: String) {
+internal fun openAnnouncementLink(context: Context, url: String) {
     val uri = Uri.parse(url)
+    if (url.startsWith("mailto:", ignoreCase = true) || url.startsWith("tel:", ignoreCase = true)) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        return
+    }
     runCatching {
         CustomTabsIntent.Builder()
             .setShowTitle(true)

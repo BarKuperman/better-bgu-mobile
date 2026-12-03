@@ -542,7 +542,7 @@ object MoodleAnnouncementParsers {
                     is TextNode -> {
                         val txt = child.text()
                         if (txt.isNotBlank()) {
-                            pendingInline.add(HtmlInlineSpan.Plain(txt))
+                            pendingInline.addAll(splitTextWithAutoLinks(txt))
                         }
                     }
                     is Element -> {
@@ -615,33 +615,101 @@ object MoodleAnnouncementParsers {
         return blocks
     }
 
+    private val autoLinkRegex = Regex(
+        """(?i)(https?://[^\s<>"]+|www\.[^\s<>"]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})""",
+    )
+
+    internal fun splitTextWithAutoLinks(text: String): List<HtmlInlineSpan> {
+        if (text.isEmpty()) return emptyList()
+        val spans = mutableListOf<HtmlInlineSpan>()
+        var cursor = 0
+        for (match in autoLinkRegex.findAll(text)) {
+            val start = match.range.first
+            if (start > cursor) {
+                spans.add(HtmlInlineSpan.Plain(text.substring(cursor, start)))
+            }
+            var raw = match.value
+            // Trim trailing sentence punctuation unless balanced parentheses
+            var trailing = ""
+            while (raw.isNotEmpty()) {
+                val last = raw.last()
+                val shouldStrip = when (last) {
+                    '.', ',', ';', ':', '!', '?' -> true
+                    ')' -> raw.count { it == ')' } > raw.count { it == '(' }
+                    ']' -> raw.count { it == ']' } > raw.count { it == '[' }
+                    else -> false
+                }
+                if (shouldStrip) {
+                    trailing = last + trailing
+                    raw = raw.dropLast(1)
+                } else {
+                    break
+                }
+            }
+            if (raw.isNotEmpty()) {
+                val targetUrl = when {
+                    raw.startsWith("http://", ignoreCase = true) ||
+                        raw.startsWith("https://", ignoreCase = true) -> raw
+                    raw.startsWith("www.", ignoreCase = true) -> "https://$raw"
+                    raw.contains("@") -> "mailto:$raw"
+                    else -> raw
+                }
+                spans.add(HtmlInlineSpan.Link(text = raw, url = targetUrl))
+            }
+            if (trailing.isNotEmpty()) {
+                spans.add(HtmlInlineSpan.Plain(trailing))
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) {
+            spans.add(HtmlInlineSpan.Plain(text.substring(cursor)))
+        }
+        return spans
+    }
+
     private fun collectInlineSpans(element: Element, baseUrl: String): List<HtmlInlineSpan> {
         val spans = mutableListOf<HtmlInlineSpan>()
         fun walk(node: Node) {
             when (node) {
                 is TextNode -> {
                     val t = node.text()
-                    if (t.isNotEmpty()) spans.add(HtmlInlineSpan.Plain(t))
+                    if (t.isNotEmpty()) spans.addAll(splitTextWithAutoLinks(t))
                 }
                 is Element -> {
                     when (node.tagName().lowercase()) {
                         "br" -> spans.add(HtmlInlineSpan.Plain("\n"))
                         "a" -> {
-                            val href = node.attr("abs:href").ifBlank { resolveUrl(baseUrl, node.attr("href")) }
+                            val rawHref = node.attr("href").trim()
+                            val href = if (
+                                rawHref.startsWith("mailto:", ignoreCase = true) ||
+                                rawHref.startsWith("tel:", ignoreCase = true)
+                            ) {
+                                rawHref
+                            } else {
+                                node.attr("abs:href").ifBlank { resolveUrl(baseUrl, rawHref) }
+                            }
                             val label = node.text().trim().ifBlank { href }
                             if (href.isNotBlank()) {
                                 spans.add(HtmlInlineSpan.Link(label, href))
                             } else if (label.isNotBlank()) {
-                                spans.add(HtmlInlineSpan.Plain(label))
+                                spans.addAll(splitTextWithAutoLinks(label))
                             }
                         }
                         "strong", "b" -> {
-                            val t = node.text()
-                            if (t.isNotEmpty()) spans.add(HtmlInlineSpan.Bold(t))
+                            if (node.selectFirst("a") != null) {
+                                node.childNodes().forEach(::walk)
+                            } else {
+                                val t = node.text()
+                                if (t.isNotEmpty()) spans.add(HtmlInlineSpan.Bold(t))
+                            }
                         }
                         "em", "i" -> {
-                            val t = node.text()
-                            if (t.isNotEmpty()) spans.add(HtmlInlineSpan.Italic(t))
+                            if (node.selectFirst("a") != null) {
+                                node.childNodes().forEach(::walk)
+                            } else {
+                                val t = node.text()
+                                if (t.isNotEmpty()) spans.add(HtmlInlineSpan.Italic(t))
+                            }
                         }
                         "code", "pre" -> {
                             val t = node.text()

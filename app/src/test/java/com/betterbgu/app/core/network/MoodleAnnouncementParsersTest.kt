@@ -268,4 +268,44 @@ class MoodleAnnouncementParsersTest {
         assertFalse(preview.contains("alert"))
         assertTrue(preview.contains("Update"))
     }
+
+    @Test
+    fun `auto-links bare URLs, www links, and email addresses while stripping trailing punctuation`() {
+        val html = """
+            <p>Join Zoom at https://bgu-ac-il.zoom.us/j/1234567890, see www.bgu.ac.il/exams. Or email prof.seg@bgu.ac.il!</p>
+            <p><strong>Important: <a href="mailto:ta@bgu.ac.il">Contact TA</a></strong> and visit (https://moodle.bgu.ac.il/moodle).</p>
+        """.trimIndent()
+
+        val blocks = MoodleAnnouncementParsers.parseHtmlBlocks(html)
+        val links = blocks
+            .filterIsInstance<HtmlBlock.Paragraph>()
+            .flatMap { it.spans }
+            .filterIsInstance<HtmlInlineSpan.Link>()
+
+        assertEquals(
+            listOf(
+                "https://bgu-ac-il.zoom.us/j/1234567890",
+                "https://www.bgu.ac.il/exams",
+                "mailto:prof.seg@bgu.ac.il",
+                "mailto:ta@bgu.ac.il",
+                "https://moodle.bgu.ac.il/moodle",
+            ),
+            links.map { it.url },
+        )
+        assertEquals("Contact TA", links[3].text)
+        assertEquals("prof.seg@bgu.ac.il", links[2].text)
+
+        val firstParaText = (blocks[0] as HtmlBlock.Paragraph).spans.joinToString("") { span ->
+            when (span) {
+                is HtmlInlineSpan.Plain -> span.text
+                is HtmlInlineSpan.Bold -> span.text
+                is HtmlInlineSpan.Italic -> span.text
+                is HtmlInlineSpan.Code -> span.text
+                is HtmlInlineSpan.Link -> span.text
+            }
+        }
+        assertTrue(firstParaText.contains("1234567890, see"))
+        assertTrue(firstParaText.contains("exams. Or"))
+        assertTrue(firstParaText.endsWith("prof.seg@bgu.ac.il!"))
+    }
 }

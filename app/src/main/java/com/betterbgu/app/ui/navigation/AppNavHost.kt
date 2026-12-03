@@ -1,5 +1,12 @@
 package com.betterbgu.app.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -26,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +49,8 @@ import androidx.navigation.navArgument
 import com.betterbgu.app.di.AppContainer
 import com.betterbgu.app.feature.announcements.AllAnnouncementsScreen
 import com.betterbgu.app.feature.announcements.AllAnnouncementsViewModel
+import com.betterbgu.app.feature.announcements.AnnouncementDetailScreen
+import com.betterbgu.app.feature.announcements.AnnouncementDetailViewModel
 import com.betterbgu.app.feature.announcements.AnnouncementsViewModel
 import com.betterbgu.app.feature.auth.LoginScreen
 import com.betterbgu.app.feature.auth.LoginViewModel
@@ -69,13 +79,13 @@ private object Routes {
     const val SETTINGS = "settings"
     const val ALL_ANNOUNCEMENTS = "all_announcements"
     const val API_ERROR_LOGS = "api_error_logs"
-    const val COURSE_DETAIL = "course/{courseId}?tab={tab}&discussionId={discussionId}"
+    const val COURSE_DETAIL = "course/{courseId}?tab={tab}"
+    const val ANNOUNCEMENT_DETAIL = "announcement/{discussionId}?showCourseJump={showCourseJump}"
 
-    fun courseDetail(
-        courseId: Long,
-        tab: Int = 0,
-        discussionId: Long = -1L,
-    ): String = "course/$courseId?tab=$tab&discussionId=$discussionId"
+    fun courseDetail(courseId: Long, tab: Int = 0): String = "course/$courseId?tab=$tab"
+
+    fun announcementDetail(discussionId: Long, showCourseJump: Boolean): String =
+        "announcement/$discussionId?showCourseJump=$showCourseJump"
 }
 
 private enum class MainTab(
@@ -88,6 +98,8 @@ private enum class MainTab(
     DOWNLOADS(Routes.DOWNLOADS, "Downloads", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline),
     SETTINGS(Routes.SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings),
 }
+
+private val MAIN_TAB_ROUTES = MainTab.entries.map { it.route }.toSet()
 
 @Composable
 fun AppNavHost(
@@ -148,13 +160,18 @@ fun AppNavHost(
                 navController.navigate(Routes.ALL_ANNOUNCEMENTS) { launchSingleTop = true }
             }
             is DeepLinkRequest.OpenCourseAnnouncements -> {
-                navController.navigate(
-                    Routes.courseDetail(
-                        courseId = link.courseId,
-                        tab = 1,
-                        discussionId = link.discussionId,
-                    ),
-                ) { launchSingleTop = true }
+                if (link.discussionId > 0L) {
+                    navController.navigate(
+                        Routes.announcementDetail(
+                            discussionId = link.discussionId,
+                            showCourseJump = true,
+                        ),
+                    ) { launchSingleTop = true }
+                } else {
+                    navController.navigate(Routes.courseDetail(link.courseId, tab = 1)) {
+                        launchSingleTop = true
+                    }
+                }
             }
         }
         onDeepLinkConsumed()
@@ -194,6 +211,35 @@ fun AppNavHost(
         NavHost(
             navController = navController,
             startDestination = Routes.COURSES,
+            // Material 3 Predictive Back animations (scrubbed live with back gesture on Android 14+)
+            enterTransition = {
+                val isTabSwitch = initialState.destination.route in MAIN_TAB_ROUTES &&
+                    targetState.destination.route in MAIN_TAB_ROUTES
+                if (isTabSwitch) {
+                    fadeIn(tween(180))
+                } else {
+                    slideInHorizontally(tween(260)) { fullWidth -> fullWidth / 6 } + fadeIn(tween(220))
+                }
+            },
+            exitTransition = {
+                val isTabSwitch = initialState.destination.route in MAIN_TAB_ROUTES &&
+                    targetState.destination.route in MAIN_TAB_ROUTES
+                if (isTabSwitch) {
+                    fadeOut(tween(160))
+                } else {
+                    scaleOut(targetScale = 0.96f, animationSpec = tween(240)) + fadeOut(tween(200))
+                }
+            },
+            popEnterTransition = {
+                scaleIn(initialScale = 0.94f, animationSpec = tween(240)) + fadeIn(tween(220))
+            },
+            popExitTransition = {
+                scaleOut(
+                    targetScale = 0.88f,
+                    transformOrigin = TransformOrigin(0.5f, 0.5f),
+                    animationSpec = tween(240),
+                ) + slideOutHorizontally(tween(240)) { fullWidth -> fullWidth / 8 } + fadeOut(tween(200))
+            },
             modifier = Modifier
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
@@ -233,11 +279,45 @@ fun AppNavHost(
                 val allVm: AllAnnouncementsViewModel = viewModel(
                     factory = AllAnnouncementsViewModel.Factory(
                         repository = appContainer.repository,
-                        attachmentOpener = appContainer.attachmentOpener,
                     ),
                 )
                 AllAnnouncementsScreen(
                     viewModel = allVm,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenAnnouncement = { discussionId ->
+                        navController.navigate(
+                            Routes.announcementDetail(
+                                discussionId = discussionId,
+                                showCourseJump = true,
+                            ),
+                        )
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.ANNOUNCEMENT_DETAIL,
+                arguments = listOf(
+                    navArgument("discussionId") { type = NavType.LongType },
+                    navArgument("showCourseJump") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
+                ),
+            ) { backStackEntry ->
+                val discussionId = backStackEntry.arguments?.getLong("discussionId") ?: return@composable
+                val showCourseJump = backStackEntry.arguments?.getBoolean("showCourseJump") ?: false
+                val detailVm: AnnouncementDetailViewModel = viewModel(
+                    key = "announcement_detail_$discussionId",
+                    factory = AnnouncementDetailViewModel.Factory(
+                        discussionId = discussionId,
+                        repository = appContainer.repository,
+                        attachmentOpener = appContainer.attachmentOpener,
+                    ),
+                )
+                AnnouncementDetailScreen(
+                    viewModel = detailVm,
+                    showCourseJumpButton = showCourseJump,
                     onNavigateBack = { navController.popBackStack() },
                     onOpenCourse = { courseId ->
                         navController.navigate(Routes.courseDetail(courseId, tab = 0))
@@ -253,16 +333,10 @@ fun AppNavHost(
                         type = NavType.IntType
                         defaultValue = 0
                     },
-                    navArgument("discussionId") {
-                        type = NavType.LongType
-                        defaultValue = -1L
-                    },
                 ),
             ) { backStackEntry ->
                 val courseId = backStackEntry.arguments?.getLong("courseId") ?: return@composable
                 val initialTab = backStackEntry.arguments?.getInt("tab") ?: 0
-                val initialDiscussionId = backStackEntry.arguments?.getLong("discussionId")
-                    ?.takeIf { it > 0L }
 
                 val videosVm: CourseVideosViewModel = viewModel(
                     key = "course_videos_$courseId",
@@ -274,12 +348,10 @@ fun AppNavHost(
                     ),
                 )
                 val announcementsVm: AnnouncementsViewModel = viewModel(
-                    key = "course_announcements_${courseId}_${initialDiscussionId ?: 0L}",
+                    key = "course_announcements_$courseId",
                     factory = AnnouncementsViewModel.Factory(
                         courseId = courseId,
-                        initialDiscussionId = initialDiscussionId,
                         repository = appContainer.repository,
-                        attachmentOpener = appContainer.attachmentOpener,
                     ),
                 )
                 CourseVideosScreen(
@@ -298,6 +370,14 @@ fun AppNavHost(
                                 courseName = courseName,
                                 isDualStream = lecture.isDualStream,
                                 viewUrl = lecture.viewUrl,
+                            ),
+                        )
+                    },
+                    onOpenAnnouncement = { discussionId ->
+                        navController.navigate(
+                            Routes.announcementDetail(
+                                discussionId = discussionId,
+                                showCourseJump = false,
                             ),
                         )
                     },

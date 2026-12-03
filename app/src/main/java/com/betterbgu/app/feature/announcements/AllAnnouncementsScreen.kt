@@ -38,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,10 +48,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun AllAnnouncementsScreen(
     viewModel: AllAnnouncementsViewModel,
     onNavigateBack: () -> Unit,
-    onOpenCourse: (Long) -> Unit,
+    onOpenAnnouncement: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -236,26 +234,12 @@ fun AllAnnouncementsScreen(
                         AnnouncementCard(
                             announcement = item,
                             showCourseBadge = true,
-                            onClick = { viewModel.openAnnouncement(item.discussionId) },
+                            onClick = { onOpenAnnouncement(item.discussionId) },
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
                 }
             }
         }
-    }
-
-    uiState.activeReaderAnnouncement?.let { active ->
-        AnnouncementReaderSheet(
-            announcement = active,
-            isLoadingDetail = uiState.isLoadingDetail,
-            openingAttachmentUrl = uiState.openingAttachmentUrl,
-            showCourseJumpButton = true,
-            onOpenCourse = onOpenCourse,
-            onOpenAttachment = { attachment ->
-                viewModel.openAttachment(context, active.discussionId, attachment)
-            },
-            onDismiss = viewModel::closeReader,
-        )
     }
 }

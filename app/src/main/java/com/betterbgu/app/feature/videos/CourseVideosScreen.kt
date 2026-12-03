@@ -99,6 +99,7 @@ fun CourseVideosScreen(
     initialTab: Int = 0,
     onNavigateBack: () -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
+    onOpenAnnouncement: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val announcementsState by announcementsViewModel.uiState.collectAsStateWithLifecycle()
@@ -224,12 +225,8 @@ fun CourseVideosScreen(
                 onSearchChange = announcementsViewModel::onSearchQueryChange,
                 onToggleUnreadOnly = announcementsViewModel::toggleUnreadOnly,
                 onMarkAllRead = announcementsViewModel::markAllRead,
-                onOpenAnnouncement = announcementsViewModel::openAnnouncement,
-                onCloseReader = announcementsViewModel::closeReader,
+                onOpenAnnouncement = onOpenAnnouncement,
                 onDismissError = announcementsViewModel::dismissError,
-                onOpenAttachment = { discussionId, attachment ->
-                    announcementsViewModel.openAttachment(context, discussionId, attachment)
-                },
                 modifier = Modifier.padding(innerPadding),
             )
             return@Scaffold

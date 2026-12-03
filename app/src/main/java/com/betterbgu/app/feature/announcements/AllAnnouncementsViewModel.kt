@@ -1,12 +1,9 @@
 package com.betterbgu.app.feature.announcements
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.AnnouncementEntity
-import com.betterbgu.app.core.network.AnnouncementAttachment
-import com.betterbgu.app.core.notifications.AttachmentOpener
 import com.betterbgu.app.core.repository.MoodleRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,15 +28,11 @@ data class AllAnnouncementsUiState(
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
-    val activeReaderAnnouncement: AnnouncementEntity? = null,
-    val isLoadingDetail: Boolean = false,
-    val openingAttachmentUrl: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AllAnnouncementsViewModel(
     private val repository: MoodleRepository,
-    private val attachmentOpener: AttachmentOpener,
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(AllAnnouncementsFilter.ALL)
@@ -47,9 +40,6 @@ class AllAnnouncementsViewModel(
     private val isRefreshing = MutableStateFlow(false)
     private val errorMessage = MutableStateFlow<String?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
-    private val activeReaderId = MutableStateFlow<Long?>(null)
-    private val isLoadingDetail = MutableStateFlow(false)
-    private val openingAttachmentUrl = MutableStateFlow<String?>(null)
 
     private val sourceFlow = selectedFilter.flatMapLatest { filter ->
         when (filter) {
@@ -58,12 +48,6 @@ class AllAnnouncementsViewModel(
         }
     }
 
-    private data class ReaderState(
-        val activeId: Long?,
-        val loadingDetail: Boolean,
-        val openingAttachment: String?,
-    )
-
     private data class TransientState(
         val filter: AllAnnouncementsFilter,
         val query: String,
@@ -71,12 +55,6 @@ class AllAnnouncementsViewModel(
         val error: String?,
         val snackbar: String?,
     )
-
-    private val readerFlow = combine(
-        activeReaderId,
-        isLoadingDetail,
-        openingAttachmentUrl,
-    ) { id, loading, opening -> ReaderState(id, loading, opening) }
 
     private val transientFlow = combine(
         selectedFilter,
@@ -90,8 +68,7 @@ class AllAnnouncementsViewModel(
         sourceFlow,
         repository.observeTotalUnreadAnnouncements(),
         transientFlow,
-        readerFlow,
-    ) { items, totalUnread, ts, reader ->
+    ) { items, totalUnread, ts ->
         val q = ts.query.trim()
         val filtered = items.filter { item ->
             if (ts.filter == AllAnnouncementsFilter.UNREAD && item.isRead) return@filter false
@@ -104,7 +81,6 @@ class AllAnnouncementsViewModel(
             }
             true
         }
-        val activeItem = reader.activeId?.let { id -> items.firstOrNull { it.discussionId == id } }
         AllAnnouncementsUiState(
             selectedFilter = ts.filter,
             searchQuery = ts.query,
@@ -113,9 +89,6 @@ class AllAnnouncementsViewModel(
             isRefreshing = ts.refreshing,
             errorMessage = ts.error,
             snackbarMessage = ts.snackbar,
-            activeReaderAnnouncement = activeItem,
-            isLoadingDetail = reader.loadingDetail,
-            openingAttachmentUrl = reader.openingAttachment,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -150,37 +123,10 @@ class AllAnnouncementsViewModel(
         }
     }
 
-    fun openAnnouncement(discussionId: Long) {
-        activeReaderId.value = discussionId
-        viewModelScope.launch {
-            repository.markAnnouncementRead(discussionId)
-            isLoadingDetail.value = true
-            repository.loadAnnouncementDetailIfNeeded(discussionId).onFailure { err ->
-                snackbarMessage.value = err.message ?: "Could not load full announcement"
-            }
-            isLoadingDetail.value = false
-        }
-    }
-
-    fun closeReader() {
-        activeReaderId.value = null
-    }
-
     fun markAllRead() {
         viewModelScope.launch {
             repository.markAllAnnouncementsRead()
             snackbarMessage.value = "All announcements marked as read"
-        }
-    }
-
-    fun openAttachment(activityContext: Context, discussionId: Long, attachment: AnnouncementAttachment) {
-        if (openingAttachmentUrl.value != null) return
-        viewModelScope.launch {
-            openingAttachmentUrl.value = attachment.fileUrl
-            attachmentOpener.downloadAndOpen(activityContext, discussionId, attachment).onFailure { err ->
-                snackbarMessage.value = "Failed to open attachment: ${err.message}"
-            }
-            openingAttachmentUrl.value = null
         }
     }
 
@@ -194,11 +140,10 @@ class AllAnnouncementsViewModel(
 
     class Factory(
         private val repository: MoodleRepository,
-        private val attachmentOpener: AttachmentOpener,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return AllAnnouncementsViewModel(repository, attachmentOpener) as T
+            return AllAnnouncementsViewModel(repository) as T
         }
     }
 }
