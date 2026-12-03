@@ -66,6 +66,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setDynamicColor(enabled) }
     }
 
+    fun setDefaultCourseFilter(filter: com.betterbgu.app.core.network.CourseClassification) {
+        viewModelScope.launch { settingsRepository.setDefaultCourseFilter(filter) }
+    }
+
     fun setDefaultSpeed(speed: Float) {
         viewModelScope.launch { settingsRepository.setDefaultPlaybackSpeed(speed) }
     }

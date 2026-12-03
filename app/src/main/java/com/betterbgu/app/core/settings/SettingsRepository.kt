@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.betterbgu.app.core.network.CourseClassification
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -23,6 +24,7 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledDark: Boolean = false,
     val dynamicColor: Boolean = false,
+    val defaultCourseFilter: CourseClassification = CourseClassification.FAVOURITES,
     val defaultPlaybackSpeed: Float = 1.0f,
     val wifiOnlyDownloads: Boolean = true,
     val captionsDefault: Boolean = true,
@@ -43,6 +45,9 @@ class SettingsRepository(
                 ?: ThemeMode.SYSTEM,
             amoledDark = prefs[KEY_AMOLED_DARK] ?: false,
             dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: false,
+            defaultCourseFilter = prefs[KEY_DEFAULT_COURSE_FILTER]
+                ?.let { runCatching { CourseClassification.valueOf(it) }.getOrNull() }
+                ?: CourseClassification.FAVOURITES,
             defaultPlaybackSpeed = (prefs[KEY_DEFAULT_SPEED] ?: 1.0f).coerceIn(0.5f, 3.0f),
             wifiOnlyDownloads = prefs[KEY_WIFI_ONLY] ?: true,
             captionsDefault = prefs[KEY_CAPTIONS_DEFAULT] ?: true,
@@ -62,6 +67,10 @@ class SettingsRepository(
 
     suspend fun setDynamicColor(enabled: Boolean) {
         context.settingsDataStore.edit { it[KEY_DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setDefaultCourseFilter(filter: CourseClassification) {
+        context.settingsDataStore.edit { it[KEY_DEFAULT_COURSE_FILTER] = filter.name }
     }
 
     suspend fun setDefaultPlaybackSpeed(speed: Float) {
@@ -88,6 +97,7 @@ class SettingsRepository(
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_AMOLED_DARK = booleanPreferencesKey("amoled_dark")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        private val KEY_DEFAULT_COURSE_FILTER = stringPreferencesKey("default_course_filter")
         private val KEY_DEFAULT_SPEED = floatPreferencesKey("default_playback_speed")
         private val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only_downloads")
         private val KEY_CAPTIONS_DEFAULT = booleanPreferencesKey("captions_default")

@@ -188,14 +188,14 @@ fun CoursesScreen(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
-                                selected = uiState.selectedFilter == CourseClassification.IN_PROGRESS,
-                                onClick = { viewModel.selectFilter(CourseClassification.IN_PROGRESS) },
-                                label = { Text("In Progress") },
-                            )
-                            FilterChip(
                                 selected = uiState.selectedFilter == CourseClassification.FAVOURITES,
                                 onClick = { viewModel.selectFilter(CourseClassification.FAVOURITES) },
                                 label = { Text("Starred") },
+                            )
+                            FilterChip(
+                                selected = uiState.selectedFilter == CourseClassification.IN_PROGRESS,
+                                onClick = { viewModel.selectFilter(CourseClassification.IN_PROGRESS) },
+                                label = { Text("In Progress") },
                             )
                             FilterChip(
                                 selected = uiState.selectedFilter == CourseClassification.ALL,

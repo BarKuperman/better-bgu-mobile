@@ -133,6 +133,38 @@ fun SettingsScreen(
                 }
             }
 
+            item(key = "courses") {
+                SettingsSectionCard(title = "Courses") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Default Course View",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        val filters = listOf(
+                            com.betterbgu.app.core.network.CourseClassification.FAVOURITES to "Starred",
+                            com.betterbgu.app.core.network.CourseClassification.IN_PROGRESS to "In Progress",
+                            com.betterbgu.app.core.network.CourseClassification.ALL to "All",
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            filters.forEachIndexed { index, (filter, label) ->
+                                SegmentedButton(
+                                    selected = settings.defaultCourseFilter == filter,
+                                    onClick = { viewModel.setDefaultCourseFilter(filter) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, filters.size),
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "playback") {
                 SettingsSectionCard(title = "Playback") {
                     Column(

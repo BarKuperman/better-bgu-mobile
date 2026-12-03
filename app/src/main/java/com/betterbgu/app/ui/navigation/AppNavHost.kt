@@ -161,7 +161,10 @@ fun AppNavHost(
         ) {
             composable(Routes.COURSES) {
                 val coursesVm: CoursesViewModel = viewModel(
-                    factory = CoursesViewModel.Factory(appContainer.repository),
+                    factory = CoursesViewModel.Factory(
+                        repository = appContainer.repository,
+                        settingsRepository = appContainer.settingsRepository,
+                    ),
                 )
                 CoursesScreen(
                     viewModel = coursesVm,
