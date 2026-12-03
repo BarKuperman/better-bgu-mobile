@@ -170,9 +170,9 @@ class MoodleMobileClient(
     }
 
     /**
-     * Fetches follow-up replies for a discussion (only needed when `replyCount > 0`).
+     * Fetches the full discussion (root post body + attachments + all follow-up replies) in 1 JSON call.
      */
-    suspend fun getDiscussionReplies(discussionId: Long): List<AnnouncementReply> {
+    suspend fun getDiscussionDetail(discussionId: Long): ParsedDiscussionDetail {
         val rawJson = callRestFunction(
             wsFunction = FN_GET_DISCUSSION_POSTS,
             params = listOf(
@@ -182,7 +182,14 @@ class MoodleMobileClient(
             ),
             requestSummary = "discussionId=$discussionId",
         )
-        return MoodleAnnouncementParsers.parseDiscussionPostsJson(rawJson)
+        return MoodleAnnouncementParsers.parseDiscussionDetailJson(rawJson)
+    }
+
+    /**
+     * Fetches follow-up replies for a discussion (only needed when `replyCount > 0`).
+     */
+    suspend fun getDiscussionReplies(discussionId: Long): List<AnnouncementReply> {
+        return getDiscussionDetail(discussionId).replies
     }
 
     /**

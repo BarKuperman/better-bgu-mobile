@@ -112,7 +112,7 @@ fun CourseVideosScreen(
     val forumsState by forumsViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedTab by remember(courseId, initialTab) {
+    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable(courseId, initialTab) {
         androidx.compose.runtime.mutableIntStateOf(initialTab.coerceIn(0, 3))
     }
 

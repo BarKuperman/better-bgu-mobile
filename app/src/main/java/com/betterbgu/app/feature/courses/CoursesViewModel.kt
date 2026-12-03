@@ -25,8 +25,10 @@ data class CoursesUiState(
     val courses: List<CourseEntity> = emptyList(),
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
     val totalUnreadAnnouncements: Int = 0,
+    val syncingCourseIds: Set<Long> = emptySet(),
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    val snackbarMessage: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -39,6 +41,8 @@ class CoursesViewModel(
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val errorMessage = MutableStateFlow<String?>(null)
+    private val syncingCourseIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val snackbarMessage = MutableStateFlow<String?>(null)
     private var userOverrodeFilter = false
 
     private val cachedCourses = selectedFilter.flatMapLatest { filter ->
@@ -49,6 +53,8 @@ class CoursesViewModel(
         val unreadAnnouncements: Int,
         val isRefreshing: Boolean,
         val errorMessage: String?,
+        val syncingCourseIds: Set<Long>,
+        val snackbarMessage: String?,
     )
 
     private val totalUnreadFlow = combine(
@@ -60,7 +66,11 @@ class CoursesViewModel(
         totalUnreadFlow,
         isRefreshing,
         errorMessage,
-    ) { unread, refreshing, err -> CoursesMeta(unread, refreshing, err) }
+        syncingCourseIds,
+        snackbarMessage,
+    ) { unread, refreshing, err, syncing, snack ->
+        CoursesMeta(unread, refreshing, err, syncing, snack)
+    }
 
     val uiState: StateFlow<CoursesUiState> = combine(
         selectedFilter,
@@ -86,8 +96,10 @@ class CoursesViewModel(
             courses = filtered,
             continueWatching = continueWatching,
             totalUnreadAnnouncements = meta.unreadAnnouncements,
+            syncingCourseIds = meta.syncingCourseIds,
             isRefreshing = meta.isRefreshing,
             errorMessage = meta.errorMessage,
+            snackbarMessage = meta.snackbarMessage,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -124,21 +136,15 @@ class CoursesViewModel(
         searchQuery.value = query
     }
 
-    fun togglePin(courseId: Long) {
-        viewModelScope.launch {
-            repository.togglePinCourse(courseId)
-        }
-    }
-
     fun refresh(force: Boolean = true) {
-        val target = selectedFilter.value
-        if (!force && target in syncedClassifications) return
+        val filter = selectedFilter.value
+        if (isRefreshing.value && !force) return
         viewModelScope.launch {
             isRefreshing.value = true
             errorMessage.value = null
-            repository.refreshCourses(target).fold(
+            repository.refreshCourses(filter).fold(
                 onSuccess = {
-                    syncedClassifications.add(target)
+                    syncedClassifications.add(filter)
                 },
                 onFailure = { err ->
                     errorMessage.value = err.message ?: "Offline — showing cached courses"
@@ -148,8 +154,43 @@ class CoursesViewModel(
         }
     }
 
+    fun refreshEverythingForCourse(course: CourseEntity) {
+        if (course.id in syncingCourseIds.value) return
+        viewModelScope.launch {
+            syncingCourseIds.value = syncingCourseIds.value + course.id
+            repository.refreshEverythingForCourse(course.id).fold(
+                onSuccess = { summary ->
+                    val label = course.shortname.ifBlank { course.fullname }.take(32)
+                    val parts = buildList {
+                        add("${summary.lecturesCount} videos")
+                        add("${summary.filesCount} files")
+                        if (summary.forumsCount > 0) {
+                            add("${summary.forumsCount} forum(s)")
+                        }
+                    }.joinToString(" · ")
+                    val warn = if (summary.partialFailures > 0) " (partial)" else ""
+                    snackbarMessage.value = "Synced $label: $parts$warn"
+                },
+                onFailure = { err ->
+                    snackbarMessage.value = err.message ?: "Failed to sync ${course.fullname}"
+                },
+            )
+            syncingCourseIds.value = syncingCourseIds.value - course.id
+        }
+    }
+
+    fun togglePin(courseId: Long) {
+        viewModelScope.launch {
+            repository.togglePinCourse(courseId)
+        }
+    }
+
     fun dismissError() {
         errorMessage.value = null
+    }
+
+    fun consumeSnackbar() {
+        snackbarMessage.value = null
     }
 
     class Factory(

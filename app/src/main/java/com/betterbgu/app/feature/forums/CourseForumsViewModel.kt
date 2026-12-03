@@ -28,6 +28,7 @@ data class CourseForumsUiState(
     val isLoadingMore: Boolean = false,
     val searchQuery: String = "",
     val hasSyncedBefore: Boolean = false,
+    val lastUpdatedMs: Long = 0L,
     val isRefreshing: Boolean = false,
     val activeNotifySheetForum: CourseForumEntity? = null,
     val errorMessage: String? = null,
@@ -44,6 +45,7 @@ private data class CourseForumsInteraction(
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
     val hasAttemptedSyncInSession: Boolean = false,
+    val lastSessionSyncedAtMs: Long = 0L,
 )
 
 /**
@@ -87,6 +89,11 @@ class CourseForumsViewModel(
             }
         }
         val sheetForum = ui.activeNotifySheetForumId?.let { id -> forums.firstOrNull { it.forumId == id } }
+        val lastUpdated = maxOf(
+            forums.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            singleDiscussions.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            ui.lastSessionSyncedAtMs,
+        )
 
         CourseForumsUiState(
             forums = forums,
@@ -96,6 +103,7 @@ class CourseForumsViewModel(
             isLoadingMore = ui.isLoadingMore,
             searchQuery = ui.searchQuery,
             hasSyncedBefore = forums.isNotEmpty() || ui.hasAttemptedSyncInSession,
+            lastUpdatedMs = lastUpdated,
             isRefreshing = ui.isRefreshing,
             activeNotifySheetForum = sheetForum,
             errorMessage = ui.errorMessage,
@@ -122,6 +130,7 @@ class CourseForumsViewModel(
                         it.copy(
                             isRefreshing = false,
                             hasAttemptedSyncInSession = true,
+                            lastSessionSyncedAtMs = System.currentTimeMillis(),
                             singleForumPage = 0,
                             singleForumHasMore = summary.singleForumHasMore,
                             snackbarMessage = msg,

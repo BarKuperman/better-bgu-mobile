@@ -258,17 +258,37 @@ object MoodleAnnouncementParsers {
         }
     }
 
-    fun parseDiscussionPostsJson(rawJson: String): List<AnnouncementReply> {
+    fun parseDiscussionDetailJson(rawJson: String): ParsedDiscussionDetail {
         val root = json.parseToJsonElement(rawJson).jsonObject
-        val posts = root["posts"] as? JsonArray ?: return emptyList()
+        val posts = root["posts"] as? JsonArray
+            ?: return ParsedDiscussionDetail(null, "", emptyList(), emptyList())
 
-        val parsed = posts.mapNotNull { el ->
-            val obj = el as? JsonObject ?: return@mapNotNull null
+        val postObjs = posts.mapNotNull { it as? JsonObject }
+        if (postObjs.isEmpty()) {
+            return ParsedDiscussionDetail(null, "", emptyList(), emptyList())
+        }
+
+        // Identify the root post (hasparent == false OR parentid == null/0; fallback to earliest post)
+        val rootPostObj = postObjs.firstOrNull { obj ->
+            val hasParent = obj["hasparent"]?.jsonPrimitive?.booleanOrNull
+            val parentId = obj["parentid"]?.jsonPrimitive?.longOrNull ?: 0L
+            hasParent == false || parentId <= 0L
+        } ?: postObjs.minByOrNull { obj ->
+            obj["timecreated"]?.jsonPrimitive?.longOrNull ?: Long.MAX_VALUE
+        }
+        val rootPostId = rootPostObj?.get("id")?.jsonPrimitive?.longOrNull
+
+        val rootBodyHtml = rootPostObj?.get("message")?.jsonPrimitive?.contentOrNull?.trim()
+        val rootPreview = extractPlainPreview(rootBodyHtml.orEmpty())
+        val rootAttachments = parseAttachmentsArray(rootPostObj?.get("attachments") as? JsonArray)
+
+        val seenReplyIds = HashSet<Long>()
+        val replies = postObjs.mapNotNull { obj ->
             val postId = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
             val hasParent = obj["hasparent"]?.jsonPrimitive?.booleanOrNull
             val parentId = obj["parentid"]?.jsonPrimitive?.longOrNull ?: 0L
-            // Skip the root post (parentId == 0 or hasparent == false) since it's the discussion body itself
-            if (hasParent == false || parentId == 0L) return@mapNotNull null
+            if (postId == rootPostId || hasParent == false || parentId <= 0L) return@mapNotNull null
+            if (!seenReplyIds.add(postId)) return@mapNotNull null
 
             val subject = obj["subject"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             val messageHtml = obj["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -294,8 +314,18 @@ object MoodleAnnouncementParsers {
                 attachments = attachments,
                 parentPostId = parentId,
             )
-        }
-        return parsed.sortedBy { it.createdAtEpochMs }
+        }.sortedBy { it.createdAtEpochMs }
+
+        return ParsedDiscussionDetail(
+            bodyHtml = rootBodyHtml?.takeIf { it.isNotBlank() },
+            bodyPreview = rootPreview,
+            attachments = rootAttachments,
+            replies = replies,
+        )
+    }
+
+    fun parseDiscussionPostsJson(rawJson: String): List<AnnouncementReply> {
+        return parseDiscussionDetailJson(rawJson).replies
     }
 
     private fun parseAttachmentsArray(array: JsonArray?): List<AnnouncementAttachment> {
@@ -488,23 +518,49 @@ object MoodleAnnouncementParsers {
         discussionId: Long,
     ): ParsedDiscussionDetail {
         val doc = Jsoup.parse(html, baseUrl)
-        val containers = doc.select("article.forum-post-container, div.forumpost")
+        // Prefer Boost <article class="forum-post-container"> ONLY (never match both <article> AND its inner <div.forumpost>)
+        val boostArticles = doc.select("article.forum-post-container")
+        val containers = if (boostArticles.isNotEmpty()) {
+            boostArticles
+        } else {
+            doc.select("div.forumpost")
+        }
         if (containers.isEmpty()) {
             return ParsedDiscussionDetail(null, "", emptyList(), emptyList())
         }
 
-        val first = containers.first()!!
-        val mainBodyEl = first.selectFirst(".post-content-container, .posting.fullpost, .posting")
+        fun ownPostElement(container: Element): Element {
+            // Clone and remove nested child posts/replies so selectors only inspect THIS post
+            return container.clone().apply {
+                select("""[data-region="replies-container"], article.forum-post-container""").remove()
+            }
+        }
+
+        val firstRaw = containers.first()!!
+        val rootPostId = firstRaw.attr("data-post-id").toLongOrNull()
+            ?: firstRaw.selectFirst("[data-post-id]")?.attr("data-post-id")?.toLongOrNull()
+        val firstOwn = ownPostElement(firstRaw)
+        val mainBodyEl = firstOwn.selectFirst(".post-content-container, .posting.fullpost, .posting")
         val mainBodyHtml = mainBodyEl?.html()?.trim()
         val mainPreview = extractPlainPreview(mainBodyHtml.orEmpty())
-        val mainAttachments = extractHtmlAttachments(first, baseUrl)
+        val mainAttachments = extractHtmlAttachments(firstOwn, baseUrl)
 
-        val replies = containers.drop(1).mapIndexedNotNull { idx, post ->
+        val seenReplyIds = HashSet<Long>()
+        val replies = containers.drop(1).mapIndexedNotNull { idx, rawPost ->
+            val postId = rawPost.attr("data-post-id").toLongOrNull()
+                ?: rawPost.selectFirst("[data-post-id]")?.attr("data-post-id")?.toLongOrNull()
+                ?: (discussionId * 1000L + idx + 1L)
+            if (rootPostId != null && postId == rootPostId) return@mapIndexedNotNull null
+            if (!seenReplyIds.add(postId)) return@mapIndexedNotNull null
+
+            val parentPostId = rawPost.parent()?.closest("article.forum-post-container")
+                ?.attr("data-post-id")?.toLongOrNull()
+                ?: (rootPostId ?: 0L)
+
+            val post = ownPostElement(rawPost)
             val bodyHtml = post.selectFirst(".post-content-container, .posting.fullpost, .posting")
                 ?.html()?.trim()
                 ?: return@mapIndexedNotNull null
-            val postId = post.attr("data-post-id").toLongOrNull()
-                ?: (discussionId * 1000L + idx + 1L)
             val subject = post.selectFirst("""[data-region-content="forum-post-core-subject"], h3, .subject""")
                 ?.text()?.trim().orEmpty()
             val authorName = post.selectFirst("""header a[href*="user/view.php"], .author a, address a""")
@@ -526,6 +582,7 @@ object MoodleAnnouncementParsers {
                 createdText = if (epochMs > 0L) formatEpochMs(epochMs) else timeEl?.text()?.trim().orEmpty(),
                 bodyHtml = bodyHtml,
                 attachments = extractHtmlAttachments(post, baseUrl),
+                parentPostId = parentPostId,
             )
         }
 

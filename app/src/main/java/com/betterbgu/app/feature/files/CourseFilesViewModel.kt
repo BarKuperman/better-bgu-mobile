@@ -77,6 +77,7 @@ data class CourseFilesUiState(
     val offlineTotalBytes: Long = 0L,
     val updatedCount: Int = 0,
     val hasSyncedBefore: Boolean = false,
+    val lastUpdatedMs: Long = 0L,
     val isRefreshing: Boolean = false,
     val searchQuery: String = "",
     val activeFilter: CourseFilesFilter = CourseFilesFilter.ALL,
@@ -105,6 +106,7 @@ private data class FilesInteractionState(
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
     val hasAttemptedSyncInSession: Boolean = false,
+    val lastSessionSyncedAtMs: Long = 0L,
 )
 
 /**
@@ -142,6 +144,7 @@ class CourseFilesViewModel(
         val validIds = downloadable.mapTo(HashSet()) { it.id }
         val cleanedSelection = ui.selectedIds.intersect(validIds)
         val sheetFile = ui.activeSheetFileId?.let { targetId -> allFiles.firstOrNull { it.id == targetId } }
+        val lastUpdated = maxOf(allFiles.maxOfOrNull { it.lastSyncedAt } ?: 0L, ui.lastSessionSyncedAtMs)
 
         CourseFilesUiState(
             sections = sections,
@@ -151,6 +154,7 @@ class CourseFilesViewModel(
             offlineTotalBytes = offlineBytes,
             updatedCount = updated,
             hasSyncedBefore = allFiles.isNotEmpty() || ui.hasAttemptedSyncInSession,
+            lastUpdatedMs = lastUpdated,
             isRefreshing = ui.isRefreshing,
             searchQuery = ui.searchQuery,
             activeFilter = ui.activeFilter,
@@ -186,6 +190,7 @@ class CourseFilesViewModel(
                         it.copy(
                             isRefreshing = false,
                             hasAttemptedSyncInSession = true,
+                            lastSessionSyncedAtMs = System.currentTimeMillis(),
                             snackbarMessage = msg,
                         )
                     }

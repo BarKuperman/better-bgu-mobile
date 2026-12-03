@@ -648,6 +648,7 @@ class MoodleRepository(
                     forumId = single.forumId,
                     page = 0,
                     perPage = FORUM_PAGE_SIZE,
+                    syncChangedReplies = true,
                 ).getOrNull()
                 singleForumHasMore = page0?.hasMore ?: false
             }
@@ -666,6 +667,7 @@ class MoodleRepository(
         perPage: Int = FORUM_PAGE_SIZE,
         isBackgroundSync: Boolean = false,
         isSeedOnly: Boolean = false,
+        syncChangedReplies: Boolean = false,
     ): Result<ForumDiscussionsRefreshSummary> {
         return runCatching {
             val forum = courseForumDao.getById(forumId)
@@ -698,11 +700,37 @@ class MoodleRepository(
                     lastSyncedAt = nowMs,
                 )
             }
+
+            // Smart reply sync: only fetch threads whose replyCount > 0 AND repliesJson is missing or invalidated by new replies
+            var refreshedRepliesCount = 0
+            if (syncChangedReplies && merge.mergedEntities.isNotEmpty()) {
+                val threadsNeedingReplies = merge.mergedEntities.filter { entity ->
+                    entity.replyCount > 0 && entity.repliesJson.isNullOrBlank()
+                }
+                if (threadsNeedingReplies.isNotEmpty()) {
+                    val semaphore = Semaphore(permits = 3)
+                    refreshedRepliesCount = coroutineScope {
+                        threadsNeedingReplies.map { thread ->
+                            async(Dispatchers.IO) {
+                                semaphore.withPermit {
+                                    loadForumDiscussionDetail(
+                                        discussionId = thread.discussionId,
+                                        forceRefresh = false,
+                                        markAsRead = false,
+                                    ).isSuccess
+                                }
+                            }
+                        }.awaitAll().count { it }
+                    }
+                }
+            }
+
             ForumDiscussionsRefreshSummary(
                 loadedCount = result.discussions.size,
                 hasMore = result.hasMore,
                 usedHtmlFallback = result.usedHtmlFallback,
                 events = merge.events,
+                refreshedReplyThreadsCount = refreshedRepliesCount,
             )
         }
     }
@@ -710,16 +738,17 @@ class MoodleRepository(
     suspend fun loadForumDiscussionDetail(
         discussionId: Long,
         forceRefresh: Boolean = false,
+        markAsRead: Boolean = true,
     ): Result<ForumDiscussionEntity?> {
         return runCatching {
             val current = forumDiscussionDao.getById(discussionId) ?: return@runCatching null
             val needsBody = forceRefresh || current.bodyHtml.isNullOrBlank()
             val needsReplies = forceRefresh || (current.replyCount > 0 && current.repliesJson.isNullOrBlank())
             if (!needsBody && !needsReplies) {
-                if (current.hasUnreadActivity) {
+                if (markAsRead && current.hasUnreadActivity) {
                     forumDiscussionDao.markActivityRead(discussionId)
                 }
-                return@runCatching current.copy(hasUnreadActivity = false)
+                return@runCatching if (markAsRead) current.copy(hasUnreadActivity = false) else current
             }
 
             val detail = apiClient.fetchAnnouncementDetail(
@@ -727,7 +756,8 @@ class MoodleRepository(
                 needsBodyHtml = needsBody,
                 hasReplies = forceRefresh || current.replyCount > 0,
             )
-            val updatedReplyCount = maxOf(current.replyCount, detail.replies.size)
+            // Use the exact reply count returned from server (never latch a stale higher count)
+            val updatedReplyCount = detail.replies.size
             val latestReplyMs = detail.replies.maxOfOrNull { it.createdAtEpochMs } ?: 0L
             val updatedModMs = maxOf(current.modifiedAtEpochMs, latestReplyMs)
 
@@ -739,16 +769,12 @@ class MoodleRepository(
                 } else {
                     current.attachmentsJson
                 },
-                repliesJson = if (detail.replies.isNotEmpty() || forceRefresh) {
-                    json.encodeToString(detail.replies)
-                } else {
-                    current.repliesJson
-                },
+                repliesJson = json.encodeToString(detail.replies),
                 replyCount = updatedReplyCount,
                 modifiedAtEpochMs = updatedModMs,
-                hasUnreadActivity = false,
-                lastNotifiedReplyCount = updatedReplyCount,
-                lastNotifiedModifiedAtMs = updatedModMs,
+                hasUnreadActivity = if (markAsRead) false else current.hasUnreadActivity,
+                lastNotifiedReplyCount = if (markAsRead) updatedReplyCount else current.lastNotifiedReplyCount,
+                lastNotifiedModifiedAtMs = if (markAsRead) updatedModMs else current.lastNotifiedModifiedAtMs,
                 lastSyncedAt = System.currentTimeMillis(),
             )
             forumDiscussionDao.upsert(updated)
@@ -910,6 +936,70 @@ class MoodleRepository(
         events
     }
 
+    /**
+     * Refreshes ALL data for a course in parallel:
+     * recordings (`refreshCourseLectures`), file index (`refreshCourseFiles`),
+     * announcements (`refreshCourseAnnouncements`), and all forums + discussions + changed replies.
+     */
+    suspend fun refreshEverythingForCourse(courseId: Long): Result<CourseFullRefreshSummary> = runCatching {
+        coroutineScope {
+            val lecturesDeferred = async(Dispatchers.IO) { refreshCourseLectures(courseId) }
+            val filesDeferred = async(Dispatchers.IO) { refreshCourseFiles(courseId) }
+            val announcementsDeferred = async(Dispatchers.IO) {
+                refreshCourseAnnouncements(courseId = courseId, isBackgroundSync = false)
+            }
+            val forumsDeferred = async(Dispatchers.IO) {
+                val forumsResult = refreshCourseForums(courseId)
+                val forums = courseForumDao.getByCourseOnce(courseId)
+                // refreshCourseForums already synced discussions+replies if there was 1 forum;
+                // for multi-forum courses, sync page-0 discussions + changed replies for each forum too!
+                var syncedThreads = 0
+                if (forums.size > 1) {
+                    val sem = Semaphore(permits = 2)
+                    val summaries = forums.map { forum ->
+                        async(Dispatchers.IO) {
+                            sem.withPermit {
+                                refreshForumDiscussions(
+                                    forumId = forum.forumId,
+                                    page = 0,
+                                    perPage = FORUM_PAGE_SIZE,
+                                    syncChangedReplies = true,
+                                ).getOrNull()
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                    syncedThreads = summaries.sumOf { it.loadedCount }
+                } else if (forums.size == 1) {
+                    syncedThreads = forumDiscussionDao.getByForumOnce(forums.first().forumId).size
+                }
+                forumsResult.map { it.forumCount to syncedThreads }
+            }
+
+            val lecturesRes = lecturesDeferred.await()
+            val filesRes = filesDeferred.await()
+            val announcementsRes = announcementsDeferred.await()
+            val forumsRes = forumsDeferred.await()
+
+            val failures = listOf(lecturesRes, filesRes, announcementsRes, forumsRes).count { it.isFailure }
+            if (failures == 4) {
+                throw lecturesRes.exceptionOrNull()
+                    ?: filesRes.exceptionOrNull()
+                    ?: announcementsRes.exceptionOrNull()
+                    ?: forumsRes.exceptionOrNull()
+                    ?: IllegalStateException("Failed to sync course")
+            }
+
+            val (forumCount, threadCount) = forumsRes.getOrDefault(0 to 0)
+            CourseFullRefreshSummary(
+                lecturesCount = lecturesRes.getOrNull()?.size ?: 0,
+                filesCount = filesRes.getOrNull()?.totalCount ?: 0,
+                forumsCount = forumCount,
+                forumThreadsCount = threadCount,
+                partialFailures = failures,
+            )
+        }
+    }
+
     suspend fun clearAllUserData() {
         courseDao.clearAll()
         lectureDao.clearAll()
@@ -943,4 +1033,13 @@ data class ForumDiscussionsRefreshSummary(
     val hasMore: Boolean,
     val usedHtmlFallback: Boolean,
     val events: List<ForumNotificationEvent> = emptyList(),
+    val refreshedReplyThreadsCount: Int = 0,
+)
+
+data class CourseFullRefreshSummary(
+    val lecturesCount: Int,
+    val filesCount: Int,
+    val forumsCount: Int,
+    val forumThreadsCount: Int,
+    val partialFailures: Int = 0,
 )

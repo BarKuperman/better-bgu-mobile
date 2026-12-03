@@ -22,6 +22,7 @@ data class ForumDiscussionsUiState(
     val discussions: List<ForumDiscussionEntity> = emptyList(),
     val searchQuery: String = "",
     val hasSyncedBefore: Boolean = false,
+    val lastUpdatedMs: Long = 0L,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
@@ -38,13 +39,14 @@ private data class ForumDiscussionsInteraction(
     val hasMore: Boolean = false,
     val showNotifySheet: Boolean = false,
     val hasAttemptedSyncInSession: Boolean = false,
+    val lastSessionSyncedAtMs: Long = 0L,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
 )
 
 /**
  * ViewModel for full-screen ForumDiscussionsScreen (used when opening a forum from a multi-forum course).
- * Manual-only sync (no auto-fetch in init), with search and Load more pagination.
+ * Manual-only sync (no auto-fetch in init), with search, smart reply refresh, and Load more pagination.
  */
 class ForumDiscussionsViewModel(
     private val forumId: Long,
@@ -70,11 +72,14 @@ class ForumDiscussionsViewModel(
                     disc.bodyPreview.contains(q, ignoreCase = true)
             }
         }
+        val latestDiscussionSync = discussions.maxOfOrNull { it.lastSyncedAt } ?: 0L
+        val lastUpdated = maxOf(latestDiscussionSync, ui.lastSessionSyncedAtMs)
         ForumDiscussionsUiState(
             forum = forum,
             discussions = filtered,
             searchQuery = ui.searchQuery,
             hasSyncedBefore = discussions.isNotEmpty() || ui.hasAttemptedSyncInSession,
+            lastUpdatedMs = lastUpdated,
             isRefreshing = ui.isRefreshing,
             isLoadingMore = ui.isLoadingMore,
             hasMore = ui.hasMore && q.isEmpty(),
@@ -96,18 +101,25 @@ class ForumDiscussionsViewModel(
                 forumId = forumId,
                 page = 0,
                 perPage = MoodleRepository.FORUM_PAGE_SIZE,
+                syncChangedReplies = true,
             ).fold(
                 onSuccess = { summary ->
+                    val replyNote = if (summary.refreshedReplyThreadsCount > 0) {
+                        " · synced replies for ${summary.refreshedReplyThreadsCount} thread(s)"
+                    } else {
+                        ""
+                    }
                     interaction.update {
                         it.copy(
                             isRefreshing = false,
                             hasAttemptedSyncInSession = true,
+                            lastSessionSyncedAtMs = System.currentTimeMillis(),
                             currentPage = 0,
                             hasMore = summary.hasMore,
                             snackbarMessage = if (summary.loadedCount == 0) {
                                 "No discussions in this forum yet"
                             } else {
-                                "Loaded ${summary.loadedCount} discussion(s)"
+                                "Synced ${summary.loadedCount} discussion(s)$replyNote"
                             },
                         )
                     }

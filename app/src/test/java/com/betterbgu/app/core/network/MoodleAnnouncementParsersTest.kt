@@ -364,4 +364,57 @@ class MoodleAnnouncementParsersTest {
         assertEquals(listOf(7002L, 7003L), htmlForums.map { it.cmId })
         assertEquals(listOf("פורום שאלות", "HW1 Discussion"), htmlForums.map { it.name })
     }
+
+    @Test
+    fun `Boost HTML detail parser does not duplicate inner forumpost or include root post as reply`() {
+        val boostHtml = """
+            <article class="forum-post-container" data-post-id="100">
+              <div class="d-flex border p-2 mb-2 forumpost" data-post-id="100">
+                <header><a href="/moodle/user/view.php?id=1">Student A</a></header>
+                <div class="post-content-container"><p>Original question text</p></div>
+              </div>
+              <div data-region="replies-container">
+                <article class="forum-post-container" data-post-id="101">
+                  <div class="d-flex border p-2 mb-2 forumpost" data-post-id="101">
+                    <header><a href="/moodle/user/view.php?id=2">TA B</a></header>
+                    <div class="post-content-container"><p>TA answer text</p></div>
+                  </div>
+                </article>
+              </div>
+            </article>
+        """.trimIndent()
+
+        val detail = MoodleAnnouncementParsers.parseDiscussionDetailHtml(
+            html = boostHtml,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/mod/forum/discuss.php?d=50",
+            discussionId = 50L,
+        )
+
+        assertTrue(detail.bodyHtml.orEmpty().contains("Original question text"))
+        assertFalse(detail.bodyHtml.orEmpty().contains("TA answer text"))
+        assertEquals("Must have exactly 1 reply (never root post or duplicate inner div)", 1, detail.replies.size)
+        assertEquals(101L, detail.replies[0].postId)
+        assertEquals(100L, detail.replies[0].parentPostId)
+        assertEquals("TA B", detail.replies[0].authorName)
+        assertTrue(detail.replies[0].bodyHtml.contains("TA answer text"))
+    }
+
+    @Test
+    fun `parseDiscussionDetailJson extracts root body and excludes root post from replies`() {
+        val raw = """
+            {
+              "posts": [
+                {"id": 500, "hasparent": false, "parentid": null, "subject": "Q1", "message": "<p>Root question</p>", "timecreated": 1000, "author": {"fullname": "Student"}},
+                {"id": 501, "hasparent": true, "parentid": 500, "subject": "Re: Q1", "message": "<p>Only reply</p>", "timecreated": 2000, "author": {"fullname": "TA"}},
+                {"id": 501, "hasparent": true, "parentid": 500, "subject": "Re: Q1", "message": "<p>Only reply</p>", "timecreated": 2000, "author": {"fullname": "TA"}}
+              ]
+            }
+        """.trimIndent()
+
+        val detail = MoodleAnnouncementParsers.parseDiscussionDetailJson(raw)
+        assertEquals("<p>Root question</p>", detail.bodyHtml)
+        assertEquals(1, detail.replies.size)
+        assertEquals(501L, detail.replies[0].postId)
+        assertEquals(500L, detail.replies[0].parentPostId)
+    }
 }

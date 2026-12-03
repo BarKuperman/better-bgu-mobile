@@ -68,44 +68,59 @@ fun CoursesScreen(
     onOpenAllAnnouncements: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = "Courses",
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            actions = {
-                IconButton(onClick = onOpenAllAnnouncements) {
-                    androidx.compose.material3.BadgedBox(
-                        badge = {
-                            if (uiState.totalUnreadAnnouncements > 0) {
-                                androidx.compose.material3.Badge {
-                                    Text(
-                                        if (uiState.totalUnreadAnnouncements > 99) "99+" else uiState.totalUnreadAnnouncements.toString(),
-                                    )
+    androidx.compose.runtime.LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.consumeSnackbar()
+        }
+    }
+
+    androidx.compose.material3.Scaffold(
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Courses",
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                actions = {
+                    IconButton(onClick = onOpenAllAnnouncements) {
+                        androidx.compose.material3.BadgedBox(
+                            badge = {
+                                if (uiState.totalUnreadAnnouncements > 0) {
+                                    androidx.compose.material3.Badge {
+                                        Text(
+                                            if (uiState.totalUnreadAnnouncements > 99) "99+" else uiState.totalUnreadAnnouncements.toString(),
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Outlined.Notifications,
-                            contentDescription = "All course announcements",
-                        )
+                            },
+                        ) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Outlined.Notifications,
+                                contentDescription = "All course announcements",
+                            )
+                        }
                     }
-                }
-                IconButton(onClick = { viewModel.refresh(force = true) }) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh courses")
-                }
-            },
-        )
-
+                    IconButton(onClick = { viewModel.refresh(force = true) }) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh courses")
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = { viewModel.refresh(force = true) },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -268,7 +283,9 @@ fun CoursesScreen(
                     ) { course ->
                         CourseCard(
                             course = course,
+                            isSyncingAll = course.id in uiState.syncingCourseIds,
                             onClick = { onOpenCourse(course.id) },
+                            onRefreshAll = { viewModel.refreshEverythingForCourse(course) },
                             onTogglePin = { viewModel.togglePin(course.id) },
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
@@ -398,7 +415,9 @@ private fun ContinueWatchingCard(
 @Composable
 private fun CourseCard(
     course: CourseEntity,
+    isSyncingAll: Boolean,
     onClick: () -> Unit,
+    onRefreshAll: () -> Unit,
     onTogglePin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -494,10 +513,32 @@ private fun CourseCard(
                         imageVector = Icons.Filled.Star,
                         contentDescription = "Starred",
                         tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
-                IconButton(onClick = onTogglePin) {
+                IconButton(
+                    onClick = onRefreshAll,
+                    enabled = !isSyncingAll,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    if (isSyncingAll) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Refresh everything for this course",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onTogglePin,
+                    modifier = Modifier.size(38.dp),
+                ) {
                     Icon(
                         imageVector = if (course.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                         contentDescription = if (course.isPinned) "Unpin course" else "Pin course",
@@ -506,6 +547,7 @@ private fun CourseCard(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }

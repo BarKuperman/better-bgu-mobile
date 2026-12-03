@@ -237,7 +237,19 @@ fun CourseForumsTabContent(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            ForumNotifyStatusLabel(notifyMode = forum.notifyMode)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                if (uiState.lastUpdatedMs > 0L) {
+                                                    Text(
+                                                        text = "Last updated: ${com.betterbgu.app.ui.theme.formatLastUpdated(uiState.lastUpdatedMs)}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                ForumNotifyStatusLabel(notifyMode = forum.notifyMode)
+                                            }
                                         }
                                         ForumNotifyBellButton(
                                             notifyMode = forum.notifyMode,
@@ -332,6 +344,16 @@ fun CourseForumsTabContent(
 
                     // Multi-forum course: render forum cards
                     else -> {
+                        if (uiState.lastUpdatedMs > 0L) {
+                            item(key = "multi_forum_last_updated") {
+                                Text(
+                                    text = "Last updated: ${com.betterbgu.app.ui.theme.formatLastUpdated(uiState.lastUpdatedMs)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
+                        }
                         items(
                             items = uiState.forums,
                             key = { "forum_${it.forumId}" },

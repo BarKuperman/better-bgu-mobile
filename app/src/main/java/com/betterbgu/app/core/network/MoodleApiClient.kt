@@ -328,26 +328,22 @@ class MoodleApiClient(
     }
 
     /**
-     * Loads full announcement body/attachments (if missing from HTML list) and follow-up replies.
+     * Loads full discussion body/attachments and follow-up replies.
+     * Primary: Mobile REST `mod_forum_get_discussion_posts` (returns root post + all replies in 1 call).
+     * Fallback: Session-authenticated HTML scraping of `mod/forum/discuss.php?d=$discussionId`.
      */
     suspend fun fetchAnnouncementDetail(
         discussionId: Long,
         needsBodyHtml: Boolean,
         hasReplies: Boolean,
     ): ParsedDiscussionDetail {
+        if (!needsBodyHtml && !hasReplies) {
+            return ParsedDiscussionDetail(null, "", emptyList(), emptyList())
+        }
         val mobile = mobileClient
-        if (mobile != null && !needsBodyHtml) {
-            if (!hasReplies) {
-                return ParsedDiscussionDetail(null, "", emptyList(), emptyList())
-            }
+        if (mobile != null) {
             return try {
-                val replies = mobile.getDiscussionReplies(discussionId)
-                ParsedDiscussionDetail(
-                    bodyHtml = null,
-                    bodyPreview = "",
-                    attachments = emptyList(),
-                    replies = replies,
-                )
+                mobile.getDiscussionDetail(discussionId)
             } catch (restError: Exception) {
                 try {
                     val fallback = fetchDiscussionDetailHtml(discussionId)

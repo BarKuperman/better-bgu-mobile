@@ -200,6 +200,13 @@ fun CourseFilesTabContent(
                             .padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (uiState.lastUpdatedMs > 0L) {
+                            Text(
+                                text = "Last updated: ${com.betterbgu.app.ui.theme.formatLastUpdated(uiState.lastUpdatedMs)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         OutlinedTextField(
                             value = uiState.searchQuery,
                             onValueChange = onSearchChange,

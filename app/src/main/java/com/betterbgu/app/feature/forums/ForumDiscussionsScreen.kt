@@ -215,8 +215,23 @@ fun ForumDiscussionsScreen(
                                 .padding(horizontal = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (forum != null) {
-                                ForumNotifyStatusLabel(notifyMode = forum.notifyMode)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                if (uiState.lastUpdatedMs > 0L) {
+                                    Text(
+                                        text = "Last updated: ${com.betterbgu.app.ui.theme.formatLastUpdated(uiState.lastUpdatedMs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.width(1.dp))
+                                }
+                                if (forum != null) {
+                                    ForumNotifyStatusLabel(notifyMode = forum.notifyMode)
+                                }
                             }
                             OutlinedTextField(
                                 value = uiState.searchQuery,
