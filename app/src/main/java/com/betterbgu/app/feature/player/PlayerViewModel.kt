@@ -207,6 +207,14 @@ class PlayerViewModel(
         _uiState.update { it.copy(audioBoostPercent = percent.coerceIn(100, 300)) }
     }
 
+    fun saveDefaultSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 3.0f)
+        _uiState.update { it.copy(defaultSpeed = clamped) }
+        viewModelScope.launch {
+            settingsRepository.setDefaultPlaybackSpeed(clamped)
+        }
+    }
+
     class Factory(
         private val lectureId: Long,
         private val courseId: Long,

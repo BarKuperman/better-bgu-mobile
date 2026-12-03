@@ -159,6 +159,9 @@ class PlayerActivity : ComponentActivity() {
                         dualStreamController.setAudioBoost(boost)
                         viewModel.updateAudioBoostSetting(boost)
                     },
+                    onSaveDefaultSpeed = { speed ->
+                        viewModel.saveDefaultSpeed(speed)
+                    },
                     onEnterPip = { enterPipIfSupported() },
                     onToggleOrientation = { toggleScreenOrientation() },
                     getBrightness = { currentWindowBrightness() },
@@ -367,6 +370,7 @@ private fun PlayerScreenContent(
     onRestartFromZero: () -> Unit,
     onDismissResumedBanner: () -> Unit,
     onAudioBoostChange: (Int) -> Unit,
+    onSaveDefaultSpeed: (Float) -> Unit,
     onEnterPip: () -> Unit,
     onToggleOrientation: () -> Unit,
     getBrightness: () -> Float,
@@ -375,12 +379,13 @@ private fun PlayerScreenContent(
     setVolumeFraction: (Float) -> Unit,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
+    var isOverlayModalOpen by remember { mutableStateOf(false) }
     var interactionToken by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Auto-hide controls after 3.5s while playing
-    LaunchedEffect(controlsVisible, interactionToken, snapshot.isPlaying) {
-        if (controlsVisible && snapshot.isPlaying) {
+    // Auto-hide controls after 3.5s while playing (paused while a modal/panel is open)
+    LaunchedEffect(controlsVisible, isOverlayModalOpen, interactionToken, snapshot.isPlaying) {
+        if (controlsVisible && !isOverlayModalOpen && snapshot.isPlaying) {
             delay(3_500L)
             controlsVisible = false
         }
@@ -501,18 +506,21 @@ private fun PlayerScreenContent(
                         title = uiState.mediaSource.title,
                         courseName = uiState.mediaSource.courseName,
                         snapshot = snapshot,
+                        defaultSpeed = uiState.defaultSpeed,
                         subtitles = uiState.mediaSource.subtitles,
                         onBackClick = onBack,
                         onPlayPauseClick = { dualStreamController.togglePlayPause() },
                         onSeekBySeconds = { sec -> dualStreamController.seekBy(sec * 1000L) },
                         onSeekToMs = { ms -> dualStreamController.seekTo(ms) },
                         onSpeedSelected = { speed -> dualStreamController.setPlaybackSpeed(speed) },
+                        onSaveDefaultSpeed = onSaveDefaultSpeed,
                         onAudioBoostChange = onAudioBoostChange,
                         onSubtitleSelected = { lang -> dualStreamController.selectSubtitleLanguage(lang) },
                         onToggleDualCamera = { dualStreamController.toggleCameraSwap() },
                         onToggleMiniOverlay = { dualStreamController.toggleMiniOverlay() },
                         onEnterPipClick = onEnterPip,
                         onToggleOrientationClick = onToggleOrientation,
+                        onOverlayModalVisibilityChange = { open -> isOverlayModalOpen = open },
                         onAnyInteraction = { interactionToken++ },
                     )
 
