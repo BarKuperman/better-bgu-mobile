@@ -28,7 +28,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests and assemble Debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug
+        run: ./gradlew testDebugUnitTest assembleDebug -PversionCode=$((100 + ${{ github.run_number }})) -PversionName="${{ inputs.tag }}"
 
       - name: Prepare APK artifact
         run: |
