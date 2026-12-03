@@ -214,14 +214,17 @@ fun CourseVideosScreen(
                     )
                 }
 
-                androidx.compose.material3.PrimaryTabRow(selectedTabIndex = selectedTab) {
+                androidx.compose.material3.PrimaryScrollableTabRow(
+                    selectedTabIndex = selectedTab,
+                    edgePadding = 8.dp,
+                ) {
                     androidx.compose.material3.Tab(
                         selected = selectedTab == 0,
                         onClick = {
                             if (filesState.isSelectionMode) filesViewModel.clearSelection()
                             selectedTab = 0
                         },
-                        text = { Text("Videos", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        text = { Text("Videos", maxLines = 1, softWrap = false) },
                     )
                     androidx.compose.material3.Tab(
                         selected = selectedTab == 1,
@@ -229,7 +232,7 @@ fun CourseVideosScreen(
                             if (uiState.isSelectionMode) viewModel.clearSelection()
                             selectedTab = 1
                         },
-                        text = { Text("Files", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        text = { Text("Files", maxLines = 1, softWrap = false) },
                     )
                     androidx.compose.material3.Tab(
                         selected = selectedTab == 2,
@@ -243,7 +246,7 @@ fun CourseVideosScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Text("Announcements", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Announcements", maxLines = 1, softWrap = false)
                                 if (announcementsState.unreadCount > 0) {
                                     androidx.compose.material3.Badge {
                                         Text(
@@ -284,6 +287,7 @@ fun CourseVideosScreen(
                 onSearchChange = filesViewModel::onSearchQueryChange,
                 onFilterChange = filesViewModel::onFilterChange,
                 onToggleSection = filesViewModel::toggleSectionCollapsed,
+                onToggleCollapseAllSections = filesViewModel::toggleCollapseAllSections,
                 onToggleFolder = filesViewModel::toggleFolderExpanded,
                 onFileClick = { file -> filesViewModel.onFilePrimaryClick(context, file) },
                 onFileLongClick = { file -> filesViewModel.enterSelectionMode(file.id) },

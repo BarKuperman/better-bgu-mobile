@@ -87,7 +87,10 @@ data class CourseFilesUiState(
     val pendingMeteredBatch: PendingMeteredBatch? = null,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
-)
+) {
+    val allSectionsCollapsed: Boolean
+        get() = sections.isNotEmpty() && sections.all { it.isCollapsed }
+}
 
 private data class FilesInteractionState(
     val isRefreshing: Boolean = false,
@@ -216,6 +219,21 @@ class CourseFilesViewModel(
                 state.collapsedSections + sectionKey
             }
             state.copy(collapsedSections = next)
+        }
+    }
+
+    fun toggleCollapseAllSections() {
+        val currentSections = uiState.value.sections
+        if (currentSections.isEmpty()) return
+        val collapseAll = !uiState.value.allSectionsCollapsed
+        interaction.update { state ->
+            state.copy(
+                collapsedSections = if (collapseAll) {
+                    currentSections.mapTo(HashSet()) { it.sectionKey }
+                } else {
+                    emptySet()
+                },
+            )
         }
     }
 

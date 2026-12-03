@@ -38,6 +38,8 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.UnfoldLess
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -85,6 +87,7 @@ fun CourseFilesTabContent(
     onSearchChange: (String) -> Unit,
     onFilterChange: (CourseFilesFilter) -> Unit,
     onToggleSection: (String) -> Unit,
+    onToggleCollapseAllSections: () -> Unit,
     onToggleFolder: (String) -> Unit,
     onFileClick: (CourseFileEntity) -> Unit,
     onFileLongClick: (CourseFileEntity) -> Unit,
@@ -277,6 +280,41 @@ fun CourseFilesTabContent(
                                     ) {
                                         Text("Save all")
                                     }
+                                }
+                            }
+                        }
+
+                        if (uiState.sections.isNotEmpty() && uiState.searchQuery.isBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                val countLabel = if (uiState.sections.size == 1) {
+                                    "1 group"
+                                } else {
+                                    "${uiState.sections.size} groups"
+                                }
+                                Text(
+                                    text = countLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(
+                                    onClick = onToggleCollapseAllSections,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.allSectionsCollapsed) {
+                                            Icons.Outlined.UnfoldMore
+                                        } else {
+                                            Icons.Outlined.UnfoldLess
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (uiState.allSectionsCollapsed) "Expand all" else "Collapse all")
                                 }
                             }
                         }
