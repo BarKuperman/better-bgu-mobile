@@ -4,6 +4,7 @@ import com.betterbgu.app.core.database.AnnouncementEntity
 import com.betterbgu.app.core.database.AppDatabase
 import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.database.LectureEntity
 import com.betterbgu.app.core.database.WatchProgressEntity
 import com.betterbgu.app.core.network.AnnouncementAttachment
@@ -150,6 +151,7 @@ class MoodleRepository(
     private val watchProgressDao = database.watchProgressDao()
     private val downloadDao = database.downloadDao()
     private val announcementDao = database.announcementDao()
+    private val courseFileDao = database.courseFileDao()
     private val json = Json { ignoreUnknownKeys = true }
 
     fun observeCourses(classification: CourseClassification): Flow<List<CourseEntity>> {
@@ -526,11 +528,50 @@ class MoodleRepository(
         )
     }
 
+    fun observeCourseFiles(courseId: Long): Flow<List<CourseFileEntity>> =
+        courseFileDao.observeByCourse(courseId)
+
+    fun observeDownloadedCourseFiles(): Flow<List<CourseFileEntity>> =
+        courseFileDao.observeAllDownloaded()
+
+    suspend fun refreshCourseFiles(courseId: Long): Result<CourseFilesRefreshSummary> {
+        return runCatching {
+            val courseName = courseDao.getCourseById(courseId)?.fullname.orEmpty()
+            val fetchResult = apiClient.fetchCourseFiles(courseId)
+            val existing = courseFileDao.getByCourseOnce(courseId)
+            val merge = CourseFileSyncRules.mergeRemoteWithLocal(
+                courseName = courseName,
+                remoteFiles = fetchResult.files,
+                existingLocal = existing,
+                nowMs = System.currentTimeMillis(),
+                localFileExists = { path -> java.io.File(path).exists() },
+            )
+            if (merge.mergedEntities.isNotEmpty()) {
+                courseFileDao.upsertAll(merge.mergedEntities)
+            }
+            if (merge.staleRemoteIdsToDelete.isNotEmpty()) {
+                courseFileDao.deleteByIds(courseId, merge.staleRemoteIdsToDelete)
+            }
+            CourseFilesRefreshSummary(
+                totalCount = merge.mergedEntities.size,
+                updatedOfflineCount = merge.updatedOfflineCount,
+                usedHtmlFallback = fetchResult.usedHtmlFallback,
+            )
+        }
+    }
+
     suspend fun clearAllUserData() {
         courseDao.clearAll()
         lectureDao.clearAll()
         watchProgressDao.clearAll()
         downloadDao.clearAll()
         announcementDao.clearAll()
+        courseFileDao.clearAll()
     }
 }
+
+data class CourseFilesRefreshSummary(
+    val totalCount: Int,
+    val updatedOfflineCount: Int,
+    val usedHtmlFallback: Boolean,
+)

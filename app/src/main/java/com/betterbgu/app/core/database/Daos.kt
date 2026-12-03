@@ -304,3 +304,60 @@ interface ApiErrorLogDao {
     @Query("DELETE FROM api_error_logs")
     suspend fun clearAll()
 }
+
+@Dao
+interface CourseFileDao {
+    @Query(
+        """
+        SELECT * FROM course_files
+        WHERE courseId = :courseId
+        ORDER BY sectionIndex ASC, moduleId ASC, folderSubpath ASC, filename ASC
+        """,
+    )
+    fun observeByCourse(courseId: Long): Flow<List<CourseFileEntity>>
+
+    @Query(
+        """
+        SELECT * FROM course_files
+        WHERE downloadStatus = 'DOWNLOADED' AND localPath IS NOT NULL
+        ORDER BY courseName ASC, sectionIndex ASC, filename ASC
+        """,
+    )
+    fun observeAllDownloaded(): Flow<List<CourseFileEntity>>
+
+    @Query("SELECT * FROM course_files WHERE courseId = :courseId")
+    suspend fun getByCourseOnce(courseId: Long): List<CourseFileEntity>
+
+    @Query("SELECT * FROM course_files WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): CourseFileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(files: List<CourseFileEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(file: CourseFileEntity)
+
+    @Query(
+        """
+        UPDATE course_files
+        SET localPath = :localPath,
+            downloadedModifiedAtMs = :downloadedModifiedAtMs,
+            downloadStatus = :downloadStatus,
+            fileSizeBytes = CASE WHEN :fileSizeBytes > 0 THEN :fileSizeBytes ELSE fileSizeBytes END
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateDownloadState(
+        id: String,
+        localPath: String?,
+        downloadedModifiedAtMs: Long,
+        downloadStatus: String,
+        fileSizeBytes: Long,
+    )
+
+    @Query("DELETE FROM course_files WHERE courseId = :courseId AND id IN (:ids)")
+    suspend fun deleteByIds(courseId: Long, ids: List<String>)
+
+    @Query("DELETE FROM course_files")
+    suspend fun clearAll()
+}

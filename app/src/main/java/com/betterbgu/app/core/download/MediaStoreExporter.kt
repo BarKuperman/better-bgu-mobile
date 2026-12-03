@@ -85,4 +85,81 @@ class MediaStoreExporter(
             }
         }
     }
+
+    /**
+     * Copies a downloaded course file into public `Downloads/BetterBGU/<SanitizedCourseName>/<SanitizedFilename>`.
+     */
+    suspend fun exportToPublicDownloads(
+        courseName: String,
+        filename: String,
+        mimeType: String,
+        sourceFile: File,
+    ): Result<ExportResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!sourceFile.exists() || !sourceFile.isFile) {
+                throw IOException("Downloaded file not found on device")
+            }
+
+            val safeCourse = FilenameSanitizer.sanitize(courseName, maxLength = 60, fallback = "Course")
+            val safeFilename = sanitizePreservingExtension(filename)
+            val relativeSubPath = "${Environment.DIRECTORY_DOWNLOADS}/BetterBGU/$safeCourse"
+            val effectiveMime = mimeType.ifBlank { "application/octet-stream" }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, safeFilename)
+                    put(MediaStore.Downloads.MIME_TYPE, effectiveMime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, relativeSubPath)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("Failed to create Downloads entry")
+
+                try {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        sourceFile.inputStream().use { input ->
+                            input.copyTo(out, bufferSize = 64 * 1024)
+                        }
+                    } ?: throw IOException("Failed to open output stream for export")
+
+                    val completeValues = ContentValues().apply {
+                        put(MediaStore.Downloads.IS_PENDING, 0)
+                    }
+                    resolver.update(uri, completeValues, null, null)
+                } catch (e: Exception) {
+                    resolver.delete(uri, null, null)
+                    throw e
+                }
+
+                ExportResult(
+                    displayPath = "$relativeSubPath/$safeFilename",
+                    fileName = safeFilename,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val targetDir = File(downloadsDir, "BetterBGU/$safeCourse").apply { mkdirs() }
+                val targetFile = File(targetDir, safeFilename)
+                sourceFile.copyTo(targetFile, overwrite = true)
+
+                ExportResult(
+                    displayPath = "$relativeSubPath/$safeFilename",
+                    fileName = safeFilename,
+                )
+            }
+        }
+    }
+
+    private fun sanitizePreservingExtension(filename: String): String {
+        val trimmed = filename.trim()
+        val dotIdx = trimmed.lastIndexOf('.')
+        if (dotIdx in 1 until trimmed.length - 1) {
+            val base = FilenameSanitizer.sanitize(trimmed.substring(0, dotIdx), maxLength = 90, fallback = "file")
+            val ext = trimmed.substring(dotIdx + 1).filter { it.isLetterOrDigit() }.take(10)
+            return if (ext.isNotBlank()) "$base.$ext" else base
+        }
+        return FilenameSanitizer.sanitize(trimmed, maxLength = 100, fallback = "file")
+    }
 }

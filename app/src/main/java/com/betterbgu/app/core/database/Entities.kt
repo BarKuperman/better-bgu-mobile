@@ -165,3 +165,39 @@ data class ContinueWatchingItem(
     val durationMs: Long,
     val updatedAt: Long,
 )
+
+@Entity(
+    tableName = "course_files",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["downloadStatus"]),
+    ],
+)
+data class CourseFileEntity(
+    @PrimaryKey val id: String,
+    val courseId: Long,
+    val courseName: String,
+    val sectionIndex: Int,
+    val sectionName: String,
+    val moduleId: Long,
+    val moduleName: String,
+    val itemType: String,
+    val folderName: String?,
+    val folderSubpath: String?,
+    val filename: String,
+    val mimeType: String,
+    val fileSizeBytes: Long,
+    val remoteUrl: String,
+    val moduleViewUrl: String,
+    val remoteModifiedAtMs: Long,
+    val localPath: String?,
+    val downloadedModifiedAtMs: Long,
+    val downloadStatus: String,
+    val lastSyncedAt: Long,
+) {
+    val hasRemoteUpdate: Boolean
+        get() = downloadStatus == com.betterbgu.app.core.network.CourseFileDownloadStatus.DOWNLOADED &&
+            !localPath.isNullOrBlank() &&
+            downloadedModifiedAtMs > 0L &&
+            remoteModifiedAtMs > downloadedModifiedAtMs
+}

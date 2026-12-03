@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DownloadEntity::class,
         AnnouncementEntity::class,
         ApiErrorLogEntity::class,
+        CourseFileEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -26,6 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun announcementDao(): AnnouncementDao
     abstract fun apiErrorLogDao(): ApiErrorLogDao
+    abstract fun courseFileDao(): CourseFileDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -87,13 +89,47 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_files` (
+                        `id` TEXT NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `courseName` TEXT NOT NULL,
+                        `sectionIndex` INTEGER NOT NULL,
+                        `sectionName` TEXT NOT NULL,
+                        `moduleId` INTEGER NOT NULL,
+                        `moduleName` TEXT NOT NULL,
+                        `itemType` TEXT NOT NULL,
+                        `folderName` TEXT,
+                        `folderSubpath` TEXT,
+                        `filename` TEXT NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `fileSizeBytes` INTEGER NOT NULL,
+                        `remoteUrl` TEXT NOT NULL,
+                        `moduleViewUrl` TEXT NOT NULL,
+                        `remoteModifiedAtMs` INTEGER NOT NULL,
+                        `localPath` TEXT,
+                        `downloadedModifiedAtMs` INTEGER NOT NULL,
+                        `downloadStatus` TEXT NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_files_courseId` ON `course_files` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_files_downloadStatus` ON `course_files` (`downloadStatus`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "better_bgu.db",
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
     }

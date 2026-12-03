@@ -176,6 +176,22 @@ class MoodleMobileClient(
     }
 
     /**
+     * Fetches all course sections with resources, folders, and external URLs in 1 JSON request.
+     */
+    suspend fun getCourseContents(courseId: Long): List<ParsedCourseFile> {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_COURSE_CONTENTS,
+            params = listOf("courseid" to courseId.toString()),
+            requestSummary = "courseId=$courseId",
+        )
+        return MoodleCourseFilesParsers.parseCourseContentsJson(
+            rawJson = rawJson,
+            courseId = courseId,
+            baseUrl = normalizedBaseUrl,
+        )
+    }
+
+    /**
      * Appends `token=<wstoken>` to Moodle `webservice/pluginfile.php` URLs for authenticated downloads/images.
      */
     suspend fun authenticatePluginFileUrl(url: String): String {
@@ -297,5 +313,6 @@ class MoodleMobileClient(
         const val FN_GET_FORUMS_BY_COURSES = "mod_forum_get_forums_by_courses"
         const val FN_GET_FORUM_DISCUSSIONS = "mod_forum_get_forum_discussions"
         const val FN_GET_DISCUSSION_POSTS = "mod_forum_get_discussion_posts"
+        const val FN_GET_COURSE_CONTENTS = "core_course_get_contents"
     }
 }

@@ -474,6 +474,119 @@ class MoodleApiClient(
         }
     }
 
+    /**
+     * Fetches course files, folders, and external links.
+     * Primary: Moodle Mobile REST API (`core_course_get_contents`, 1 JSON call).
+     * Fallback: Session-authenticated HTML scraping of `/course/view.php` + `/mod/folder/view.php`.
+     */
+    suspend fun fetchCourseFiles(courseId: Long): CourseFilesFetchResult {
+        val mobile = mobileClient
+        if (mobile != null) {
+            try {
+                val files = mobile.getCourseContents(courseId)
+                return CourseFilesFetchResult(
+                    files = files,
+                    usedHtmlFallback = false,
+                )
+            } catch (restError: Exception) {
+                return try {
+                    val fallbackFiles = fetchCourseFilesHtml(courseId)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_COURSE_CONTENTS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = true,
+                    )
+                    CourseFilesFetchResult(
+                        files = fallbackFiles,
+                        usedHtmlFallback = true,
+                    )
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_COURSE_CONTENTS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+
+        return CourseFilesFetchResult(
+            files = fetchCourseFilesHtml(courseId),
+            usedHtmlFallback = true,
+        )
+    }
+
+    private suspend fun fetchCourseFilesHtml(courseId: Long): List<ParsedCourseFile> {
+        val url = "$normalizedBaseUrl/course/view.php?id=$courseId"
+        val parsed = authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch course page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleCourseFilesParsers.parseCourseFilesFromHtml(
+                            html = html,
+                            baseUrl = finalUrl,
+                            courseId = courseId,
+                        ),
+                    )
+                }
+            }
+        }
+
+        if (parsed.folderStubs.isEmpty()) {
+            return parsed.directItems
+        }
+
+        val folderFiles = coroutineScope {
+            val semaphore = Semaphore(MAX_PAGE_CONCURRENCY)
+            parsed.folderStubs.map { stub ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        runCatching { fetchFolderFilesHtml(stub) }.getOrDefault(emptyList())
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+
+        return parsed.directItems + folderFiles
+    }
+
+    private suspend fun fetchFolderFilesHtml(stub: ParsedHtmlFolderStub): List<ParsedCourseFile> {
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(stub.folderUrl).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch folder ${stub.folderName} (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleCourseFilesParsers.parseFolderFilesFromHtml(
+                            html = html,
+                            baseUrl = finalUrl,
+                            stub = stub,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     private fun deduplicatePreservingOrder(lectures: List<ParsedLecture>): List<ParsedLecture> {
         val seen = LinkedHashMap<Long, ParsedLecture>(lectures.size)
         for (lecture in lectures) {
@@ -492,5 +605,10 @@ class MoodleApiClient(
 data class CourseAnnouncementsFetchResult(
     val forumInfo: ParsedForumInfo?,
     val announcements: List<ParsedAnnouncement>,
+    val usedHtmlFallback: Boolean,
+)
+
+data class CourseFilesFetchResult(
+    val files: List<ParsedCourseFile>,
     val usedHtmlFallback: Boolean,
 )

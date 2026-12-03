@@ -39,6 +39,7 @@ class SettingsViewModel(
     private val repository: MoodleRepository,
     private val apiErrorLogger: RoomApiErrorLogger,
     private val notificationScheduler: AnnouncementNotificationScheduler,
+    private val courseFileManager: com.betterbgu.app.core.files.CourseFileManager,
 ) : ViewModel() {
 
     private val username = MutableStateFlow<String?>(null)
@@ -132,6 +133,7 @@ class SettingsViewModel(
             notificationScheduler.cancel()
             mobileClient.clearCachedToken()
             authManager.logout()
+            courseFileManager.clearAllOfflineFiles()
             repository.clearAllUserData()
             isSigningOut.value = false
             onSignedOut()
@@ -146,6 +148,7 @@ class SettingsViewModel(
         private val repository: MoodleRepository,
         private val apiErrorLogger: RoomApiErrorLogger,
         private val notificationScheduler: AnnouncementNotificationScheduler,
+        private val courseFileManager: com.betterbgu.app.core.files.CourseFileManager,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -157,6 +160,7 @@ class SettingsViewModel(
                 repository = repository,
                 apiErrorLogger = apiErrorLogger,
                 notificationScheduler = notificationScheduler,
+                courseFileManager = courseFileManager,
             ) as T
         }
     }

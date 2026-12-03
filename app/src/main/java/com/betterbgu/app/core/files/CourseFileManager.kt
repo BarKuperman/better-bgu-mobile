@@ -1,0 +1,363 @@
+package com.betterbgu.app.core.files
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import com.betterbgu.app.core.database.CourseFileDao
+import com.betterbgu.app.core.database.CourseFileEntity
+import com.betterbgu.app.core.download.ExportResult
+import com.betterbgu.app.core.download.FilenameSanitizer
+import com.betterbgu.app.core.download.MediaStoreExporter
+import com.betterbgu.app.core.network.CourseFileDownloadStatus
+import com.betterbgu.app.core.network.CourseFileItemType
+import com.betterbgu.app.core.network.MoodleAuthManager
+import com.betterbgu.app.core.network.MoodleMobileClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+
+/**
+ * Manages persistent offline storage (`filesDir/course_files/{courseId}/`), authenticated streaming downloads,
+ * FileProvider opening/sharing, and public Downloads export for Moodle course files.
+ */
+class CourseFileManager(
+    private val context: Context,
+    private val httpClient: OkHttpClient,
+    private val authManager: MoodleAuthManager,
+    private val mobileClient: MoodleMobileClient,
+    private val courseFileDao: CourseFileDao,
+    private val mediaStoreExporter: MediaStoreExporter,
+) {
+    private val _progressById = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val progressById: StateFlow<Map<String, Float>> = _progressById.asStateFlow()
+
+    private val batchSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
+
+    suspend fun downloadFile(entity: CourseFileEntity): Result<CourseFileEntity> = withContext(Dispatchers.IO) {
+        if (entity.itemType == CourseFileItemType.URL) {
+            return@withContext Result.failure(IllegalArgumentException("Links cannot be downloaded"))
+        }
+
+        val id = entity.id
+        _progressById.update { it + (id to 0.05f) }
+        courseFileDao.updateDownloadState(
+            id = id,
+            localPath = entity.localPath,
+            downloadedModifiedAtMs = entity.downloadedModifiedAtMs,
+            downloadStatus = CourseFileDownloadStatus.DOWNLOADING,
+            fileSizeBytes = entity.fileSizeBytes,
+        )
+
+        val result = runCatching {
+            val targetFile = targetFileFor(entity)
+            val partFile = File(targetFile.parentFile, "${targetFile.name}.part")
+            if (partFile.exists()) partFile.delete()
+
+            val downloadedBytes = downloadWithAuthFallback(
+                remoteUrl = entity.remoteUrl,
+                expectedBytes = entity.fileSizeBytes,
+                partFile = partFile,
+                onProgress = { fraction ->
+                    _progressById.update { it + (id to fraction.coerceIn(0.05f, 0.99f)) }
+                },
+            )
+
+            if (targetFile.exists()) targetFile.delete()
+            if (!partFile.renameTo(targetFile)) {
+                partFile.copyTo(targetFile, overwrite = true)
+                partFile.delete()
+            }
+
+            val syncedModified = entity.remoteModifiedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            val finalSize = downloadedBytes.takeIf { it > 0L } ?: targetFile.length()
+
+            courseFileDao.updateDownloadState(
+                id = id,
+                localPath = targetFile.absolutePath,
+                downloadedModifiedAtMs = syncedModified,
+                downloadStatus = CourseFileDownloadStatus.DOWNLOADED,
+                fileSizeBytes = finalSize,
+            )
+
+            entity.copy(
+                localPath = targetFile.absolutePath,
+                downloadedModifiedAtMs = syncedModified,
+                downloadStatus = CourseFileDownloadStatus.DOWNLOADED,
+                fileSizeBytes = if (finalSize > 0L) finalSize else entity.fileSizeBytes,
+            )
+        }
+
+        _progressById.update { it - id }
+
+        if (result.isFailure) {
+            val fallbackLocal = entity.localPath?.takeIf { File(it).exists() }
+            courseFileDao.updateDownloadState(
+                id = id,
+                localPath = fallbackLocal,
+                downloadedModifiedAtMs = if (fallbackLocal != null) entity.downloadedModifiedAtMs else 0L,
+                downloadStatus = if (fallbackLocal != null) {
+                    CourseFileDownloadStatus.DOWNLOADED
+                } else {
+                    CourseFileDownloadStatus.FAILED
+                },
+                fileSizeBytes = entity.fileSizeBytes,
+            )
+        }
+
+        result
+    }
+
+    suspend fun downloadBatch(entities: List<CourseFileEntity>): Pair<Int, Int> = coroutineScope {
+        val targets = entities.filter { it.itemType != CourseFileItemType.URL }
+        val results = targets.map { entity ->
+            async(Dispatchers.IO) {
+                batchSemaphore.withPermit {
+                    downloadFile(entity).isSuccess
+                }
+            }
+        }.awaitAll()
+        val succeeded = results.count { it }
+        succeeded to (results.size - succeeded)
+    }
+
+    suspend fun openLocalFile(
+        activityContext: Context,
+        entity: CourseFileEntity,
+    ): Result<Unit> = runCatching {
+        val file = resolveExistingLocalFile(entity)
+            ?: throw IOException("Offline file not found on device")
+
+        withContext(Dispatchers.Main) {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+            val mime = entity.mimeType.ifBlank { "*/*" }
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                activityContext.startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                val fallback = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activityContext.startActivity(Intent.createChooser(fallback, "Open ${entity.filename}"))
+            }
+        }
+    }
+
+    suspend fun shareLocalFile(
+        activityContext: Context,
+        entity: CourseFileEntity,
+    ): Result<Unit> = runCatching {
+        val file = resolveExistingLocalFile(entity)
+            ?: throw IOException("Download the file first to share it")
+
+        withContext(Dispatchers.Main) {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+            val mime = entity.mimeType.ifBlank { "*/*" }
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, entity.moduleName)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Share ${entity.filename}").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activityContext.startActivity(chooser)
+        }
+    }
+
+    suspend fun exportToDownloads(entity: CourseFileEntity): Result<ExportResult> {
+        val file = resolveExistingLocalFile(entity)
+            ?: return Result.failure(IOException("Download the file first before saving a copy"))
+        return mediaStoreExporter.exportToPublicDownloads(
+            courseName = entity.courseName.ifBlank { "Course_${entity.courseId}" },
+            filename = entity.filename,
+            mimeType = entity.mimeType,
+            sourceFile = file,
+        )
+    }
+
+    suspend fun deleteOfflineCopy(entity: CourseFileEntity) = withContext(Dispatchers.IO) {
+        entity.localPath?.let { path ->
+            runCatching { File(path).delete() }
+        }
+        courseFileDao.updateDownloadState(
+            id = entity.id,
+            localPath = null,
+            downloadedModifiedAtMs = 0L,
+            downloadStatus = CourseFileDownloadStatus.NOT_DOWNLOADED,
+            fileSizeBytes = entity.fileSizeBytes,
+        )
+    }
+
+    suspend fun clearAllOfflineFiles() = withContext(Dispatchers.IO) {
+        val rootDir = File(context.filesDir, ROOT_DIR_NAME)
+        if (rootDir.exists()) {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    fun resolveExistingLocalFile(entity: CourseFileEntity): File? {
+        val path = entity.localPath ?: return null
+        val file = File(path)
+        return if (file.exists() && file.isFile && file.length() > 0L) file else null
+    }
+
+    private suspend fun downloadWithAuthFallback(
+        remoteUrl: String,
+        expectedBytes: Long,
+        partFile: File,
+        onProgress: (Float) -> Unit,
+    ): Long {
+        val isWebservicePlugin = remoteUrl.contains("webservice/pluginfile.php", ignoreCase = true)
+        if (isWebservicePlugin) {
+            val authedUrl = mobileClient.authenticatePluginFileUrl(remoteUrl)
+            val attempt1 = runCatching {
+                streamToFile(authedUrl, expectedBytes, partFile, onProgress)
+            }
+            if (attempt1.isSuccess) return attempt1.getOrThrow()
+
+            // Retry once with refreshed mobile token if first attempt failed
+            mobileClient.clearCachedToken()
+            val freshToken = runCatching { mobileClient.getOrAcquireToken(forceRefresh = true) }.getOrNull()
+            if (!freshToken.isNullOrBlank()) {
+                val baseNoToken = remoteUrl.replace(Regex("([?&])token=[^&]*"), "$1").trimEnd('?', '&')
+                val sep = if (baseNoToken.contains('?')) '&' else '?'
+                val retryUrl = "$baseNoToken${sep}token=$freshToken"
+                val attempt2 = runCatching {
+                    streamToFile(retryUrl, expectedBytes, partFile, onProgress)
+                }
+                if (attempt2.isSuccess) return attempt2.getOrThrow()
+            }
+
+            // Fallback to cookie-authenticated pluginfile.php
+            val cookieUrl = remoteUrl.replace("/webservice/pluginfile.php", "/pluginfile.php", ignoreCase = true)
+            authManager.ensureSession()
+            return streamToFile(cookieUrl, expectedBytes, partFile, onProgress)
+        }
+
+        // Standard Moodle URL (HTML fallback `/mod/resource/view.php?id=...&redirect=1` or `/pluginfile.php`)
+        authManager.ensureSession()
+        val firstAttempt = runCatching {
+            streamToFile(remoteUrl, expectedBytes, partFile, onProgress)
+        }
+        if (firstAttempt.isSuccess) return firstAttempt.getOrThrow()
+
+        authManager.invalidateCachedSesskey()
+        authManager.ensureSession()
+        return streamToFile(remoteUrl, expectedBytes, partFile, onProgress)
+    }
+
+    private fun streamToFile(
+        url: String,
+        expectedBytes: Long,
+        partFile: File,
+        onProgress: (Float) -> Unit,
+    ): Long {
+        val request = Request.Builder().url(url).get().build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Download failed (HTTP ${response.code})")
+            }
+            val contentType = response.header("Content-Type").orEmpty()
+            val finalUrl = response.request.url.toString()
+            if (contentType.contains("text/html", ignoreCase = true) &&
+                (finalUrl.contains("login", ignoreCase = true) || url.contains("pluginfile.php", ignoreCase = true))
+            ) {
+                throw IOException("Moodle returned an HTML login/error page instead of the file")
+            }
+            if (contentType.contains("application/json", ignoreCase = true) &&
+                !partFile.name.endsWith(".json.part", ignoreCase = true) &&
+                !partFile.name.endsWith(".ipynb.part", ignoreCase = true)
+            ) {
+                val snippet = response.peekBody(512).string()
+                if (snippet.contains("\"errorcode\"", ignoreCase = true) ||
+                    snippet.contains("\"exception\"", ignoreCase = true)
+                ) {
+                    throw IOException("Moodle REST error while downloading file")
+                }
+            }
+
+            val body = response.body ?: throw IOException("Empty download response")
+            val total = body.contentLength().takeIf { it > 0L } ?: expectedBytes
+            var written = 0L
+            var lastReported = 0L
+
+            body.byteStream().use { input ->
+                partFile.outputStream().use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        written += read
+                        if (total > 0L && (written - lastReported >= 32 * 1024 || written == total)) {
+                            lastReported = written
+                            onProgress((written.toFloat() / total.toFloat()).coerceIn(0.05f, 0.99f))
+                        }
+                    }
+                    output.flush()
+                }
+            }
+
+            if (written == 0L) {
+                throw IOException("Downloaded file was empty")
+            }
+            return written
+        }
+    }
+
+    private fun targetFileFor(entity: CourseFileEntity): File {
+        val courseDir = File(File(context.filesDir, ROOT_DIR_NAME), entity.courseId.toString()).apply {
+            mkdirs()
+        }
+        val shortHash = shortSha1(entity.id)
+        val dotIdx = entity.filename.lastIndexOf('.')
+        val safeFilename = if (dotIdx in 1 until entity.filename.length - 1) {
+            val base = FilenameSanitizer.sanitize(entity.filename.substring(0, dotIdx), maxLength = 70, fallback = "file")
+            val ext = entity.filename.substring(dotIdx + 1).filter { it.isLetterOrDigit() }.take(10)
+            if (ext.isNotBlank()) "${shortHash}_${base}.$ext" else "${shortHash}_$base"
+        } else {
+            val base = FilenameSanitizer.sanitize(entity.filename, maxLength = 80, fallback = "file")
+            "${shortHash}_$base"
+        }
+        return File(courseDir, safeFilename)
+    }
+
+    private fun shortSha1(input: String): String {
+        val bytes = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(Charsets.UTF_8))
+        return bytes.take(6).joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        private const val ROOT_DIR_NAME = "course_files"
+        private const val MAX_CONCURRENT_DOWNLOADS = 3
+    }
+}

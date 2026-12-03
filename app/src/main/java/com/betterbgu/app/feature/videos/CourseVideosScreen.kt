@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.SwapVert
@@ -95,6 +96,7 @@ import com.betterbgu.app.ui.theme.BidiText
 fun CourseVideosScreen(
     courseId: Long,
     viewModel: CourseVideosViewModel,
+    filesViewModel: com.betterbgu.app.feature.files.CourseFilesViewModel,
     announcementsViewModel: com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
     initialTab: Int = 0,
     onNavigateBack: () -> Unit,
@@ -102,16 +104,27 @@ fun CourseVideosScreen(
     onOpenAnnouncement: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val filesState by filesViewModel.uiState.collectAsStateWithLifecycle()
     val announcementsState by announcementsViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedTab by remember(courseId, initialTab) { androidx.compose.runtime.mutableIntStateOf(initialTab.coerceIn(0, 1)) }
+    var selectedTab by remember(courseId, initialTab) {
+        androidx.compose.runtime.mutableIntStateOf(initialTab.coerceIn(0, 2))
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             viewModel.consumeSnackbar()
+        }
+    }
+
+    LaunchedEffect(filesState.snackbarMessage) {
+        val msg = filesState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            filesViewModel.consumeSnackbar()
         }
     }
 
@@ -145,6 +158,25 @@ fun CourseVideosScreen(
                             }
                         },
                     )
+                } else if (selectedTab == 1 && filesState.isSelectionMode) {
+                    TopAppBar(
+                        title = { Text("${filesState.selectedIds.size} selected") },
+                        navigationIcon = {
+                            IconButton(onClick = filesViewModel::clearSelection) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
+                            }
+                        },
+                        actions = {
+                            TextButton(onClick = filesViewModel::selectAllDownloadable) {
+                                Text("Select all")
+                            }
+                            if (filesState.selectedIds.isNotEmpty()) {
+                                TextButton(onClick = filesViewModel::removeSelectedOfflineCopies) {
+                                    Text("Remove")
+                                }
+                            }
+                        },
+                    )
                 } else {
                     TopAppBar(
                         title = {
@@ -165,6 +197,15 @@ fun CourseVideosScreen(
                                 IconButton(onClick = { viewModel.selectAllUnwatched() }) {
                                     Icon(Icons.Outlined.SelectAll, contentDescription = "Select all unwatched")
                                 }
+                            } else if (selectedTab == 1) {
+                                IconButton(onClick = filesViewModel::refresh) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course files")
+                                }
+                                if (filesState.downloadableCount > 0) {
+                                    IconButton(onClick = { filesViewModel.enterSelectionMode() }) {
+                                        Icon(Icons.Outlined.SelectAll, contentDescription = "Select files")
+                                    }
+                                }
                             }
                             IconButton(onClick = { openInMoodleCustomTab(context, moodleCourseUrl) }) {
                                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
@@ -176,8 +217,11 @@ fun CourseVideosScreen(
                 androidx.compose.material3.PrimaryTabRow(selectedTabIndex = selectedTab) {
                     androidx.compose.material3.Tab(
                         selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Videos") },
+                        onClick = {
+                            if (filesState.isSelectionMode) filesViewModel.clearSelection()
+                            selectedTab = 0
+                        },
+                        text = { Text("Videos", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                     androidx.compose.material3.Tab(
                         selected = selectedTab == 1,
@@ -185,12 +229,21 @@ fun CourseVideosScreen(
                             if (uiState.isSelectionMode) viewModel.clearSelection()
                             selectedTab = 1
                         },
+                        text = { Text("Files", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                    androidx.compose.material3.Tab(
+                        selected = selectedTab == 2,
+                        onClick = {
+                            if (uiState.isSelectionMode) viewModel.clearSelection()
+                            if (filesState.isSelectionMode) filesViewModel.clearSelection()
+                            selectedTab = 2
+                        },
                         text = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Text("Announcements")
+                                Text("Announcements", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (announcementsState.unreadCount > 0) {
                                     androidx.compose.material3.Badge {
                                         Text(
@@ -215,10 +268,43 @@ fun CourseVideosScreen(
                     icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
                     text = { Text("Download (${uiState.selectedLectureIds.size})") },
                 )
+            } else if (selectedTab == 1 && filesState.isSelectionMode && filesState.selectedIds.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = filesViewModel::requestDownloadSelected,
+                    icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                    text = { Text("Download (${filesState.selectedIds.size})") },
+                )
             }
         },
     ) { innerPadding ->
         if (selectedTab == 1) {
+            com.betterbgu.app.feature.files.CourseFilesTabContent(
+                uiState = filesState,
+                onRefresh = filesViewModel::refresh,
+                onSearchChange = filesViewModel::onSearchQueryChange,
+                onFilterChange = filesViewModel::onFilterChange,
+                onToggleSection = filesViewModel::toggleSectionCollapsed,
+                onToggleFolder = filesViewModel::toggleFolderExpanded,
+                onFileClick = { file -> filesViewModel.onFilePrimaryClick(context, file) },
+                onFileLongClick = { file -> filesViewModel.enterSelectionMode(file.id) },
+                onDownloadSingle = filesViewModel::downloadSingleFile,
+                onDownloadFolder = filesViewModel::requestDownloadFolder,
+                onDownloadSection = filesViewModel::requestDownloadSection,
+                onDownloadAll = filesViewModel::requestDownloadAllCourseFiles,
+                onOpenSheet = filesViewModel::openFileSheet,
+                onDismissSheet = filesViewModel::dismissFileSheet,
+                onShareFile = { file -> filesViewModel.shareFile(context, file) },
+                onSaveToDownloads = filesViewModel::saveFileToPublicDownloads,
+                onDeleteOfflineCopy = filesViewModel::deleteOfflineCopy,
+                onConfirmMeteredBatch = filesViewModel::confirmMeteredBatchDownload,
+                onDismissMeteredBatch = filesViewModel::dismissMeteredBatchPrompt,
+                onDismissError = filesViewModel::dismissError,
+                modifier = Modifier.padding(innerPadding),
+            )
+            return@Scaffold
+        }
+
+        if (selectedTab == 2) {
             com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
                 uiState = announcementsState,
                 onRefresh = announcementsViewModel::refresh,

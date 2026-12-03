@@ -61,6 +61,7 @@ fun DownloadsScreen(
     onPlayDownload: (DownloadEntity) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -75,97 +76,86 @@ fun DownloadsScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Downloads", fontWeight = FontWeight.Bold)
-                        if (uiState.totalOfflineBytes > 0L) {
-                            Text(
-                                text = "${formatBytes(uiState.totalOfflineBytes)} saved offline",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("Downloads", fontWeight = FontWeight.Bold)
+                            if (uiState.totalOfflineBytes > 0L) {
+                                Text(
+                                    text = "${formatBytes(uiState.totalOfflineBytes)} saved offline",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        val isEmpty = uiState.activeQueue.isEmpty() && uiState.completedByCourse.isEmpty()
-
-        if (isEmpty) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    },
+                )
+                androidx.compose.material3.PrimaryTabRow(
+                    selectedTabIndex = if (uiState.selectedTab == DownloadsSectionTab.VIDEOS) 0 else 1,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DownloadForOffline,
-                        contentDescription = null,
-                        modifier = Modifier.size(52.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    androidx.compose.material3.Tab(
+                        selected = uiState.selectedTab == DownloadsSectionTab.VIDEOS,
+                        onClick = { viewModel.selectTab(DownloadsSectionTab.VIDEOS) },
+                        text = { Text("Videos") },
                     )
-                    Text(
-                        text = "No offline lectures yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Open any course and tap a lecture menu or long-press to download videos for offline viewing.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    androidx.compose.material3.Tab(
+                        selected = uiState.selectedTab == DownloadsSectionTab.FILES,
+                        onClick = { viewModel.selectTab(DownloadsSectionTab.FILES) },
+                        text = {
+                            val label = if (uiState.offlineFileCount > 0) {
+                                "Files (${uiState.offlineFileCount})"
+                            } else {
+                                "Files"
+                            }
+                            Text(label)
+                        },
                     )
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (uiState.activeQueue.isNotEmpty()) {
-                    item(key = "active_queue_header") {
+        },
+    ) { innerPadding ->
+        if (uiState.selectedTab == DownloadsSectionTab.FILES) {
+            if (uiState.offlineFilesByCourse.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DownloadForOffline,
+                            contentDescription = null,
+                            modifier = Modifier.size(52.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Text(
-                            text = "Active Queue (${uiState.activeQueue.size})",
+                            text = "No offline course files yet",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(vertical = 4.dp),
                         )
-                    }
-                    items(
-                        items = uiState.activeQueue,
-                        key = { "active_${it.downloadKey}" },
-                    ) { item ->
-                        ActiveDownloadCard(
-                            download = item,
-                            onPause = { viewModel.pause(item.downloadKey) },
-                            onResumeOrRetry = { viewModel.requestResumeOrRetry(item.downloadKey) },
-                            onCancel = { viewModel.cancel(item.downloadKey) },
+                        Text(
+                            text = "Open any course's Files tab and tap any PDF, slide deck, or folder to save it offline.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-
-                if (uiState.completedByCourse.isNotEmpty()) {
-                    item(key = "offline_library_header") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Offline Library",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
-                    }
-
-                    uiState.completedByCourse.forEach { (courseName, items) ->
-                        item(key = "course_group_$courseName") {
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    uiState.offlineFilesByCourse.forEach { (courseName, files) ->
+                        item(key = "offline_file_course_$courseName") {
                             BidiText(
                                 text = courseName,
                                 style = MaterialTheme.typography.labelLarge,
@@ -175,20 +165,143 @@ fun DownloadsScreen(
                             )
                         }
                         items(
-                            items = items,
-                            key = { "done_${it.downloadKey}" },
-                        ) { download ->
-                            CompletedDownloadCard(
-                                download = download,
-                                onPlay = { onPlayDownload(download) },
-                                onExport = { viewModel.exportToMovies(download) },
-                                onDelete = { viewModel.deleteCompleted(download.downloadKey) },
+                            items = files,
+                            key = { "offline_file_${it.id}" },
+                        ) { file ->
+                            com.betterbgu.app.feature.files.CourseFileRowCard(
+                                file = file,
+                                progress = null,
+                                isSelectionMode = false,
+                                isSelected = false,
+                                nested = false,
+                                onClick = { viewModel.openOfflineFile(context, file) },
+                                onLongClick = { viewModel.openFileSheet(file.id) },
+                                onDownloadClick = { viewModel.openOfflineFile(context, file) },
+                                onMoreClick = { viewModel.openFileSheet(file.id) },
                             )
                         }
                     }
                 }
             }
+        } else {
+            val isEmpty = uiState.activeQueue.isEmpty() && uiState.completedByCourse.isEmpty()
+
+            if (isEmpty) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DownloadForOffline,
+                            contentDescription = null,
+                            modifier = Modifier.size(52.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "No offline lectures yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Open any course and tap a lecture menu or long-press to download videos for offline viewing.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (uiState.activeQueue.isNotEmpty()) {
+                        item(key = "active_queue_header") {
+                            Text(
+                                text = "Active Queue (${uiState.activeQueue.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
+                        items(
+                            items = uiState.activeQueue,
+                            key = { "active_${it.downloadKey}" },
+                        ) { item ->
+                            ActiveDownloadCard(
+                                download = item,
+                                onPause = { viewModel.pause(item.downloadKey) },
+                                onResumeOrRetry = { viewModel.requestResumeOrRetry(item.downloadKey) },
+                                onCancel = { viewModel.cancel(item.downloadKey) },
+                            )
+                        }
+                    }
+
+                    if (uiState.completedByCourse.isNotEmpty()) {
+                        item(key = "offline_library_header") {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Offline Library",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
+
+                        uiState.completedByCourse.forEach { (courseName, items) ->
+                            item(key = "course_group_$courseName") {
+                                BidiText(
+                                    text = courseName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                )
+                            }
+                            items(
+                                items = items,
+                                key = { "done_${it.downloadKey}" },
+                            ) { download ->
+                                CompletedDownloadCard(
+                                    download = download,
+                                    onPlay = { onPlayDownload(download) },
+                                    onExport = { viewModel.exportToMovies(download) },
+                                    onDelete = { viewModel.deleteCompleted(download.downloadKey) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    uiState.activeFileSheet?.let { file ->
+        com.betterbgu.app.feature.files.CourseFileActionSheet(
+            file = file,
+            onDismiss = viewModel::dismissFileSheet,
+            onOpen = { viewModel.openOfflineFile(context, file) },
+            onDownload = { viewModel.openOfflineFile(context, file) },
+            onShare = { viewModel.shareOfflineFile(context, file) },
+            onSaveToDownloads = { viewModel.exportOfflineFileToDownloads(file) },
+            onOpenInMoodle = {
+                viewModel.dismissFileSheet()
+                com.betterbgu.app.feature.files.openUrlInCustomTab(
+                    context,
+                    file.moduleViewUrl.ifBlank { file.remoteUrl },
+                )
+            },
+            onDeleteOffline = { viewModel.deleteOfflineFile(file) },
+        )
     }
 
     if (uiState.meteredResumePromptKey != null) {

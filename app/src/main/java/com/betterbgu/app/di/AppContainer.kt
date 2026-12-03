@@ -135,4 +135,15 @@ class AppContainer(context: Context) {
             mobileClient = mobileClient,
         )
     }
+
+    val courseFileManager: com.betterbgu.app.core.files.CourseFileManager by lazy {
+        com.betterbgu.app.core.files.CourseFileManager(
+            context = appContext,
+            httpClient = httpClient,
+            authManager = authManager,
+            mobileClient = mobileClient,
+            courseFileDao = database.courseFileDao(),
+            mediaStoreExporter = mediaStoreExporter,
+        )
+    }
 }

@@ -3,4 +3,7 @@
     <cache-path
         name="announcement_attachments"
         path="announcement_attachments/" />
+    <files-path
+        name="course_files"
+        path="course_files/" />
 </paths>

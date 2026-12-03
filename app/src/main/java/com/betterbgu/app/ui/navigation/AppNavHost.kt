@@ -168,7 +168,7 @@ fun AppNavHost(
                         ),
                     ) { launchSingleTop = true }
                 } else {
-                    navController.navigate(Routes.courseDetail(link.courseId, tab = 1)) {
+                    navController.navigate(Routes.courseDetail(link.courseId, tab = 2)) {
                         launchSingleTop = true
                     }
                 }
@@ -347,6 +347,15 @@ fun AppNavHost(
                         mediaStoreExporter = appContainer.mediaStoreExporter,
                     ),
                 )
+                val filesVm: com.betterbgu.app.feature.files.CourseFilesViewModel = viewModel(
+                    key = "course_files_$courseId",
+                    factory = com.betterbgu.app.feature.files.CourseFilesViewModel.Factory(
+                        courseId = courseId,
+                        repository = appContainer.repository,
+                        courseFileManager = appContainer.courseFileManager,
+                        downloadCoordinator = appContainer.downloadCoordinator,
+                    ),
+                )
                 val announcementsVm: AnnouncementsViewModel = viewModel(
                     key = "course_announcements_$courseId",
                     factory = AnnouncementsViewModel.Factory(
@@ -357,6 +366,7 @@ fun AppNavHost(
                 CourseVideosScreen(
                     courseId = courseId,
                     viewModel = videosVm,
+                    filesViewModel = filesVm,
                     announcementsViewModel = announcementsVm,
                     initialTab = initialTab,
                     onNavigateBack = { navController.popBackStack() },
@@ -389,6 +399,8 @@ fun AppNavHost(
                     factory = DownloadsViewModel.Factory(
                         downloadCoordinator = appContainer.downloadCoordinator,
                         mediaStoreExporter = appContainer.mediaStoreExporter,
+                        repository = appContainer.repository,
+                        courseFileManager = appContainer.courseFileManager,
                     ),
                 )
                 DownloadsScreen(
@@ -418,6 +430,7 @@ fun AppNavHost(
                         repository = appContainer.repository,
                         apiErrorLogger = appContainer.apiErrorLogger,
                         notificationScheduler = appContainer.announcementNotificationScheduler,
+                        courseFileManager = appContainer.courseFileManager,
                     ),
                 )
                 SettingsScreen(
@@ -437,6 +450,7 @@ fun AppNavHost(
                         repository = appContainer.repository,
                         apiErrorLogger = appContainer.apiErrorLogger,
                         notificationScheduler = appContainer.announcementNotificationScheduler,
+                        courseFileManager = appContainer.courseFileManager,
                     ),
                 )
                 val uiState by settingsVm.uiState.collectAsStateWithLifecycle()
