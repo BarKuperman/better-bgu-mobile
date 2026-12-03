@@ -33,6 +33,9 @@ interface CredentialProvider {
     suspend fun getCredentials(): StoredCredentials?
     suspend fun getUsername(): String?
     suspend fun hasCredentials(): Boolean
+    suspend fun saveMobileToken(token: String) {}
+    suspend fun getMobileToken(): String? = null
+    suspend fun clearMobileToken() {}
     suspend fun clear()
 }
 
@@ -52,15 +55,11 @@ class CredentialStore(
 
     override suspend fun saveCredentials(username: String, password: String) {
         val payload = json.encodeToString(StoredCredentials(username = username, password = password))
-        val secretKey = getOrCreateSecretKey()
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
-        val iv = cipher.iv
-        val encryptedBytes = cipher.doFinal(payload.toByteArray(Charsets.UTF_8))
+        val (ciphertextB64, ivB64) = encryptString(payload)
 
         context.credentialsDataStore.edit { prefs ->
-            prefs[KEY_CIPHERTEXT] = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
-            prefs[KEY_IV] = Base64.encodeToString(iv, Base64.NO_WRAP)
+            prefs[KEY_CIPHERTEXT] = ciphertextB64
+            prefs[KEY_IV] = ivB64
             prefs[KEY_USERNAME_HINT] = username
         }
     }
@@ -70,12 +69,7 @@ class CredentialStore(
         val ciphertextB64 = prefs[KEY_CIPHERTEXT] ?: return null
         val ivB64 = prefs[KEY_IV] ?: return null
         return runCatching {
-            val secretKey = getOrCreateSecretKey()
-            val ciphertext = Base64.decode(ciphertextB64, Base64.NO_WRAP)
-            val iv = Base64.decode(ivB64, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-            val plaintext = cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
+            val plaintext = decryptString(ciphertextB64, ivB64)
             json.decodeFromString<StoredCredentials>(plaintext)
         }.getOrNull()
     }
@@ -89,8 +83,53 @@ class CredentialStore(
         return hasCredentialsFlow.first()
     }
 
+    override suspend fun saveMobileToken(token: String) {
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) return
+        val (ciphertextB64, ivB64) = encryptString(trimmed)
+        context.credentialsDataStore.edit { prefs ->
+            prefs[KEY_TOKEN_CIPHERTEXT] = ciphertextB64
+            prefs[KEY_TOKEN_IV] = ivB64
+        }
+    }
+
+    override suspend fun getMobileToken(): String? {
+        val prefs = context.credentialsDataStore.data.first()
+        val ciphertextB64 = prefs[KEY_TOKEN_CIPHERTEXT] ?: return null
+        val ivB64 = prefs[KEY_TOKEN_IV] ?: return null
+        return runCatching {
+            decryptString(ciphertextB64, ivB64).takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    override suspend fun clearMobileToken() {
+        context.credentialsDataStore.edit { prefs ->
+            prefs.remove(KEY_TOKEN_CIPHERTEXT)
+            prefs.remove(KEY_TOKEN_IV)
+        }
+    }
+
     override suspend fun clear() {
         context.credentialsDataStore.edit { it.clear() }
+    }
+
+    private fun encryptString(plaintext: String): Pair<String, String> {
+        val secretKey = getOrCreateSecretKey()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val iv = cipher.iv
+        val encryptedBytes = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(encryptedBytes, Base64.NO_WRAP) to
+            Base64.encodeToString(iv, Base64.NO_WRAP)
+    }
+
+    private fun decryptString(ciphertextB64: String, ivB64: String): String {
+        val secretKey = getOrCreateSecretKey()
+        val ciphertext = Base64.decode(ciphertextB64, Base64.NO_WRAP)
+        val iv = Base64.decode(ivB64, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+        return cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
     }
 
     private fun getOrCreateSecretKey(): SecretKey {
@@ -123,5 +162,7 @@ class CredentialStore(
         private val KEY_CIPHERTEXT = stringPreferencesKey("enc_credentials")
         private val KEY_IV = stringPreferencesKey("enc_iv")
         private val KEY_USERNAME_HINT = stringPreferencesKey("username_hint")
+        private val KEY_TOKEN_CIPHERTEXT = stringPreferencesKey("enc_mobile_token")
+        private val KEY_TOKEN_IV = stringPreferencesKey("enc_mobile_token_iv")
     }
 }

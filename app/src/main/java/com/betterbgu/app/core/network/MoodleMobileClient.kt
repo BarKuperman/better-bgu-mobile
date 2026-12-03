@@ -1,0 +1,301 @@
+package com.betterbgu.app.core.network
+
+import com.betterbgu.app.core.security.CredentialProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+
+class MoodleRestException(
+    val endpoint: String,
+    val httpStatus: Int?,
+    val errorCode: String?,
+    override val message: String,
+    val responseSnippet: String? = null,
+) : IOException(message)
+
+/**
+ * High-efficiency Moodle Mobile REST API client (`login/token.php` + `webservice/rest/server.php`).
+ * Live-verified enabled on BGU Moodle (`enablemobilewebservice=1`, `typeoflogin=1`).
+ * Automatically logs any failed REST call into `ApiErrorSink` with secrets redacted.
+ */
+class MoodleMobileClient(
+    private val httpClient: OkHttpClient,
+    private val credentialProvider: CredentialProvider,
+    private val errorSink: ApiErrorSink? = null,
+    val baseUrl: String = MoodleHttpClient.BASE_URL,
+) {
+    private val normalizedBaseUrl = baseUrl.trimEnd('/')
+    private val tokenMutex = Mutex()
+
+    @Volatile
+    private var cachedToken: String? = null
+
+    suspend fun getOrAcquireToken(forceRefresh: Boolean = false): String = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            cachedToken?.takeIf { it.isNotBlank() }?.let { return@withContext it }
+        }
+        tokenMutex.withLock {
+            if (!forceRefresh) {
+                cachedToken?.takeIf { it.isNotBlank() }?.let { return@withLock it }
+                credentialProvider.getMobileToken()?.takeIf { it.isNotBlank() }?.let { stored ->
+                    cachedToken = stored
+                    return@withLock stored
+                }
+            }
+
+            val creds = credentialProvider.getCredentials()
+                ?: throw MoodleRestException(
+                    endpoint = ENDPOINT_LOGIN_TOKEN,
+                    httpStatus = null,
+                    errorCode = "no_credentials",
+                    message = "No stored BGU credentials available to acquire mobile token",
+                )
+
+            val form = FormBody.Builder()
+                .add("username", creds.username)
+                .add("password", creds.password)
+                .add("service", SERVICE_MOBILE_APP)
+                .build()
+
+            val request = Request.Builder()
+                .url("$normalizedBaseUrl/$ENDPOINT_LOGIN_TOKEN")
+                .post(form)
+                .build()
+
+            val bodyAndCode = try {
+                httpClient.newCall(request).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty()
+                }
+            } catch (e: IOException) {
+                throw MoodleRestException(
+                    endpoint = ENDPOINT_LOGIN_TOKEN,
+                    httpStatus = null,
+                    errorCode = "network_error",
+                    message = e.message ?: "Network error requesting mobile token",
+                )
+            }
+
+            val (code, body) = bodyAndCode
+            if (code !in 200..299) {
+                throw MoodleRestException(
+                    endpoint = ENDPOINT_LOGIN_TOKEN,
+                    httpStatus = code,
+                    errorCode = "http_$code",
+                    message = "login/token.php returned HTTP $code",
+                    responseSnippet = body,
+                )
+            }
+
+            val (token, err) = MoodleAnnouncementParsers.parseMobileTokenResponse(body)
+            if (token != null) {
+                cachedToken = token
+                credentialProvider.saveMobileToken(token)
+                return@withLock token
+            }
+
+            throw MoodleRestException(
+                endpoint = ENDPOINT_LOGIN_TOKEN,
+                httpStatus = code,
+                errorCode = err?.errorCode ?: "token_error",
+                message = err?.message ?: "Failed to obtain Moodle mobile token",
+                responseSnippet = body,
+            )
+        }
+    }
+
+    /**
+     * Fetches all courses' `type == "news"` (Announcements) forums in 1 single JSON request.
+     */
+    suspend fun getNewsForumsByCourses(courseIds: List<Long>): Map<Long, ParsedForumInfo> {
+        if (courseIds.isEmpty()) return emptyMap()
+        val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
+        val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_FORUMS_BY_COURSES,
+            params = params,
+            requestSummary = summary,
+        )
+        val forums = MoodleAnnouncementParsers.parseForumsByCoursesJson(rawJson)
+        val byCourse = linkedMapOf<Long, ParsedForumInfo>()
+        // Prefer type == "news"; if a course has none, leave absent
+        for (forum in forums) {
+            if (forum.isNewsForum) {
+                byCourse.putIfAbsent(forum.courseId, forum)
+            }
+        }
+        return byCourse
+    }
+
+    /**
+     * Fetches discussions for a forum WITH full HTML bodies, attachments, and exact Unix timestamps in 1 call.
+     */
+    suspend fun getForumDiscussions(
+        forumId: Long,
+        forumCmId: Long,
+        courseId: Long,
+        perPage: Int = 25,
+    ): List<ParsedAnnouncement> {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_FORUM_DISCUSSIONS,
+            params = listOf(
+                "forumid" to forumId.toString(),
+                "sortorder" to "1",
+                "page" to "0",
+                "perpage" to perPage.toString(),
+            ),
+            requestSummary = "courseId=$courseId, forumId=$forumId, perPage=$perPage",
+        )
+        return MoodleAnnouncementParsers.parseForumDiscussionsJson(
+            rawJson = rawJson,
+            courseId = courseId,
+            forumId = forumId,
+            forumCmId = forumCmId,
+            baseUrl = normalizedBaseUrl,
+        )
+    }
+
+    /**
+     * Fetches follow-up replies for a discussion (only needed when `replyCount > 0`).
+     */
+    suspend fun getDiscussionReplies(discussionId: Long): List<AnnouncementReply> {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_DISCUSSION_POSTS,
+            params = listOf(
+                "discussionid" to discussionId.toString(),
+                "sortby" to "created",
+                "sortdirection" to "ASC",
+            ),
+            requestSummary = "discussionId=$discussionId",
+        )
+        return MoodleAnnouncementParsers.parseDiscussionPostsJson(rawJson)
+    }
+
+    /**
+     * Appends `token=<wstoken>` to Moodle `webservice/pluginfile.php` URLs for authenticated downloads/images.
+     */
+    suspend fun authenticatePluginFileUrl(url: String): String {
+        if (url.isBlank() || !url.contains("webservice/pluginfile.php", ignoreCase = true)) {
+            return url
+        }
+        if (url.contains("token=", ignoreCase = true)) return url
+        val token = runCatching { getOrAcquireToken(forceRefresh = false) }.getOrNull() ?: return url
+        val separator = if (url.contains("?")) "&" else "?"
+        return "$url${separator}token=$token"
+    }
+
+    fun clearCachedToken() {
+        cachedToken = null
+    }
+
+    private suspend fun callRestFunction(
+        wsFunction: String,
+        params: List<Pair<String, String>>,
+        requestSummary: String,
+    ): String = withContext(Dispatchers.IO) {
+        var attempt = 0
+        while (true) {
+            val token = getOrAcquireToken(forceRefresh = attempt > 0)
+            val formBuilder = FormBody.Builder()
+                .add("wstoken", token)
+                .add("wsfunction", wsFunction)
+                .add("moodlewsrestformat", "json")
+            for ((k, v) in params) {
+                formBuilder.add(k, v)
+            }
+
+            val request = Request.Builder()
+                .url("$normalizedBaseUrl/$ENDPOINT_REST_SERVER")
+                .post(formBuilder.build())
+                .header("Accept", "application/json")
+                .build()
+
+            val (code, body) = try {
+                httpClient.newCall(request).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty()
+                }
+            } catch (e: IOException) {
+                throw MoodleRestException(
+                    endpoint = wsFunction,
+                    httpStatus = null,
+                    errorCode = "network_error",
+                    message = e.message ?: "Network error calling $wsFunction",
+                )
+            }
+
+            if (code !in 200..299) {
+                throw MoodleRestException(
+                    endpoint = wsFunction,
+                    httpStatus = code,
+                    errorCode = "http_$code",
+                    message = "$wsFunction returned HTTP $code",
+                    responseSnippet = body,
+                )
+            }
+
+            val restErr = MoodleAnnouncementParsers.parseRestException(body)
+            if (restErr == null) {
+                return@withContext body
+            }
+
+            // Single-flight refresh once on invalidtoken/accessexception
+            if (restErr.isTokenError && attempt == 0) {
+                cachedToken = null
+                credentialProvider.clearMobileToken()
+                attempt++
+                continue
+            }
+
+            throw MoodleRestException(
+                endpoint = wsFunction,
+                httpStatus = code,
+                errorCode = restErr.errorCode,
+                message = restErr.message,
+                responseSnippet = body,
+            )
+        }
+        error("Unreachable")
+    }
+
+    suspend fun logFailure(
+        error: Throwable,
+        fallbackEndpoint: String,
+        requestSummary: String,
+        usedFallback: Boolean,
+    ) {
+        val sink = errorSink ?: return
+        when (error) {
+            is MoodleRestException -> sink.record(
+                endpoint = error.endpoint,
+                httpStatus = error.httpStatus,
+                errorCode = error.errorCode,
+                errorMessage = error.message,
+                requestSummary = requestSummary,
+                responseSnippet = error.responseSnippet,
+                usedFallback = usedFallback,
+            )
+            else -> sink.record(
+                endpoint = fallbackEndpoint,
+                httpStatus = null,
+                errorCode = error::class.simpleName,
+                errorMessage = error.message ?: "Unexpected REST API error",
+                requestSummary = requestSummary,
+                responseSnippet = null,
+                usedFallback = usedFallback,
+            )
+        }
+    }
+
+    companion object {
+        const val SERVICE_MOBILE_APP = "moodle_mobile_app"
+        const val ENDPOINT_LOGIN_TOKEN = "login/token.php"
+        const val ENDPOINT_REST_SERVER = "webservice/rest/server.php"
+        const val FN_GET_FORUMS_BY_COURSES = "mod_forum_get_forums_by_courses"
+        const val FN_GET_FORUM_DISCUSSIONS = "mod_forum_get_forum_discussions"
+        const val FN_GET_DISCUSSION_POSTS = "mod_forum_get_discussion_posts"
+    }
+}

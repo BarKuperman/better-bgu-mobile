@@ -27,11 +27,38 @@ interface CourseDao {
     @Query("SELECT * FROM courses")
     suspend fun getAllCoursesOnce(): List<CourseEntity>
 
+    @Query("SELECT * FROM courses WHERE isFavourite = 1")
+    suspend fun getStarredCoursesOnce(): List<CourseEntity>
+
+    @Query("SELECT * FROM courses WHERE isPinned = 1")
+    suspend fun getPinnedCoursesOnce(): List<CourseEntity>
+
+    @Query("SELECT * FROM courses WHERE isInProgress = 1")
+    suspend fun getInProgressCoursesOnce(): List<CourseEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(courses: List<CourseEntity>)
 
     @Query("UPDATE courses SET isPinned = :pinned WHERE id = :courseId")
     suspend fun setPinned(courseId: Long, pinned: Boolean)
+
+    @Query(
+        """
+        UPDATE courses
+        SET announcementsForumId = :forumId,
+            announcementsForumCmId = :forumCmId,
+            announcementsNumDiscussions = :numDiscussions,
+            announcementsLastModified = :lastModified
+        WHERE id = :courseId
+        """,
+    )
+    suspend fun updateAnnouncementsForumMeta(
+        courseId: Long,
+        forumId: Long?,
+        forumCmId: Long?,
+        numDiscussions: Int,
+        lastModified: Long,
+    )
 
     @Query("DELETE FROM courses")
     suspend fun clearAll()
@@ -183,5 +210,97 @@ interface DownloadDao {
     suspend fun deleteByKey(downloadKey: String)
 
     @Query("DELETE FROM downloads")
+    suspend fun clearAll()
+}
+
+@Dao
+interface AnnouncementDao {
+    @Query(
+        """
+        SELECT * FROM announcements
+        WHERE courseId = :courseId
+        ORDER BY isPinned DESC, createdAtEpochMs DESC, discussionId DESC
+        """,
+    )
+    fun observeForCourse(courseId: Long): Flow<List<AnnouncementEntity>>
+
+    @Query("SELECT COUNT(*) FROM announcements WHERE courseId = :courseId AND isRead = 0")
+    fun observeUnreadCountForCourse(courseId: Long): Flow<Int>
+
+    @Query("SELECT * FROM announcements ORDER BY createdAtEpochMs DESC, discussionId DESC")
+    fun observeAll(): Flow<List<AnnouncementEntity>>
+
+    @Query(
+        """
+        SELECT a.* FROM announcements a
+        INNER JOIN courses c ON c.id = a.courseId
+        WHERE c.isFavourite = 1
+        ORDER BY a.createdAtEpochMs DESC, a.discussionId DESC
+        """,
+    )
+    fun observeForStarredCourses(): Flow<List<AnnouncementEntity>>
+
+    @Query("SELECT COUNT(*) FROM announcements WHERE isRead = 0")
+    fun observeTotalUnreadCount(): Flow<Int>
+
+    @Query("SELECT * FROM announcements WHERE discussionId = :discussionId LIMIT 1")
+    fun observeById(discussionId: Long): Flow<AnnouncementEntity?>
+
+    @Query("SELECT * FROM announcements WHERE discussionId = :discussionId LIMIT 1")
+    suspend fun getById(discussionId: Long): AnnouncementEntity?
+
+    @Query("SELECT * FROM announcements WHERE courseId = :courseId")
+    suspend fun getForCourseOnce(courseId: Long): List<AnnouncementEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(announcements: List<AnnouncementEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(announcement: AnnouncementEntity)
+
+    @Query("UPDATE announcements SET isRead = 1 WHERE discussionId = :discussionId")
+    suspend fun markRead(discussionId: Long)
+
+    @Query("UPDATE announcements SET isRead = 1 WHERE courseId = :courseId")
+    suspend fun markAllReadForCourse(courseId: Long)
+
+    @Query("UPDATE announcements SET isRead = 1")
+    suspend fun markAllRead()
+
+    @Query("UPDATE announcements SET hasNotified = 1 WHERE discussionId IN (:discussionIds)")
+    suspend fun markNotified(discussionIds: List<Long>)
+
+    @Query("DELETE FROM announcements")
+    suspend fun clearAll()
+}
+
+@Dao
+interface ApiErrorLogDao {
+    @Query("SELECT * FROM api_error_logs ORDER BY timestampMs DESC, id DESC")
+    fun observeLogs(): Flow<List<ApiErrorLogEntity>>
+
+    @Query("SELECT COUNT(*) FROM api_error_logs")
+    fun observeCount(): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(log: ApiErrorLogEntity)
+
+    @Query(
+        """
+        DELETE FROM api_error_logs
+        WHERE id NOT IN (
+            SELECT id FROM api_error_logs ORDER BY timestampMs DESC, id DESC LIMIT :maxRows
+        )
+        """,
+    )
+    suspend fun pruneToLimit(maxRows: Int = 100)
+
+    @Transaction
+    suspend fun insertAndPrune(log: ApiErrorLogEntity, maxRows: Int = 100) {
+        insert(log)
+        pruneToLimit(maxRows)
+    }
+
+    @Query("DELETE FROM api_error_logs")
     suspend fun clearAll()
 }

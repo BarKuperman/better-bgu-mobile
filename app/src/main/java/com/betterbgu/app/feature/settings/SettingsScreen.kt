@@ -1,6 +1,8 @@
 package com.betterbgu.app.feature.settings
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,14 +11,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Speed
@@ -47,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.ThemeMode
 import kotlin.math.roundToInt
 
@@ -54,6 +60,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    onOpenApiErrorLogs: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -147,9 +154,9 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Medium,
                         )
                         val filters = listOf(
-                            com.betterbgu.app.core.network.CourseClassification.FAVOURITES to "Starred",
-                            com.betterbgu.app.core.network.CourseClassification.IN_PROGRESS to "In Progress",
-                            com.betterbgu.app.core.network.CourseClassification.ALL to "All",
+                            CourseClassification.FAVOURITES to "Starred",
+                            CourseClassification.IN_PROGRESS to "In Progress",
+                            CourseClassification.ALL to "All",
                         )
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             filters.forEachIndexed { index, (filter, label) ->
@@ -159,6 +166,77 @@ fun SettingsScreen(
                                     shape = SegmentedButtonDefaults.itemShape(index, filters.size),
                                     label = { Text(label) },
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "notifications") {
+                SettingsSectionCard(title = "Announcement Notifications") {
+                    ListItem(
+                        headlineContent = { Text("Background Announcement Alerts") },
+                        supportingContent = { Text("Periodically check Moodle for new course announcements") },
+                        leadingContent = { Icon(Icons.Outlined.NotificationsActive, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.announcementNotificationsEnabled,
+                                onCheckedChange = viewModel::setAnnouncementNotificationsEnabled,
+                            )
+                        },
+                    )
+
+                    AnimatedVisibility(visible = settings.announcementNotificationsEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Check Interval",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                val intervals = listOf(
+                                    30L to "30 min",
+                                    60L to "1 hr",
+                                    180L to "3 hr",
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    intervals.forEachIndexed { index, (mins, label) ->
+                                        SegmentedButton(
+                                            selected = settings.announcementCheckIntervalMinutes == mins,
+                                            onClick = { viewModel.setAnnouncementCheckIntervalMinutes(mins) },
+                                            shape = SegmentedButtonDefaults.itemShape(index, intervals.size),
+                                            label = { Text(label) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Courses to Monitor",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                val scopes = listOf(
+                                    AnnouncementNotificationScope.STARRED to "Starred",
+                                    AnnouncementNotificationScope.PINNED to "Pinned",
+                                    AnnouncementNotificationScope.IN_PROGRESS to "In Progress",
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    scopes.forEachIndexed { index, (scope, label) ->
+                                        SegmentedButton(
+                                            selected = settings.announcementNotificationScope == scope,
+                                            onClick = { viewModel.setAnnouncementNotificationScope(scope) },
+                                            shape = SegmentedButtonDefaults.itemShape(index, scopes.size),
+                                            label = { Text(label) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -223,6 +301,28 @@ fun SettingsScreen(
                                 onCheckedChange = viewModel::setWifiOnlyDownloads,
                             )
                         },
+                    )
+                }
+            }
+
+            item(key = "diagnostics") {
+                SettingsSectionCard(title = "Diagnostics") {
+                    ListItem(
+                        headlineContent = { Text("REST API Error Logs") },
+                        supportingContent = {
+                            Text(
+                                if (uiState.apiErrorCount == 0) {
+                                    "No failed REST API calls recorded"
+                                } else {
+                                    "${uiState.apiErrorCount} failed REST call(s) recorded"
+                                },
+                            )
+                        },
+                        leadingContent = { Icon(Icons.Outlined.BugReport, contentDescription = null) },
+                        trailingContent = {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable(onClick = onOpenApiErrorLogs),
                     )
                 }
             }

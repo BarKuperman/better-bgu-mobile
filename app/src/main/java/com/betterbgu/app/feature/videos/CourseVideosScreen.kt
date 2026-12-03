@@ -87,20 +87,24 @@ import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.ui.theme.BidiText
 
 /**
- * v2-ready CourseDetail container. In v1 it hosts Course Videos + "Open in Moodle" escape hatch;
- * v2 can plug in Files / Sections / Assignments tabs directly in this container without refactoring v1.
+ * CourseDetail container hosting Videos and Announcements tabs (extensible for future course tabs)
+ * plus the "Open in Moodle" Custom Tab escape hatch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CourseVideosScreen(
     courseId: Long,
     viewModel: CourseVideosViewModel,
+    announcementsViewModel: com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
+    initialTab: Int = 0,
     onNavigateBack: () -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val announcementsState by announcementsViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var selectedTab by remember(courseId, initialTab) { androidx.compose.runtime.mutableIntStateOf(initialTab.coerceIn(0, 1)) }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -110,55 +114,101 @@ fun CourseVideosScreen(
         }
     }
 
-    val courseName = uiState.course?.fullname ?: "Course Videos"
+    LaunchedEffect(announcementsState.snackbarMessage) {
+        val msg = announcementsState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            announcementsViewModel.consumeSnackbar()
+        }
+    }
+
+    val courseName = uiState.course?.fullname ?: "Course"
     val moodleCourseUrl = uiState.course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if (uiState.isSelectionMode) {
-                TopAppBar(
-                    title = { Text("${uiState.selectedLectureIds.size} selected") },
-                    navigationIcon = {
-                        IconButton(onClick = viewModel::clearSelection) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
-                        }
-                    },
-                    actions = {
-                        TextButton(onClick = viewModel::selectAllUnwatched) {
-                            Text("Unwatched")
-                        }
-                    },
-                )
-            } else {
-                TopAppBar(
-                    title = {
-                        BidiText(
-                            text = courseName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { viewModel.selectAllUnwatched() }) {
-                            Icon(Icons.Outlined.SelectAll, contentDescription = "Select all unwatched")
-                        }
-                        IconButton(onClick = { openInMoodleCustomTab(context, moodleCourseUrl) }) {
-                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
-                        }
-                    },
-                )
+            Column {
+                if (selectedTab == 0 && uiState.isSelectionMode) {
+                    TopAppBar(
+                        title = { Text("${uiState.selectedLectureIds.size} selected") },
+                        navigationIcon = {
+                            IconButton(onClick = viewModel::clearSelection) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
+                            }
+                        },
+                        actions = {
+                            TextButton(onClick = viewModel::selectAllUnwatched) {
+                                Text("Unwatched")
+                            }
+                        },
+                    )
+                } else {
+                    TopAppBar(
+                        title = {
+                            BidiText(
+                                text = courseName,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onNavigateBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        },
+                        actions = {
+                            if (selectedTab == 0) {
+                                IconButton(onClick = { viewModel.selectAllUnwatched() }) {
+                                    Icon(Icons.Outlined.SelectAll, contentDescription = "Select all unwatched")
+                                }
+                            }
+                            IconButton(onClick = { openInMoodleCustomTab(context, moodleCourseUrl) }) {
+                                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
+                            }
+                        },
+                    )
+                }
+
+                androidx.compose.material3.PrimaryTabRow(selectedTabIndex = selectedTab) {
+                    androidx.compose.material3.Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text("Videos") },
+                    )
+                    androidx.compose.material3.Tab(
+                        selected = selectedTab == 1,
+                        onClick = {
+                            if (uiState.isSelectionMode) viewModel.clearSelection()
+                            selectedTab = 1
+                        },
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text("Announcements")
+                                if (announcementsState.unreadCount > 0) {
+                                    androidx.compose.material3.Badge {
+                                        Text(
+                                            if (announcementsState.unreadCount > 99) {
+                                                "99+"
+                                            } else {
+                                                announcementsState.unreadCount.toString()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
             }
         },
         floatingActionButton = {
-            if (uiState.isSelectionMode && uiState.selectedLectureIds.isNotEmpty()) {
+            if (selectedTab == 0 && uiState.isSelectionMode && uiState.selectedLectureIds.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = viewModel::requestDownloadSelected,
                     icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
@@ -167,6 +217,24 @@ fun CourseVideosScreen(
             }
         },
     ) { innerPadding ->
+        if (selectedTab == 1) {
+            com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
+                uiState = announcementsState,
+                onRefresh = announcementsViewModel::refresh,
+                onSearchChange = announcementsViewModel::onSearchQueryChange,
+                onToggleUnreadOnly = announcementsViewModel::toggleUnreadOnly,
+                onMarkAllRead = announcementsViewModel::markAllRead,
+                onOpenAnnouncement = announcementsViewModel::openAnnouncement,
+                onCloseReader = announcementsViewModel::closeReader,
+                onDismissError = announcementsViewModel::dismissError,
+                onOpenAttachment = { discussionId, attachment ->
+                    announcementsViewModel.openAttachment(context, discussionId, attachment)
+                },
+                modifier = Modifier.padding(innerPadding),
+            )
+            return@Scaffold
+        }
+
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = viewModel::refresh,
@@ -176,7 +244,7 @@ fun CourseVideosScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 88.dp),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (!uiState.errorMessage.isNullOrBlank()) {

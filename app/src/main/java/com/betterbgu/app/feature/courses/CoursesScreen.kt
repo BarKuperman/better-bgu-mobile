@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
@@ -64,6 +65,7 @@ fun CoursesScreen(
     viewModel: CoursesViewModel,
     onOpenCourse: (Long) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
+    onOpenAllAnnouncements: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -76,6 +78,24 @@ fun CoursesScreen(
                 )
             },
             actions = {
+                IconButton(onClick = onOpenAllAnnouncements) {
+                    androidx.compose.material3.BadgedBox(
+                        badge = {
+                            if (uiState.totalUnreadAnnouncements > 0) {
+                                androidx.compose.material3.Badge {
+                                    Text(
+                                        if (uiState.totalUnreadAnnouncements > 99) "99+" else uiState.totalUnreadAnnouncements.toString(),
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Outlined.Notifications,
+                            contentDescription = "All course announcements",
+                        )
+                    }
+                }
                 IconButton(onClick = { viewModel.refresh(force = true) }) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Refresh courses")
                 }

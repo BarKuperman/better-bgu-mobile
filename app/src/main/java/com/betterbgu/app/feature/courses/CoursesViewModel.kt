@@ -24,6 +24,7 @@ data class CoursesUiState(
     val searchQuery: String = "",
     val courses: List<CourseEntity> = emptyList(),
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
+    val totalUnreadAnnouncements: Int = 0,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
 )
@@ -44,13 +45,25 @@ class CoursesViewModel(
         repository.observeCourses(filter)
     }
 
+    private data class CoursesMeta(
+        val unreadAnnouncements: Int,
+        val isRefreshing: Boolean,
+        val errorMessage: String?,
+    )
+
+    private val metaFlow = combine(
+        repository.observeTotalUnreadAnnouncements(),
+        isRefreshing,
+        errorMessage,
+    ) { unread, refreshing, err -> CoursesMeta(unread, refreshing, err) }
+
     val uiState: StateFlow<CoursesUiState> = combine(
         selectedFilter,
         searchQuery,
         cachedCourses,
         repository.observeContinueWatching(),
-        combine(isRefreshing, errorMessage) { refreshing, err -> refreshing to err },
-    ) { filter, query, courses, continueWatching, (refreshing, err) ->
+        metaFlow,
+    ) { filter, query, courses, continueWatching, meta ->
         val trimmed = query.trim()
         val filtered = if (trimmed.isEmpty()) {
             courses
@@ -67,8 +80,9 @@ class CoursesViewModel(
             searchQuery = query,
             courses = filtered,
             continueWatching = continueWatching,
-            isRefreshing = refreshing,
-            errorMessage = err,
+            totalUnreadAnnouncements = meta.unreadAnnouncements,
+            isRefreshing = meta.isRefreshing,
+            errorMessage = meta.errorMessage,
         )
     }.stateIn(
         scope = viewModelScope,

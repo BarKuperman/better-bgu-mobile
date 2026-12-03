@@ -20,6 +20,10 @@ data class CourseEntity(
     val endDate: Long = 0L,
     val visible: Boolean = true,
     val lastSyncedAt: Long = 0L,
+    val announcementsForumId: Long? = null,
+    val announcementsForumCmId: Long? = null,
+    val announcementsNumDiscussions: Int = 0,
+    val announcementsLastModified: Long = 0L,
 )
 
 @Entity(
@@ -98,6 +102,55 @@ data class DownloadEntity(
     val progressFraction: Float
         get() = if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
 }
+
+@Entity(
+    tableName = "announcements",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["createdAtEpochMs"]),
+        Index(value = ["isRead"]),
+    ],
+)
+data class AnnouncementEntity(
+    @PrimaryKey val discussionId: Long,
+    val courseId: Long,
+    val courseName: String,
+    val forumId: Long,
+    val forumCmId: Long,
+    val subject: String,
+    val authorName: String,
+    val authorAvatarUrl: String?,
+    val createdText: String,
+    val createdAtEpochMs: Long,
+    val modifiedAtEpochMs: Long,
+    val replyCount: Int,
+    val isPinned: Boolean,
+    val isLocked: Boolean,
+    val discussionUrl: String,
+    val bodyHtml: String?,
+    val bodyPreview: String,
+    val attachmentsJson: String?,
+    val repliesJson: String?,
+    val isRead: Boolean,
+    val hasNotified: Boolean,
+    val lastSyncedAt: Long,
+)
+
+@Entity(
+    tableName = "api_error_logs",
+    indices = [Index(value = ["timestampMs"])],
+)
+data class ApiErrorLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val timestampMs: Long,
+    val endpoint: String,
+    val httpStatus: Int?,
+    val errorCode: String?,
+    val errorMessage: String,
+    val requestSummary: String,
+    val responseSnippet: String?,
+    val usedFallback: Boolean,
+)
 
 data class ContinueWatchingItem(
     val lectureId: Long,

@@ -3,9 +3,15 @@ package com.betterbgu.app.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.database.ApiErrorLogEntity
+import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.MoodleAuthManager
+import com.betterbgu.app.core.network.MoodleMobileClient
+import com.betterbgu.app.core.network.RoomApiErrorLogger
+import com.betterbgu.app.core.notifications.AnnouncementNotificationScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
+import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.core.settings.SettingsRepository
 import com.betterbgu.app.core.settings.ThemeMode
@@ -20,13 +26,19 @@ data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val username: String? = null,
     val isSigningOut: Boolean = false,
-)
+    val apiErrorLogs: List<ApiErrorLogEntity> = emptyList(),
+) {
+    val apiErrorCount: Int get() = apiErrorLogs.size
+}
 
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val credentialStore: CredentialStore,
     private val authManager: MoodleAuthManager,
+    private val mobileClient: MoodleMobileClient,
     private val repository: MoodleRepository,
+    private val apiErrorLogger: RoomApiErrorLogger,
+    private val notificationScheduler: AnnouncementNotificationScheduler,
 ) : ViewModel() {
 
     private val username = MutableStateFlow<String?>(null)
@@ -36,11 +48,13 @@ class SettingsViewModel(
         settingsRepository.settingsFlow,
         username,
         isSigningOut,
-    ) { settings, user, signingOut ->
+        apiErrorLogger.observeLogs(),
+    ) { settings, user, signingOut, logs ->
         SettingsUiState(
             settings = settings,
             username = user,
             isSigningOut = signingOut,
+            apiErrorLogs = logs,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -66,7 +80,7 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setDynamicColor(enabled) }
     }
 
-    fun setDefaultCourseFilter(filter: com.betterbgu.app.core.network.CourseClassification) {
+    fun setDefaultCourseFilter(filter: CourseClassification) {
         viewModelScope.launch { settingsRepository.setDefaultCourseFilter(filter) }
     }
 
@@ -82,10 +96,41 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setWifiOnlyDownloads(enabled) }
     }
 
+    fun setAnnouncementNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setAnnouncementNotificationsEnabled(enabled)
+            val current = settingsRepository.currentSettings()
+            notificationScheduler.syncSchedule(
+                enabled = enabled,
+                intervalMinutes = current.announcementCheckIntervalMinutes,
+            )
+        }
+    }
+
+    fun setAnnouncementCheckIntervalMinutes(minutes: Long) {
+        viewModelScope.launch {
+            settingsRepository.setAnnouncementCheckIntervalMinutes(minutes)
+            val current = settingsRepository.currentSettings()
+            if (current.announcementNotificationsEnabled) {
+                notificationScheduler.syncSchedule(enabled = true, intervalMinutes = minutes)
+            }
+        }
+    }
+
+    fun setAnnouncementNotificationScope(scope: AnnouncementNotificationScope) {
+        viewModelScope.launch { settingsRepository.setAnnouncementNotificationScope(scope) }
+    }
+
+    fun clearApiErrorLogs() {
+        viewModelScope.launch { apiErrorLogger.clearAll() }
+    }
+
     fun signOut(onSignedOut: () -> Unit) {
         if (isSigningOut.value) return
         viewModelScope.launch {
             isSigningOut.value = true
+            notificationScheduler.cancel()
+            mobileClient.clearCachedToken()
             authManager.logout()
             repository.clearAllUserData()
             isSigningOut.value = false
@@ -97,11 +142,22 @@ class SettingsViewModel(
         private val settingsRepository: SettingsRepository,
         private val credentialStore: CredentialStore,
         private val authManager: MoodleAuthManager,
+        private val mobileClient: MoodleMobileClient,
         private val repository: MoodleRepository,
+        private val apiErrorLogger: RoomApiErrorLogger,
+        private val notificationScheduler: AnnouncementNotificationScheduler,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SettingsViewModel(settingsRepository, credentialStore, authManager, repository) as T
+            return SettingsViewModel(
+                settingsRepository = settingsRepository,
+                credentialStore = credentialStore,
+                authManager = authManager,
+                mobileClient = mobileClient,
+                repository = repository,
+                apiErrorLogger = apiErrorLogger,
+                notificationScheduler = notificationScheduler,
+            ) as T
         }
     }
 }

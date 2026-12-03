@@ -1,0 +1,271 @@
+package com.betterbgu.app.core.network
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MoodleAnnouncementParsersTest {
+
+    @Test
+    fun `parses login token JSON success and error responses`() {
+        val (token, err) = MoodleAnnouncementParsers.parseMobileTokenResponse(
+            """{"token":"abc123def456","privatetoken":"priv999"}""",
+        )
+        assertEquals("abc123def456", token)
+        assertNull(err)
+
+        val (badToken, badErr) = MoodleAnnouncementParsers.parseMobileTokenResponse(
+            """{"error":"Invalid login","errorcode":"invalidlogin"}""",
+        )
+        assertNull(badToken)
+        assertNotNull(badErr)
+        assertEquals("invalidlogin", badErr!!.errorCode)
+    }
+
+    @Test
+    fun `parses mod_forum_get_forums_by_courses JSON and identifies news forum`() {
+        val raw = """
+            [
+              {
+                "id": 101,
+                "course": 68800,
+                "type": "news",
+                "name": "הודעות",
+                "cmid": 55001,
+                "numdiscussions": 7,
+                "timemodified": 1763200000
+              },
+              {
+                "id": 102,
+                "course": 68800,
+                "type": "general",
+                "name": "Q&A Forum",
+                "cmid": 55002,
+                "numdiscussions": 12,
+                "timemodified": 1763200500
+              }
+            ]
+        """.trimIndent()
+
+        val forums = MoodleAnnouncementParsers.parseForumsByCoursesJson(raw)
+        assertEquals(2, forums.size)
+        assertTrue(forums[0].isNewsForum)
+        assertEquals(101L, forums[0].forumId)
+        assertEquals(55001L, forums[0].cmId)
+        assertEquals(7, forums[0].numDiscussions)
+        assertFalse(forums[1].isNewsForum)
+    }
+
+    @Test
+    fun `parses mod_forum_get_forum_discussions JSON with full HTML body and attachments`() {
+        val raw = """
+            {
+              "discussions": [
+                {
+                  "id": 9001,
+                  "discussion": 8001,
+                  "subject": "שינוי מועד בוחן אמצע",
+                  "message": "<p>שלום לכולם, <strong>הבוחן נדחה</strong> ליום שני.</p><p><a href=\"https://bgu.ac.il\">פרטים נוספים</a></p>",
+                  "userfullname": "Prof. Michael Segal",
+                  "userpictureurl": "https://moodle.bgu.ac.il/moodle/theme/image.php/u1",
+                  "created": 1763200000,
+                  "timemodified": 1763201000,
+                  "numreplies": 2,
+                  "pinned": true,
+                  "locked": false,
+                  "attachments": [
+                    {
+                      "filename": "midterm_syllabus.pdf",
+                      "filesize": 245760,
+                      "fileurl": "https://moodle.bgu.ac.il/moodle/webservice/pluginfile.php/123/mod_forum/attachment/9001/midterm_syllabus.pdf",
+                      "mimetype": "application/pdf"
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val items = MoodleAnnouncementParsers.parseForumDiscussionsJson(
+            rawJson = raw,
+            courseId = 68800L,
+            forumId = 101L,
+            forumCmId = 55001L,
+            baseUrl = "https://moodle.bgu.ac.il/moodle",
+        )
+        assertEquals(1, items.size)
+        val item = items[0]
+        assertEquals(8001L, item.discussionId)
+        assertEquals("שינוי מועד בוחן אמצע", item.subject)
+        assertEquals("Prof. Michael Segal", item.authorName)
+        assertTrue(item.isPinned)
+        assertEquals(2, item.replyCount)
+        assertEquals(1763200000_000L, item.createdAtEpochMs)
+        assertTrue(item.bodyHtml.orEmpty().contains("הבוחן נדחה"))
+        assertTrue(item.bodyPreview.contains("שלום לכולם"))
+        assertEquals(1, item.attachments.size)
+        assertEquals("midterm_syllabus.pdf", item.attachments[0].filename)
+        assertEquals("application/pdf", item.attachments[0].mimeType)
+    }
+
+    @Test
+    fun `parses mod_forum_get_discussion_posts JSON skipping root post and sorting replies`() {
+        val raw = """
+            {
+              "posts": [
+                {
+                  "id": 1,
+                  "hasparent": false,
+                  "parentid": 0,
+                  "subject": "Root",
+                  "message": "<p>Main body</p>",
+                  "timecreated": 1763200000,
+                  "author": {"fullname": "Prof A"}
+                },
+                {
+                  "id": 3,
+                  "hasparent": true,
+                  "parentid": 1,
+                  "subject": "Re: Root",
+                  "message": "<p>Second reply</p>",
+                  "timecreated": 1763205000,
+                  "author": {"fullname": "TA B"}
+                },
+                {
+                  "id": 2,
+                  "hasparent": true,
+                  "parentid": 1,
+                  "subject": "Re: Root",
+                  "message": "<p>First reply</p>",
+                  "timecreated": 1763202000,
+                  "author": {"fullname": "Prof A"}
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val replies = MoodleAnnouncementParsers.parseDiscussionPostsJson(raw)
+        assertEquals(2, replies.size)
+        assertEquals(listOf(2L, 3L), replies.map { it.postId })
+        assertEquals("Prof A", replies[0].authorName)
+        assertEquals("TA B", replies[1].authorName)
+    }
+
+    @Test
+    fun `discovers Hebrew and English announcements forum cmid from course HTML`() {
+        val hebrewCourseHtml = """
+            <ul class="topics">
+              <li id="section-0" class="section main">
+                <ul>
+                  <li class="activity modtype_forum">
+                    <a href="/moodle/mod/forum/view.php?id=77123">הודעות</a>
+                  </li>
+                </ul>
+              </li>
+            </ul>
+        """.trimIndent()
+        assertEquals(
+            77123L,
+            MoodleAnnouncementParsers.parseAnnouncementsForumCmIdFromCourseHtml(
+                hebrewCourseHtml,
+                "https://moodle.bgu.ac.il/moodle/course/view.php?id=68800",
+            ),
+        )
+
+        val newsBlockFallbackHtml = """
+            <aside class="block_news_items">
+              <a href="https://moodle.bgu.ac.il/moodle/mod/forum/view.php?id=88999">Older topics...</a>
+            </aside>
+        """.trimIndent()
+        assertEquals(
+            88999L,
+            MoodleAnnouncementParsers.parseAnnouncementsForumCmIdFromCourseHtml(
+                newsBlockFallbackHtml,
+                "https://moodle.bgu.ac.il/moodle/course/view.php?id=68800",
+            ),
+        )
+
+        assertNull(
+            MoodleAnnouncementParsers.parseAnnouncementsForumCmIdFromCourseHtml(
+                "<html><body>No forums here</body></html>",
+                "https://moodle.bgu.ac.il/moodle/course/view.php?id=68800",
+            ),
+        )
+    }
+
+    @Test
+    fun `parses Boost mod_forum HTML discussion table and discuss_php detail fallback`() {
+        val listHtml = """
+            <table class="table discussion-list">
+              <tbody>
+                <tr class="discussion pinned">
+                  <th class="topic"><a href="/moodle/mod/forum/discuss.php?d=4401" title="הודעה חשובה">הודעה חשובה</a></th>
+                  <td class="author"><div class="author-info"><div class="text-truncate">Dr. Dana</div></div></td>
+                  <td class="created"><time datetime="2025-11-18T10:30:00+02:00">18/11/2025</time></td>
+                  <td class="replies"><a href="#">3</a></td>
+                </tr>
+              </tbody>
+            </table>
+        """.trimIndent()
+
+        val list = MoodleAnnouncementParsers.parseForumDiscussionsHtml(
+            html = listHtml,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/mod/forum/view.php?id=77123",
+            courseId = 68800L,
+            forumCmId = 77123L,
+        )
+        assertEquals(1, list.size)
+        assertEquals(4401L, list[0].discussionId)
+        assertEquals("הודעה חשובה", list[0].subject)
+        assertEquals("Dr. Dana", list[0].authorName)
+        assertTrue(list[0].isPinned)
+        assertEquals(3, list[0].replyCount)
+        assertTrue(list[0].createdAtEpochMs > 0L)
+
+        val detailHtml = """
+            <article class="forum-post-container" data-post-id="100">
+              <div class="post-content-container"><p>Main announcement body</p></div>
+              <div class="attachments"><a href="/moodle/pluginfile.php/1/mod_forum/attachment/100/hw1.pdf">hw1.pdf</a></div>
+            </article>
+            <article class="forum-post-container" data-post-id="101">
+              <header><a href="/moodle/user/view.php?id=5">TA Guy</a><time datetime="2025-11-18T12:00:00Z">18/11</time></header>
+              <div class="post-content-container"><p>Clarification reply</p></div>
+            </article>
+        """.trimIndent()
+
+        val detail = MoodleAnnouncementParsers.parseDiscussionDetailHtml(
+            html = detailHtml,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/mod/forum/discuss.php?d=4401",
+            discussionId = 4401L,
+        )
+        assertTrue(detail.bodyHtml.orEmpty().contains("Main announcement body"))
+        assertEquals(1, detail.attachments.size)
+        assertEquals("hw1.pdf", detail.attachments[0].filename)
+        assertEquals(1, detail.replies.size)
+        assertEquals("TA Guy", detail.replies[0].authorName)
+    }
+
+    @Test
+    fun `parses HTML blocks with headings, lists, links, images, and strips scripts`() {
+        val html = """
+            <script>alert('xss')</script>
+            <h2>Update</h2>
+            <p>Check <a href="https://bgu.ac.il/exam">exam room</a> and <strong>bring ID</strong>.</p>
+            <ul><li>Room 34/101</li><li>09:00 AM</li></ul>
+            <img src="https://moodle.bgu.ac.il/moodle/webservice/pluginfile.php/1/img.png" alt="map" />
+        """.trimIndent()
+
+        val blocks = MoodleAnnouncementParsers.parseHtmlBlocks(html)
+        assertTrue(blocks.any { it is HtmlBlock.Heading })
+        assertTrue(blocks.any { it is HtmlBlock.Paragraph && it.spans.any { s -> s is HtmlInlineSpan.Link } })
+        assertTrue(blocks.any { it is HtmlBlock.BulletItem && it.prefix == "•" })
+        assertTrue(blocks.any { it is HtmlBlock.Image && it.url.endsWith("img.png") })
+
+        val preview = MoodleAnnouncementParsers.extractPlainPreview(html)
+        assertFalse(preview.contains("alert"))
+        assertTrue(preview.contains("Update"))
+    }
+}

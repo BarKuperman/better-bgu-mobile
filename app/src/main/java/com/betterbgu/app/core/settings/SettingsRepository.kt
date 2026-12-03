@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.betterbgu.app.core.network.CourseClassification
@@ -20,6 +21,12 @@ enum class ThemeMode {
     DARK,
 }
 
+enum class AnnouncementNotificationScope {
+    STARRED,
+    PINNED,
+    IN_PROGRESS,
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledDark: Boolean = false,
@@ -29,6 +36,9 @@ data class AppSettings(
     val wifiOnlyDownloads: Boolean = true,
     val captionsDefault: Boolean = true,
     val defaultAudioBoostPercent: Int = 100,
+    val announcementNotificationsEnabled: Boolean = false,
+    val announcementCheckIntervalMinutes: Long = 60L,
+    val announcementNotificationScope: AnnouncementNotificationScope = AnnouncementNotificationScope.STARRED,
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -52,6 +62,11 @@ class SettingsRepository(
             wifiOnlyDownloads = prefs[KEY_WIFI_ONLY] ?: true,
             captionsDefault = prefs[KEY_CAPTIONS_DEFAULT] ?: true,
             defaultAudioBoostPercent = (prefs[KEY_AUDIO_BOOST] ?: 100).coerceIn(100, 300),
+            announcementNotificationsEnabled = prefs[KEY_ANNOUNCEMENT_NOTIFS_ENABLED] ?: false,
+            announcementCheckIntervalMinutes = (prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L).coerceIn(15L, 720L),
+            announcementNotificationScope = prefs[KEY_ANNOUNCEMENT_SCOPE]
+                ?.let { runCatching { AnnouncementNotificationScope.valueOf(it) }.getOrNull() }
+                ?: AnnouncementNotificationScope.STARRED,
         )
     }
 
@@ -93,6 +108,18 @@ class SettingsRepository(
         }
     }
 
+    suspend fun setAnnouncementNotificationsEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_NOTIFS_ENABLED] = enabled }
+    }
+
+    suspend fun setAnnouncementCheckIntervalMinutes(minutes: Long) {
+        context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_INTERVAL_MIN] = minutes.coerceIn(15L, 720L) }
+    }
+
+    suspend fun setAnnouncementNotificationScope(scope: AnnouncementNotificationScope) {
+        context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_SCOPE] = scope.name }
+    }
+
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_AMOLED_DARK = booleanPreferencesKey("amoled_dark")
@@ -102,5 +129,8 @@ class SettingsRepository(
         private val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only_downloads")
         private val KEY_CAPTIONS_DEFAULT = booleanPreferencesKey("captions_default")
         private val KEY_AUDIO_BOOST = intPreferencesKey("default_audio_boost_percent")
+        private val KEY_ANNOUNCEMENT_NOTIFS_ENABLED = booleanPreferencesKey("announcement_notifs_enabled")
+        private val KEY_ANNOUNCEMENT_INTERVAL_MIN = longPreferencesKey("announcement_interval_min")
+        private val KEY_ANNOUNCEMENT_SCOPE = stringPreferencesKey("announcement_scope")
     }
 }

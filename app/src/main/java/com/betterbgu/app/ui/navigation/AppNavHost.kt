@@ -39,6 +39,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.betterbgu.app.di.AppContainer
+import com.betterbgu.app.feature.announcements.AllAnnouncementsScreen
+import com.betterbgu.app.feature.announcements.AllAnnouncementsViewModel
+import com.betterbgu.app.feature.announcements.AnnouncementsViewModel
 import com.betterbgu.app.feature.auth.LoginScreen
 import com.betterbgu.app.feature.auth.LoginViewModel
 import com.betterbgu.app.feature.courses.CoursesScreen
@@ -46,19 +49,33 @@ import com.betterbgu.app.feature.courses.CoursesViewModel
 import com.betterbgu.app.feature.downloads.DownloadsScreen
 import com.betterbgu.app.feature.downloads.DownloadsViewModel
 import com.betterbgu.app.feature.player.PlayerActivity
+import com.betterbgu.app.feature.settings.ApiErrorLogsScreen
 import com.betterbgu.app.feature.settings.SettingsScreen
 import com.betterbgu.app.feature.settings.SettingsViewModel
 import com.betterbgu.app.feature.videos.CourseVideosScreen
 import com.betterbgu.app.feature.videos.CourseVideosViewModel
 
+sealed interface DeepLinkRequest {
+    data object OpenAllAnnouncements : DeepLinkRequest
+    data class OpenCourseAnnouncements(
+        val courseId: Long,
+        val discussionId: Long = -1L,
+    ) : DeepLinkRequest
+}
+
 private object Routes {
-    const val LOGIN = "login"
     const val COURSES = "courses"
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
-    const val COURSE_DETAIL = "course/{courseId}"
+    const val ALL_ANNOUNCEMENTS = "all_announcements"
+    const val API_ERROR_LOGS = "api_error_logs"
+    const val COURSE_DETAIL = "course/{courseId}?tab={tab}&discussionId={discussionId}"
 
-    fun courseDetail(courseId: Long): String = "course/$courseId"
+    fun courseDetail(
+        courseId: Long,
+        tab: Int = 0,
+        discussionId: Long = -1L,
+    ): String = "course/$courseId?tab=$tab&discussionId=$discussionId"
 }
 
 private enum class MainTab(
@@ -75,6 +92,8 @@ private enum class MainTab(
 @Composable
 fun AppNavHost(
     appContainer: AppContainer,
+    pendingDeepLink: DeepLinkRequest? = null,
+    onDeepLinkConsumed: () -> Unit = {},
 ) {
     var authResolved by remember { mutableStateOf(false) }
     var isAuthenticated by remember { mutableStateOf(false) }
@@ -119,6 +138,26 @@ fun AppNavHost(
     val currentDestination = navBackStackEntry?.destination
     val showBottomBar = MainTab.entries.any { tab ->
         currentDestination?.hierarchy?.any { it.route == tab.route } == true
+    }
+
+    LaunchedEffect(pendingDeepLink, isAuthenticated) {
+        val link = pendingDeepLink ?: return@LaunchedEffect
+        if (!isAuthenticated) return@LaunchedEffect
+        when (link) {
+            DeepLinkRequest.OpenAllAnnouncements -> {
+                navController.navigate(Routes.ALL_ANNOUNCEMENTS) { launchSingleTop = true }
+            }
+            is DeepLinkRequest.OpenCourseAnnouncements -> {
+                navController.navigate(
+                    Routes.courseDetail(
+                        courseId = link.courseId,
+                        tab = 1,
+                        discussionId = link.discussionId,
+                    ),
+                ) { launchSingleTop = true }
+            }
+        }
+        onDeepLinkConsumed()
     }
 
     Scaffold(
@@ -184,14 +223,47 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    onOpenAllAnnouncements = {
+                        navController.navigate(Routes.ALL_ANNOUNCEMENTS)
+                    },
+                )
+            }
+
+            composable(Routes.ALL_ANNOUNCEMENTS) {
+                val allVm: AllAnnouncementsViewModel = viewModel(
+                    factory = AllAnnouncementsViewModel.Factory(
+                        repository = appContainer.repository,
+                        attachmentOpener = appContainer.attachmentOpener,
+                    ),
+                )
+                AllAnnouncementsScreen(
+                    viewModel = allVm,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenCourse = { courseId ->
+                        navController.navigate(Routes.courseDetail(courseId, tab = 0))
+                    },
                 )
             }
 
             composable(
                 route = Routes.COURSE_DETAIL,
-                arguments = listOf(navArgument("courseId") { type = NavType.LongType }),
+                arguments = listOf(
+                    navArgument("courseId") { type = NavType.LongType },
+                    navArgument("tab") {
+                        type = NavType.IntType
+                        defaultValue = 0
+                    },
+                    navArgument("discussionId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                ),
             ) { backStackEntry ->
                 val courseId = backStackEntry.arguments?.getLong("courseId") ?: return@composable
+                val initialTab = backStackEntry.arguments?.getInt("tab") ?: 0
+                val initialDiscussionId = backStackEntry.arguments?.getLong("discussionId")
+                    ?.takeIf { it > 0L }
+
                 val videosVm: CourseVideosViewModel = viewModel(
                     key = "course_videos_$courseId",
                     factory = CourseVideosViewModel.Factory(
@@ -201,9 +273,20 @@ fun AppNavHost(
                         mediaStoreExporter = appContainer.mediaStoreExporter,
                     ),
                 )
+                val announcementsVm: AnnouncementsViewModel = viewModel(
+                    key = "course_announcements_${courseId}_${initialDiscussionId ?: 0L}",
+                    factory = AnnouncementsViewModel.Factory(
+                        courseId = courseId,
+                        initialDiscussionId = initialDiscussionId,
+                        repository = appContainer.repository,
+                        attachmentOpener = appContainer.attachmentOpener,
+                    ),
+                )
                 CourseVideosScreen(
                     courseId = courseId,
                     viewModel = videosVm,
+                    announcementsViewModel = announcementsVm,
+                    initialTab = initialTab,
                     onNavigateBack = { navController.popBackStack() },
                     onPlayLecture = { lecture, courseName ->
                         context.startActivity(
@@ -251,12 +334,36 @@ fun AppNavHost(
                         settingsRepository = appContainer.settingsRepository,
                         credentialStore = appContainer.credentialStore,
                         authManager = appContainer.authManager,
+                        mobileClient = appContainer.mobileClient,
                         repository = appContainer.repository,
+                        apiErrorLogger = appContainer.apiErrorLogger,
+                        notificationScheduler = appContainer.announcementNotificationScheduler,
                     ),
                 )
                 SettingsScreen(
                     viewModel = settingsVm,
+                    onOpenApiErrorLogs = { navController.navigate(Routes.API_ERROR_LOGS) },
                     onSignedOut = { isAuthenticated = false },
+                )
+            }
+
+            composable(Routes.API_ERROR_LOGS) {
+                val settingsVm: SettingsViewModel = viewModel(
+                    factory = SettingsViewModel.Factory(
+                        settingsRepository = appContainer.settingsRepository,
+                        credentialStore = appContainer.credentialStore,
+                        authManager = appContainer.authManager,
+                        mobileClient = appContainer.mobileClient,
+                        repository = appContainer.repository,
+                        apiErrorLogger = appContainer.apiErrorLogger,
+                        notificationScheduler = appContainer.announcementNotificationScheduler,
+                    ),
+                )
+                val uiState by settingsVm.uiState.collectAsStateWithLifecycle()
+                ApiErrorLogsScreen(
+                    logs = uiState.apiErrorLogs,
+                    onClearAll = settingsVm::clearApiErrorLogs,
+                    onNavigateBack = { navController.popBackStack() },
                 )
             }
         }

@@ -31,6 +31,7 @@ enum class CourseClassification(val apiValue: String) {
 class MoodleApiClient(
     private val httpClient: OkHttpClient,
     private val authManager: MoodleAuthManager,
+    private val mobileClient: MoodleMobileClient? = null,
     val baseUrl: String = MoodleHttpClient.BASE_URL,
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
@@ -235,6 +236,244 @@ class MoodleApiClient(
         }
     }
 
+    /**
+     * Batch-discovers Announcements (`type == "news"`) forums for multiple courses in 1 REST call.
+     * Logs failures to ApiErrorSink and returns null so callers can fall back to HTML if needed.
+     */
+    suspend fun fetchNewsForumsBatch(courseIds: List<Long>): Map<Long, ParsedForumInfo>? {
+        val mobile = mobileClient ?: return null
+        if (courseIds.isEmpty()) return emptyMap()
+        return try {
+            mobile.getNewsForumsByCourses(courseIds)
+        } catch (e: Exception) {
+            mobile.logFailure(
+                error = e,
+                fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
+                requestSummary = "courseIds=${courseIds.take(15)}",
+                usedFallback = true,
+            )
+            null
+        }
+    }
+
+    /**
+     * Fetches a course's announcements using Moodle Mobile REST API first (1 JSON call with full bodies + attachments),
+     * logging any REST failure to ApiErrorSink and falling back automatically to MoodleSession HTML scraping.
+     */
+    suspend fun fetchCourseAnnouncements(
+        courseId: Long,
+        cachedForumId: Long? = null,
+        cachedForumCmId: Long? = null,
+    ): CourseAnnouncementsFetchResult {
+        val mobile = mobileClient
+        if (mobile != null) {
+            try {
+                val forumInfo = if (cachedForumId != null && cachedForumId > 0L) {
+                    ParsedForumInfo(
+                        forumId = cachedForumId,
+                        cmId = cachedForumCmId ?: 0L,
+                        courseId = courseId,
+                        name = "",
+                        type = "news",
+                        numDiscussions = 0,
+                        timeModifiedSec = 0L,
+                    )
+                } else {
+                    mobile.getNewsForumsByCourses(listOf(courseId))[courseId]
+                }
+
+                if (forumInfo == null) {
+                    // Course has no "news" forum according to Mobile REST
+                    return CourseAnnouncementsFetchResult(
+                        forumInfo = null,
+                        announcements = emptyList(),
+                        usedHtmlFallback = false,
+                    )
+                }
+
+                val discussions = mobile.getForumDiscussions(
+                    forumId = forumInfo.forumId,
+                    forumCmId = forumInfo.cmId,
+                    courseId = courseId,
+                )
+                return CourseAnnouncementsFetchResult(
+                    forumInfo = forumInfo,
+                    announcements = discussions,
+                    usedHtmlFallback = false,
+                )
+            } catch (restError: Exception) {
+                // Attempt transparent HTML fallback and record whether fallback succeeded
+                return try {
+                    val fallback = fetchCourseAnnouncementsHtml(courseId, cachedForumCmId)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUM_DISCUSSIONS,
+                        requestSummary = "courseId=$courseId, forumId=$cachedForumId",
+                        usedFallback = true,
+                    )
+                    fallback
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUM_DISCUSSIONS,
+                        requestSummary = "courseId=$courseId, forumId=$cachedForumId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+
+        return fetchCourseAnnouncementsHtml(courseId, cachedForumCmId)
+    }
+
+    /**
+     * Loads full announcement body/attachments (if missing from HTML list) and follow-up replies.
+     */
+    suspend fun fetchAnnouncementDetail(
+        discussionId: Long,
+        needsBodyHtml: Boolean,
+        hasReplies: Boolean,
+    ): ParsedDiscussionDetail {
+        val mobile = mobileClient
+        if (mobile != null && !needsBodyHtml) {
+            if (!hasReplies) {
+                return ParsedDiscussionDetail(null, "", emptyList(), emptyList())
+            }
+            return try {
+                val replies = mobile.getDiscussionReplies(discussionId)
+                ParsedDiscussionDetail(
+                    bodyHtml = null,
+                    bodyPreview = "",
+                    attachments = emptyList(),
+                    replies = replies,
+                )
+            } catch (restError: Exception) {
+                try {
+                    val fallback = fetchDiscussionDetailHtml(discussionId)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_DISCUSSION_POSTS,
+                        requestSummary = "discussionId=$discussionId",
+                        usedFallback = true,
+                    )
+                    fallback
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_DISCUSSION_POSTS,
+                        requestSummary = "discussionId=$discussionId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+
+        return fetchDiscussionDetailHtml(discussionId)
+    }
+
+    private suspend fun fetchCourseAnnouncementsHtml(
+        courseId: Long,
+        cachedForumCmId: Long?,
+    ): CourseAnnouncementsFetchResult {
+        val cmId = if (cachedForumCmId != null && cachedForumCmId > 0L) {
+            cachedForumCmId
+        } else {
+            discoverAnnouncementsForumCmIdHtml(courseId)
+        }
+        if (cmId == null || cmId <= 0L) {
+            return CourseAnnouncementsFetchResult(
+                forumInfo = null,
+                announcements = emptyList(),
+                usedHtmlFallback = true,
+            )
+        }
+
+        val url = "$normalizedBaseUrl/mod/forum/view.php?id=$cmId"
+        val discussions = authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch announcements forum (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleAnnouncementParsers.parseForumDiscussionsHtml(
+                            html = html,
+                            baseUrl = finalUrl,
+                            courseId = courseId,
+                            forumCmId = cmId,
+                        ),
+                    )
+                }
+            }
+        }
+
+        return CourseAnnouncementsFetchResult(
+            forumInfo = ParsedForumInfo(
+                forumId = 0L,
+                cmId = cmId,
+                courseId = courseId,
+                name = "",
+                type = "news",
+                numDiscussions = discussions.size,
+                timeModifiedSec = (discussions.maxOfOrNull { it.modifiedAtEpochMs } ?: 0L) / 1000L,
+            ),
+            announcements = discussions,
+            usedHtmlFallback = true,
+        )
+    }
+
+    private suspend fun discoverAnnouncementsForumCmIdHtml(courseId: Long): Long? {
+        val url = "$normalizedBaseUrl/course/view.php?id=$courseId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to load course page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleAnnouncementParsers.parseAnnouncementsForumCmIdFromCourseHtml(html, finalUrl),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchDiscussionDetailHtml(discussionId: Long): ParsedDiscussionDetail {
+        val url = "$normalizedBaseUrl/mod/forum/discuss.php?d=$discussionId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to load announcement post (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleAnnouncementParsers.parseDiscussionDetailHtml(html, finalUrl, discussionId),
+                    )
+                }
+            }
+        }
+    }
+
     private fun deduplicatePreservingOrder(lectures: List<ParsedLecture>): List<ParsedLecture> {
         val seen = LinkedHashMap<Long, ParsedLecture>(lectures.size)
         for (lecture in lectures) {
@@ -249,3 +488,9 @@ class MoodleApiClient(
         const val METHOD_CORE_COURSES = "core_course_get_enrolled_courses_by_timeline_classification"
     }
 }
+
+data class CourseAnnouncementsFetchResult(
+    val forumInfo: ParsedForumInfo?,
+    val announcements: List<ParsedAnnouncement>,
+    val usedHtmlFallback: Boolean,
+)

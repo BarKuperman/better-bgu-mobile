@@ -8,10 +8,15 @@ import com.betterbgu.app.core.network.MoodleApiClient
 import com.betterbgu.app.core.network.MoodleAuthManager
 import com.betterbgu.app.core.network.MoodleCookieJar
 import com.betterbgu.app.core.network.MoodleHttpClient
+import com.betterbgu.app.core.network.MoodleMobileClient
+import com.betterbgu.app.core.network.RoomApiErrorLogger
 import com.betterbgu.app.core.network.SharedPrefsCookiePersistence
+import com.betterbgu.app.core.notifications.AnnouncementNotificationScheduler
+import com.betterbgu.app.core.notifications.AttachmentOpener
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
 import com.betterbgu.app.core.settings.SettingsRepository
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 
 class AppContainer(context: Context) {
@@ -28,6 +33,14 @@ class AppContainer(context: Context) {
         MoodleHttpClient.create(cookieJar)
     }
 
+    val database: AppDatabase by lazy {
+        AppDatabase.build(appContext)
+    }
+
+    val apiErrorLogger: RoomApiErrorLogger by lazy {
+        RoomApiErrorLogger(database.apiErrorLogDao())
+    }
+
     val authManager: MoodleAuthManager by lazy {
         MoodleAuthManager(
             httpClient = httpClient,
@@ -36,14 +49,33 @@ class AppContainer(context: Context) {
         )
     }
 
+    val mobileClient: MoodleMobileClient by lazy {
+        MoodleMobileClient(
+            httpClient = httpClient,
+            credentialProvider = credentialStore,
+            errorSink = apiErrorLogger,
+        )
+    }
+
     /**
      * OkHttpClient for Coil image loading sharing the same MoodleCookieJar and connection pool,
-     * with automatic single-retry silent re-login if Moodle redirects thumb.php to an HTML login page.
+     * authenticating Moodle Mobile `webservice/pluginfile.php` inline images via `wstoken`,
+     * and recovering with single-retry silent re-login if `thumb.php` redirects to an HTML login page.
      */
     val imageHttpClient: OkHttpClient by lazy {
         httpClient.newBuilder()
             .addInterceptor { chain ->
-                val request = chain.request()
+                var request = chain.request()
+                val rawUrl = request.url.toString()
+                if (rawUrl.contains("webservice/pluginfile.php", ignoreCase = true) &&
+                    !rawUrl.contains("token=", ignoreCase = true)
+                ) {
+                    val authedUrl = runBlocking { mobileClient.authenticatePluginFileUrl(rawUrl) }
+                    if (authedUrl != rawUrl) {
+                        request = request.newBuilder().url(authedUrl).build()
+                    }
+                }
+
                 val response = chain.proceed(request)
                 val isMoodleHost = request.url.host.contains("moodle.bgu.ac.il", ignoreCase = true)
                 val contentType = response.header("Content-Type").orEmpty()
@@ -52,7 +84,7 @@ class AppContainer(context: Context) {
                     return@addInterceptor response
                 }
                 authManager.invalidateCachedSesskey()
-                val refreshed = kotlinx.coroutines.runBlocking {
+                val refreshed = runBlocking {
                     authManager.ensureSession().isSuccess
                 }
                 if (refreshed) {
@@ -69,11 +101,8 @@ class AppContainer(context: Context) {
         MoodleApiClient(
             httpClient = httpClient,
             authManager = authManager,
+            mobileClient = mobileClient,
         )
-    }
-
-    val database: AppDatabase by lazy {
-        AppDatabase.build(appContext)
     }
 
     val repository: MoodleRepository by lazy {
@@ -93,5 +122,17 @@ class AppContainer(context: Context) {
 
     val mediaStoreExporter: MediaStoreExporter by lazy {
         MediaStoreExporter(appContext)
+    }
+
+    val announcementNotificationScheduler: AnnouncementNotificationScheduler by lazy {
+        AnnouncementNotificationScheduler(appContext)
+    }
+
+    val attachmentOpener: AttachmentOpener by lazy {
+        AttachmentOpener(
+            context = appContext,
+            httpClient = httpClient,
+            mobileClient = mobileClient,
+        )
     }
 }
