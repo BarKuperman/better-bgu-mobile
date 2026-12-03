@@ -1,12 +1,25 @@
-name: Android Pre-Release APK
+name: Android Release APK
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to attach the APK to (e.g. v1.0.0-alpha.2)"
+        description: "Release tag to attach the APK to (e.g. v1.0.0-alpha.4)"
         required: true
         type: string
+      build_type:
+        description: "Build variant (signed release APK or debug APK)"
+        required: false
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
+      prerelease:
+        description: "Mark GitHub Release as a pre-release"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -27,25 +40,71 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Decode release keystore
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::Missing one or more RELEASE_* GitHub Actions secrets."
+            exit 1
+          fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${RUNNER_TEMP}/release.jks"
+          test -s "${RUNNER_TEMP}/release.jks"
+
+      - name: Run unit tests and assemble signed Release APK
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          RELEASE_STORE_FILE: ${{ runner.temp }}/release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          ./gradlew testDebugUnitTest assembleRelease \
+            -PversionCode=$((100 + ${{ github.run_number }})) \
+            -PversionName="${{ inputs.tag }}"
+
       - name: Run unit tests and assemble Debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug -PversionCode=$((100 + ${{ github.run_number }})) -PversionName="${{ inputs.tag }}"
+        if: ${{ inputs.build_type == 'debug' }}
+        run: |
+          ./gradlew testDebugUnitTest assembleDebug \
+            -PversionCode=$((100 + ${{ github.run_number }})) \
+            -PversionName="${{ inputs.tag }}"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.jks"
 
       - name: Prepare APK artifact
         run: |
           TAG_NAME="${{ inputs.tag }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "better-bgu-${TAG_NAME}-debug.apk"
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            APK="better-bgu-${TAG_NAME}.apk"
+            cp app/build/outputs/apk/release/app-release.apk "$APK"
+          else
+            APK="better-bgu-${TAG_NAME}-debug.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          fi
+          echo "APK_FILE=$APK" >> "$GITHUB_ENV"
 
-      - name: Upload APK to GitHub Pre-Release
+      - name: Upload APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ inputs.tag }}"
-          APK="better-bgu-${TAG}-debug.apk"
+          APK="${{ env.APK_FILE }}"
+          PRERELEASE_FLAG=""
+          if [ "${{ inputs.prerelease }}" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
           else
             gh release create "$TAG" "$APK" \
-              --prerelease \
+              $PRERELEASE_FLAG \
               --title "Better BGU ${TAG}" \
-              --notes "Manual pre-release debug APK build for Better BGU (${TAG})."
+              --notes "Manual ${{ inputs.build_type }} APK build for Better BGU (${TAG})."
           fi
