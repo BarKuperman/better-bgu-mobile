@@ -67,7 +67,7 @@ class AppContainer(context: Context) {
             .addInterceptor { chain ->
                 var request = chain.request()
                 val rawUrl = request.url.toString()
-                if (rawUrl.contains("webservice/pluginfile.php", ignoreCase = true) &&
+                if (mobileClient.toWebservicePluginFileUrl(rawUrl) != null &&
                     !rawUrl.contains("token=", ignoreCase = true)
                 ) {
                     val authedUrl = runBlocking { mobileClient.authenticatePluginFileUrl(rawUrl) }
@@ -133,6 +133,7 @@ class AppContainer(context: Context) {
             context = appContext,
             httpClient = httpClient,
             mobileClient = mobileClient,
+            authManager = authManager,
         )
     }
 

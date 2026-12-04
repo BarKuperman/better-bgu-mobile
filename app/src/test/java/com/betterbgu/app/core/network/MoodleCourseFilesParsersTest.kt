@@ -212,4 +212,154 @@ class MoodleCourseFilesParsersTest {
         assertEquals("Code Examples", folderFiles[0].folderName)
         assertEquals("application/pdf", folderFiles[0].mimeType)
     }
+
+    @Test
+    fun `filters uservisible boolean false, maps Moodle 4_5 delegated subsections, and respects resource sortorder`() {
+        val json = """
+            [
+              {
+                "id": 10,
+                "section": 1,
+                "name": "Week 1 &amp; Intro",
+                "visible": 1,
+                "uservisible": true,
+                "modules": [
+                  {
+                    "id": 1001,
+                    "modname": "url",
+                    "name": "Locked Exam Link",
+                    "visible": 1,
+                    "uservisible": false,
+                    "url": "https://moodle.bgu.ac.il/moodle/mod/url/view.php?id=1001"
+                  },
+                  {
+                    "id": 1002,
+                    "modname": "resource",
+                    "name": "Multi-file Guide",
+                    "visible": 1,
+                    "uservisible": true,
+                    "contents": [
+                      {"type": "file", "filename": "style.css", "fileurl": "https://moodle.bgu.ac.il/moodle/webservice/pluginfile.php/1/style.css", "sortorder": 0},
+                      {"type": "file", "filename": "index.html", "fileurl": "https://moodle.bgu.ac.il/moodle/webservice/pluginfile.php/1/index.html", "sortorder": 1, "mimetype": "text/html"}
+                    ]
+                  },
+                  {
+                    "id": 1003,
+                    "instance": 77,
+                    "modname": "subsection",
+                    "name": "Lab Solutions",
+                    "visible": 1,
+                    "uservisible": true
+                  }
+                ]
+              },
+              {
+                "id": 11,
+                "section": 2,
+                "name": "Locked Section",
+                "visible": 1,
+                "uservisible": false,
+                "modules": [
+                  {
+                    "id": 2001,
+                    "modname": "url",
+                    "name": "Hidden Link",
+                    "visible": 1,
+                    "uservisible": true,
+                    "url": "https://moodle.bgu.ac.il/moodle/mod/url/view.php?id=2001"
+                  }
+                ]
+              },
+              {
+                "id": 99,
+                "section": 8,
+                "name": "<span class=\"course-mod_subsection\">Lab Solutions</span>",
+                "visible": 1,
+                "uservisible": true,
+                "component": "mod_subsection",
+                "itemid": 77,
+                "modules": [
+                  {
+                    "id": 3001,
+                    "modname": "resource",
+                    "name": "Lab 1 PDF",
+                    "visible": 1,
+                    "uservisible": true,
+                    "contents": [
+                      {"type": "file", "filename": "lab1.pdf", "fileurl": "https://moodle.bgu.ac.il/moodle/webservice/pluginfile.php/2/lab1.pdf", "sortorder": 1, "mimetype": "application/pdf"}
+                    ]
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val items = MoodleCourseFilesParsers.parseCourseContentsJson(json, courseId = 500L)
+        assertEquals(2, items.size)
+
+        // Multi-file resource picks sortorder=1 (index.html) and unescapes section name
+        assertEquals("Week 1 & Intro", items[0].sectionName)
+        assertEquals(1, items[0].sectionIndex)
+        assertEquals("index.html", items[0].filename)
+        assertEquals("text/html", items[0].mimeType)
+
+        // Delegated subsection inherits parent sectionIndex and displays "Parent › Subsection"
+        assertEquals(1, items[1].sectionIndex)
+        assertEquals("Week 1 & Intro › Lab Solutions", items[1].sectionName)
+        assertEquals("lab1.pdf", items[1].filename)
+    }
+
+    @Test
+    fun `HTML fallback handles delegated subsections without duplicate folders, inline folders, and nested folder subpaths`() {
+        val courseHtml = """
+            <ul class="topics">
+              <li id="section-2" class="section course-section main" data-number="2" data-sectionname="Week 2">
+                <h3 class="sectionname">Week 2</h3>
+                <ul>
+                  <li class="activity modtype_folder" id="module-601" data-id="601">
+                    <span class="instancename">Inline Notes<span class="accesshide"> Folder</span></span>
+                    <div class="foldertree">
+                      <ul>
+                        <li><span class="fp-filename"><a href="/moodle/pluginfile.php/50/mod_folder/content/0/PartA/slides.pdf?forcedownload=1">slides.pdf</a></span></li>
+                        <li><span class="fp-filename"><a href="/moodle/pluginfile.php/50/mod_folder/content/0/PartB/slides.pdf?forcedownload=1">slides.pdf</a></span></li>
+                      </ul>
+                    </div>
+                  </li>
+                  <li class="activity modtype_subsection">
+                    <ul class="p-0">
+                      <li id="section-9" class="section course-section main delegated-section" data-number="9" data-sectionname="Extra Reading">
+                        <h4 class="sectionname">Extra Reading</h4>
+                        <ul>
+                          <li class="activity modtype_folder">
+                            <a href="/moodle/mod/folder/view.php?id=602"><span class="instancename">Papers</span></a>
+                          </li>
+                        </ul>
+                      </li>
+                    </ul>
+                  </li>
+                </ul>
+              </li>
+            </ul>
+        """.trimIndent()
+
+        val parsed = MoodleCourseFilesParsers.parseCourseFilesFromHtml(
+            html = courseHtml,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/course/view.php?id=500",
+            courseId = 500L,
+        )
+
+        // Inline folder yields both PartA/slides.pdf and PartB/slides.pdf with distinct subpaths
+        assertEquals(2, parsed.directItems.size)
+        assertEquals("Week 2", parsed.directItems[0].sectionName)
+        assertEquals("/PartA/", parsed.directItems[0].folderSubpath)
+        assertEquals("PartA/slides.pdf", parsed.directItems[0].moduleName)
+        assertEquals("/PartB/", parsed.directItems[1].folderSubpath)
+        assertEquals("PartB/slides.pdf", parsed.directItems[1].moduleName)
+
+        // Folder inside delegated subsection appears ONCE under "Week 2 › Extra Reading"
+        assertEquals(1, parsed.folderStubs.size)
+        assertEquals(602L, parsed.folderStubs[0].moduleId)
+        assertEquals(2, parsed.folderStubs[0].sectionIndex)
+        assertEquals("Week 2 › Extra Reading", parsed.folderStubs[0].sectionName)
+    }
 }

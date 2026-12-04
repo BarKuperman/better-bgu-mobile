@@ -204,4 +204,95 @@ class MoodleMobileClientTest {
             assertEquals("servicenotavailable", errorSink.entries[0].errorCode)
             assertTrue(errorSink.entries[0].usedFallback)
         }
+
+    @Test
+    fun `rewrites Moodle pluginfile URLs from stored_file_exporter to authenticated webservice URLs and restores cookie URL`() =
+        runTest {
+            val tokenHits = AtomicInteger(0)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    return if (request.path == "/moodle/login/token.php") {
+                        MockResponse().setBody("""{"token":"TOK_${tokenHits.incrementAndGet()}"}""")
+                    } else {
+                        MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+
+            val baseUrl = server.url("/moodle").toString().trimEnd('/')
+            val mobile = MoodleMobileClient(
+                httpClient = MoodleHttpClient.create(MoodleCookieJar()),
+                credentialProvider = FakeMobileCredentials(),
+                baseUrl = baseUrl,
+            )
+
+            // stored_file_exporter returns /pluginfile.php/...?forcedownload=1
+            val rawAttachmentUrl = "$baseUrl/pluginfile.php/123/mod_forum/attachment/456/hw1.pdf?forcedownload=1"
+            val authed1 = mobile.authenticatePluginFileUrl(rawAttachmentUrl)
+            assertEquals(
+                "$baseUrl/webservice/pluginfile.php/123/mod_forum/attachment/456/hw1.pdf?forcedownload=1&token=TOK_1",
+                authed1,
+            )
+
+            // forceRefreshToken replaces token cleanly without duplicating token=
+            val authed2 = mobile.authenticatePluginFileUrl(authed1, forceRefreshToken = true)
+            assertEquals(
+                "$baseUrl/webservice/pluginfile.php/123/mod_forum/attachment/456/hw1.pdf?forcedownload=1&token=TOK_2",
+                authed2,
+            )
+
+            // Cookie fallback strips token and restores /pluginfile.php/
+            assertEquals(
+                "$baseUrl/pluginfile.php/123/mod_forum/attachment/456/hw1.pdf?forcedownload=1",
+                mobile.toCookiePluginFileUrl(authed2),
+            )
+
+            // External host URLs are never rewritten or given Moodle tokens
+            val external = "https://other.example.com/pluginfile.php/1/file.pdf"
+            assertEquals(external, mobile.authenticatePluginFileUrl(external))
+        }
+
+    @Test
+    fun `fetchForumDiscussionsPage accounts for skipped Moodle warnings in hasMore`() =
+        runTest {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path == "/moodle/login/token.php" -> MockResponse().setBody("""{"token":"TOK_1"}""")
+                        path == "/moodle/webservice/rest/server.php" -> MockResponse().setBody(
+                            """
+                            {
+                              "discussions": [
+                                {"discussion": 101, "subject": "Visible Q", "message": "<p>Hi</p>", "userfullname": "A", "created": 1763200000, "timemodified": 1763200000, "numreplies": 0, "pinned": false, "locked": false}
+                              ],
+                              "warnings": [
+                                {"item": "post", "itemid": 102, "warningcode": "1", "message": "You can't see this discussion"}
+                              ]
+                            }
+                            """.trimIndent(),
+                        )
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+
+            val cookieJar = MoodleCookieJar()
+            val httpClient = MoodleHttpClient.create(cookieJar)
+            val creds = FakeMobileCredentials()
+            val baseUrl = server.url("/moodle").toString()
+            val authManager = MoodleAuthManager(httpClient, cookieJar, creds, baseUrl)
+            val mobileClient = MoodleMobileClient(httpClient, creds, null, baseUrl)
+            val apiClient = MoodleApiClient(httpClient, authManager, mobileClient, baseUrl)
+
+            val page = apiClient.fetchForumDiscussionsPage(
+                courseId = 10L,
+                forumId = 20L,
+                forumCmId = 30L,
+                page = 0,
+                perPage = 2,
+            )
+            assertEquals(1, page.discussions.size)
+            assertTrue("1 visible + 1 skipped warning == perPage(2) must keep hasMore=true", page.hasMore)
+        }
 }

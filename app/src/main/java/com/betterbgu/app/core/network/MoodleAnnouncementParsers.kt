@@ -68,6 +68,8 @@ data class AnnouncementReply(
     val bodyHtml: String,
     val attachments: List<AnnouncementAttachment> = emptyList(),
     val parentPostId: Long = 0L,
+    val isPrivateReply: Boolean = false,
+    val isDeleted: Boolean = false,
 )
 
 data class ParsedAnnouncement(
@@ -88,6 +90,11 @@ data class ParsedAnnouncement(
     val bodyHtml: String?,
     val bodyPreview: String,
     val attachments: List<AnnouncementAttachment>,
+)
+
+data class ParsedForumDiscussionsPage(
+    val discussions: List<ParsedAnnouncement>,
+    val warningsCount: Int = 0,
 )
 
 data class ParsedDiscussionDetail(
@@ -208,11 +215,29 @@ object MoodleAnnouncementParsers {
         forumCmId: Long,
         baseUrl: String,
     ): List<ParsedAnnouncement> {
+        return parseForumDiscussionsPageJson(
+            rawJson = rawJson,
+            courseId = courseId,
+            forumId = forumId,
+            forumCmId = forumCmId,
+            baseUrl = baseUrl,
+        ).discussions
+    }
+
+    fun parseForumDiscussionsPageJson(
+        rawJson: String,
+        courseId: Long,
+        forumId: Long,
+        forumCmId: Long,
+        baseUrl: String,
+    ): ParsedForumDiscussionsPage {
         val root = json.parseToJsonElement(rawJson).jsonObject
-        val discussions = root["discussions"] as? JsonArray ?: return emptyList()
+        val warningsCount = (root["warnings"] as? JsonArray)?.size ?: 0
+        val discussions = root["discussions"] as? JsonArray
+            ?: return ParsedForumDiscussionsPage(emptyList(), warningsCount)
         val normalizedBase = baseUrl.trimEnd('/')
 
-        return discussions.mapNotNull { el ->
+        val parsed = discussions.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val discussionId = obj["discussion"]?.jsonPrimitive?.longOrNull
                 ?: obj["id"]?.jsonPrimitive?.longOrNull
@@ -256,6 +281,10 @@ object MoodleAnnouncementParsers {
                 attachments = attachments,
             )
         }
+        return ParsedForumDiscussionsPage(
+            discussions = parsed,
+            warningsCount = warningsCount,
+        )
     }
 
     fun parseDiscussionDetailJson(rawJson: String): ParsedDiscussionDetail {
@@ -302,6 +331,8 @@ object MoodleAnnouncementParsers {
             val createdSec = obj["timecreated"]?.jsonPrimitive?.longOrNull ?: 0L
             val createdMs = createdSec * 1000L
             val attachments = parseAttachmentsArray(obj["attachments"] as? JsonArray)
+            val isPrivateReply = obj["isprivatereply"]?.jsonPrimitive?.booleanOrNull == true
+            val isDeleted = obj["isdeleted"]?.jsonPrimitive?.booleanOrNull == true
 
             AnnouncementReply(
                 postId = postId,
@@ -313,6 +344,8 @@ object MoodleAnnouncementParsers {
                 bodyHtml = messageHtml,
                 attachments = attachments,
                 parentPostId = parentId,
+                isPrivateReply = isPrivateReply,
+                isDeleted = isDeleted,
             )
         }.sortedBy { it.createdAtEpochMs }
 
@@ -463,26 +496,48 @@ object MoodleAnnouncementParsers {
 
             val isPinned = row.hasClass("pinned") ||
                 row.selectFirst("""[data-region="pinned-icon"], i.fa-map-pin, img[src*="pinned"]""") != null
+            val lockedLabel = row.selectFirst("""[data-region="locked-label"]""")
             val isLocked = row.hasClass("locked") ||
+                (lockedLabel != null && !lockedLabel.hasAttr("hidden")) ||
                 row.selectFirst("""[data-region="locked-icon"], i.fa-lock""") != null
 
             val authorCell = row.selectFirst("td.author") ?: row.select("td").getOrNull(1)
             val authorName = authorCell?.selectFirst(".author-info .text-truncate, a")?.text()?.trim()
                 ?.ifBlank { authorCell.text().trim() }
                 .orEmpty()
-            val avatarUrl = authorCell?.selectFirst("img.userpicture")?.let { img ->
+            val avatarUrl = authorCell?.selectFirst("img.userpicture, img.rounded-circle")?.let { img ->
                 img.attr("abs:src").ifBlank { resolveUrl(baseUrl, img.attr("src")) }
             }?.takeIf { it.isNotBlank() }
 
-            val timeEl = row.selectFirst("td.created time, td.lastpost time, time[datetime]")
-            val isoAttr = timeEl?.attr("datetime")?.trim().orEmpty()
-            val timeText = timeEl?.text()?.trim()
-                ?.ifBlank { row.selectFirst("td.created, td.lastpost")?.text()?.trim() }
-                .orEmpty()
-            val epochMs = parseFlexibleTimestampMs(isoAttr, timeText)
+            // Moodle 4.5 Boost (`core/time_element`) renders `time#time-created-<id>` & `time#time-modified-<id>` with `data-timestamp`
+            val createdTimeEl = row.selectFirst("""time[id^="time-created-"]""")
+                ?: authorCell?.selectFirst("time[data-timestamp], time[datetime], time")
+                ?: row.selectFirst("td.created time, td.lastpost time, time[data-timestamp], time[datetime]")
+            val createdFallbackText = row.selectFirst("td.created")?.text()?.trim().orEmpty()
+            val createdEpochMs = parseTimeElementMs(createdTimeEl, createdFallbackText)
 
-            val repliesText = row.selectFirst("td.replies a, td.replies")?.text()?.trim().orEmpty()
+            val modifiedTimeEl = row.selectFirst("""time[id^="time-modified-"]""")
+                ?: row.selectFirst("td.lastpost time")
+                ?: row.select("time[data-timestamp], time[datetime]").getOrNull(1)
+            val modifiedFallbackText = row.selectFirst("td.lastpost")?.text()?.trim().orEmpty()
+            val modifiedEpochMs = parseTimeElementMs(modifiedTimeEl, modifiedFallbackText)
+                .takeIf { it > 0L }
+                ?: createdEpochMs
+
+            // Moodle 4.5 `discussion_list.mustache` omits `.replies` on the replies <td> (placed immediately after the last-post <td>)
+            val legacyRepliesEl = row.selectFirst("td.replies a, td.replies")
+            val repliesText = if (legacyRepliesEl != null) {
+                legacyRepliesEl.text().trim()
+            } else {
+                val lastPostCell = row.selectFirst("""time[id^="time-modified-"]""")?.closest("td")
+                    ?: authorCell?.nextElementSibling()
+                val boostRepliesCell = lastPostCell?.nextElementSibling()
+                // Prefer direct `<span>{{replies}}</span>` so unread pill `<span class="lead">` isn't merged
+                boostRepliesCell?.selectFirst("> span")?.text()?.trim()
+                    ?: boostRepliesCell?.text()?.trim().orEmpty()
+            }
             val replyCount = Regex("""\d+""").find(repliesText)?.value?.toIntOrNull() ?: 0
+            val fallbackTimeText = createdTimeEl?.text()?.trim().orEmpty().ifBlank { createdFallbackText }
 
             results.add(
                 ParsedAnnouncement(
@@ -493,9 +548,9 @@ object MoodleAnnouncementParsers {
                     subject = subject,
                     authorName = authorName,
                     authorAvatarUrl = avatarUrl,
-                    createdAtEpochMs = epochMs,
-                    modifiedAtEpochMs = epochMs,
-                    createdText = if (epochMs > 0L) formatEpochMs(epochMs) else timeText,
+                    createdAtEpochMs = createdEpochMs,
+                    modifiedAtEpochMs = modifiedEpochMs,
+                    createdText = if (createdEpochMs > 0L) formatEpochMs(createdEpochMs) else fallbackTimeText,
                     replyCount = replyCount,
                     isPinned = isPinned,
                     isLocked = isLocked,
@@ -536,17 +591,22 @@ object MoodleAnnouncementParsers {
             }
         }
 
-        val firstRaw = containers.first()!!
+        // Prefer explicit `.firstpost` / `.starter` marker (handles flat newest-first display mode)
+        val firstRaw = containers.firstOrNull { container ->
+            val own = ownPostElement(container)
+            own.hasClass("firstpost") || own.hasClass("starter") ||
+                own.selectFirst(".firstpost, .starter") != null
+        } ?: containers.first()!!
         val rootPostId = firstRaw.attr("data-post-id").toLongOrNull()
             ?: firstRaw.selectFirst("[data-post-id]")?.attr("data-post-id")?.toLongOrNull()
         val firstOwn = ownPostElement(firstRaw)
-        val mainBodyEl = firstOwn.selectFirst(".post-content-container, .posting.fullpost, .posting")
+        val mainBodyEl = firstOwn.selectFirst(POST_BODY_SELECTOR)
         val mainBodyHtml = mainBodyEl?.html()?.trim()
         val mainPreview = extractPlainPreview(mainBodyHtml.orEmpty())
         val mainAttachments = extractHtmlAttachments(firstOwn, baseUrl)
 
         val seenReplyIds = HashSet<Long>()
-        val replies = containers.drop(1).mapIndexedNotNull { idx, rawPost ->
+        val replies = containers.filter { it !== firstRaw }.mapIndexedNotNull { idx, rawPost ->
             val postId = rawPost.attr("data-post-id").toLongOrNull()
                 ?: rawPost.selectFirst("[data-post-id]")?.attr("data-post-id")?.toLongOrNull()
                 ?: (discussionId * 1000L + idx + 1L)
@@ -558,21 +618,19 @@ object MoodleAnnouncementParsers {
                 ?: (rootPostId ?: 0L)
 
             val post = ownPostElement(rawPost)
-            val bodyHtml = post.selectFirst(".post-content-container, .posting.fullpost, .posting")
+            val bodyHtml = post.selectFirst(POST_BODY_SELECTOR)
                 ?.html()?.trim()
                 ?: return@mapIndexedNotNull null
-            val subject = post.selectFirst("""[data-region-content="forum-post-core-subject"], h3, .subject""")
+            val subject = post.selectFirst("""[data-region-content="forum-post-core-subject"], h3, h2.post-subject, .subject""")
                 ?.text()?.trim().orEmpty()
-            val authorName = post.selectFirst("""header a[href*="user/view.php"], .author a, address a""")
+            val authorName = post.selectFirst("""header a[data-region="author-name"], header a[href*="user/view.php"], .author a, address a""")
                 ?.text()?.trim().orEmpty()
-            val avatarUrl = post.selectFirst("img.userpicture")?.let { img ->
+            val avatarUrl = post.selectFirst("""header img.rounded-circle, .author-image-container img.rounded-circle, img.userpicture""")?.let { img ->
                 img.attr("abs:src").ifBlank { resolveUrl(baseUrl, img.attr("src")) }
             }?.takeIf { it.isNotBlank() }
-            val timeEl = post.selectFirst("time[datetime], time")
-            val epochMs = parseFlexibleTimestampMs(
-                timeEl?.attr("datetime").orEmpty(),
-                timeEl?.text().orEmpty(),
-            )
+            val timeEl = post.selectFirst("time[data-timestamp], time[datetime], time")
+            val epochMs = parseTimeElementMs(timeEl)
+            val isPrivateReply = post.selectFirst(".privatereplyinfo") != null
             AnnouncementReply(
                 postId = postId,
                 subject = subject,
@@ -583,6 +641,7 @@ object MoodleAnnouncementParsers {
                 bodyHtml = bodyHtml,
                 attachments = extractHtmlAttachments(post, baseUrl),
                 parentPostId = parentPostId,
+                isPrivateReply = isPrivateReply,
             )
         }
 
@@ -595,22 +654,49 @@ object MoodleAnnouncementParsers {
     }
 
     private fun extractHtmlAttachments(post: Element, baseUrl: String): List<AnnouncementAttachment> {
-        val links = post.select(""".attachments a[href*="pluginfile.php"], a[href*="mod_forum/attachment"]""")
+        val results = mutableListOf<AnnouncementAttachment>()
         val seen = LinkedHashSet<String>()
-        return links.mapNotNull { link ->
+
+        fun normalizeDedupKey(url: String): String =
+            url.replace(Regex("(?i)([?&])forcedownload=1(&|$)"), "$1").trimEnd('?', '&')
+
+        val links = post.select(""".attachments a[href*="pluginfile.php"], a[href*="mod_forum/attachment"]""")
+        for (link in links) {
             val url = link.attr("abs:href").ifBlank { resolveUrl(baseUrl, link.attr("href")) }
-            if (url.isBlank() || !seen.add(url)) return@mapNotNull null
+            if (url.isBlank() || !seen.add(normalizeDedupKey(url))) continue
             val filename = link.text().trim()
                 .ifBlank { url.substringAfterLast('/').substringBefore('?') }
                 .ifBlank { "attachment" }
-            AnnouncementAttachment(
+            results += AnnouncementAttachment(
                 filename = filename,
                 fileSize = 0L,
                 fileUrl = url,
                 mimeType = inferMimeType(filename),
             )
         }
+
+        // Moodle 4.5 `forum_discussion_post.mustache` renders image attachments inside `.attachedimages > img`
+        val attachedImages = post.select(""".attachedimages img[src*="pluginfile.php"], .attachedimages img[src*="mod_forum/attachment"]""")
+        for (img in attachedImages) {
+            val url = img.attr("abs:src").ifBlank { resolveUrl(baseUrl, img.attr("src")) }
+            if (url.isBlank() || !seen.add(normalizeDedupKey(url))) continue
+            val fromPath = runCatching {
+                java.net.URLDecoder.decode(url.substringAfterLast('/').substringBefore('?'), "UTF-8")
+            }.getOrDefault(url.substringAfterLast('/').substringBefore('?')).trim()
+            val filename = fromPath.ifBlank { img.attr("alt").trim() }.ifBlank { "image" }
+            results += AnnouncementAttachment(
+                filename = filename,
+                fileSize = 0L,
+                fileUrl = url,
+                mimeType = inferMimeType(filename),
+            )
+        }
+
+        return results
     }
+
+    private const val POST_BODY_SELECTOR =
+        """[id^="post-content-"], .post-content-container, .post-message, .posting.fullpost, .posting"""
 
     fun extractPlainPreview(html: String, maxLength: Int = 200): String {
         if (html.isBlank()) return ""
@@ -874,6 +960,19 @@ object MoodleAnnouncementParsers {
             "mp4" -> "video/mp4"
             else -> "application/octet-stream"
         }
+    }
+
+    private fun parseTimeElementMs(timeEl: Element?, fallbackText: String = ""): Long {
+        if (timeEl != null) {
+            val dataTs = timeEl.attr("data-timestamp").trim().toLongOrNull()
+            if (dataTs != null && dataTs > 0L) {
+                return dataTs * 1000L
+            }
+            val iso = timeEl.attr("datetime").trim()
+            val text = timeEl.text().trim().ifBlank { fallbackText }
+            return parseFlexibleTimestampMs(iso, text)
+        }
+        return parseFlexibleTimestampMs("", fallbackText)
     }
 
     private fun parseFlexibleTimestampMs(isoDatetime: String, displayText: String): Long {

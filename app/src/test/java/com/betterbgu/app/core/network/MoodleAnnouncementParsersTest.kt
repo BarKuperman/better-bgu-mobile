@@ -417,4 +417,155 @@ class MoodleAnnouncementParsersTest {
         assertEquals(501L, detail.replies[0].postId)
         assertEquals(500L, detail.replies[0].parentPostId)
     }
+
+    @Test
+    fun `parses authentic Moodle 4_5 discussion_list mustache HTML with data-timestamp, locked-label, and Boost replies cell`() {
+        val html = """
+            <table class="table discussion-list generaltable">
+              <tbody>
+                <tr class="discussion pinned" data-region="discussion-list-item" data-discussionid="8801">
+                  <td class="p-0 text-center"></td>
+                  <th scope="row" class="topic p-0 align-middle">
+                    <div class="p-3 ps-0">
+                      <div class="d-flex">
+                        <a class="w-100 h-100 d-block" href="/moodle/mod/forum/discuss.php?d=8801" title="שאלה על תרגיל 2">שאלה על תרגיל 2</a>
+                      </div>
+                      <div>
+                        <span class="badge bg-danger text-white rounded" data-region="locked-label" hidden>Locked</span>
+                      </div>
+                    </div>
+                  </th>
+                  <td class="author align-middle px-3">
+                    <div class="d-flex">
+                      <div><img class="rounded-circle userpicture" src="/moodle/pluginfile.php/10/user/icon/f2"></div>
+                      <div class="author-info align-middle">
+                        <div class="mb-1 line-height-3 text-truncate">Noa Levi</div>
+                        <div class="line-height-3">
+                          <time id="time-created-8801" datetime="" data-timestamp="1763200000">15 נוב 2025</time>
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="text-start align-middle px-3">
+                    <div class="d-flex">
+                      <div class="author-info align-middle">
+                        <div class="mb-1 line-height-3 text-truncate">TA Dan</div>
+                        <div class="line-height-3">
+                          <a href="/moodle/mod/forum/discuss.php?d=8801#p9902">
+                            <time id="time-modified-8801" datetime="" data-timestamp="1763286400">16 נוב 2025</time>
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="p-0 text-center align-middle fit-content px-2">
+                    <span>4</span>
+                    <span class="lead"><a href="/moodle/mod/forum/discuss.php?d=8801#unread" class="badge">2</a></span>
+                  </td>
+                </tr>
+                <tr class="discussion" data-region="discussion-list-item" data-discussionid="8802">
+                  <td class="p-0 text-center"></td>
+                  <th scope="row" class="topic p-0 align-middle">
+                    <a href="/moodle/mod/forum/discuss.php?d=8802" title="נעול">נעול</a>
+                    <span class="badge bg-danger text-white rounded" data-region="locked-label">Locked</span>
+                  </th>
+                  <td class="author">
+                    <div class="author-info">
+                      <div class="text-truncate">Prof M</div>
+                      <time id="time-created-8802" datetime="" data-timestamp="1763100000">14 נוב 2025</time>
+                    </div>
+                  </td>
+                  <td class="text-start">
+                    <time id="time-modified-8802" datetime="" data-timestamp="1763100000">14 נוב 2025</time>
+                  </td>
+                  <td class="p-0 text-center"><span>0</span></td>
+                </tr>
+              </tbody>
+            </table>
+        """.trimIndent()
+
+        val items = MoodleAnnouncementParsers.parseForumDiscussionsHtml(
+            html = html,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/mod/forum/view.php?id=555",
+            courseId = 68800L,
+            forumCmId = 555L,
+        )
+
+        assertEquals(2, items.size)
+        val first = items[0]
+        assertEquals(8801L, first.discussionId)
+        assertTrue(first.isPinned)
+        assertFalse("hidden locked-label must NOT mark thread locked", first.isLocked)
+        assertEquals(1763200000_000L, first.createdAtEpochMs)
+        assertEquals(1763286400_000L, first.modifiedAtEpochMs)
+        assertEquals("Must extract replies count (4) without merging unread badge (2)", 4, first.replyCount)
+
+        val second = items[1]
+        assertEquals(8802L, second.discussionId)
+        assertTrue("visible locked-label must mark thread locked", second.isLocked)
+        assertEquals(0, second.replyCount)
+    }
+
+    @Test
+    fun `parses authentic Moodle 4_5 post mustache HTML with firstpost last, attachedimages, Boost avatar, Nested-v2, and private reply`() {
+        // Simulate flat newest-first order where reply appears BEFORE .firstpost.starter
+        val html = """
+            <article id="p202" class="forum-post-container mb-2" data-post-id="202">
+              <div class="d-flex border p-2 mb-2 forumpost" data-post-id="202">
+                <header>
+                  <div class="me-2"><img class="rounded-circle w-100" src="/moodle/pluginfile.php/9/user/icon/f1"></div>
+                  <h3 data-region-content="forum-post-core-subject">Re: Question</h3>
+                  <a href="/moodle/user/view.php?id=7">Prof Private</a>
+                  <time id="time-created-202" datetime="" data-timestamp="1763300000">16 נוב 2025</time>
+                  <div class="privatereplyinfo">This is a private reply</div>
+                </header>
+                <div class="post-message" id="post-content-202"><p>Private feedback for you</p></div>
+                <div class="attachedimages">
+                  <img src="/moodle/pluginfile.php/12/mod_forum/attachment/202/diagram.png" alt="diagram">
+                </div>
+              </div>
+            </article>
+            <article id="p201" class="forum-post-container mb-2" data-post-id="201">
+              <div class="d-flex border p-2 mb-2 forumpost firstpost starter" data-post-id="201">
+                <header><a data-region="author-name" href="/moodle/user/view.php?id=3">Student</a></header>
+                <div id="post-content-201" class="post-content-container"><p>Starter root body</p></div>
+              </div>
+            </article>
+        """.trimIndent()
+
+        val detail = MoodleAnnouncementParsers.parseDiscussionDetailHtml(
+            html = html,
+            baseUrl = "https://moodle.bgu.ac.il/moodle/mod/forum/discuss.php?d=77",
+            discussionId = 77L,
+        )
+
+        assertEquals("<p>Starter root body</p>", detail.bodyHtml)
+        assertEquals(1, detail.replies.size)
+        val reply = detail.replies[0]
+        assertEquals(202L, reply.postId)
+        assertEquals("Prof Private", reply.authorName)
+        assertEquals("https://moodle.bgu.ac.il/moodle/pluginfile.php/9/user/icon/f1", reply.authorAvatarUrl)
+        assertEquals(1763300000_000L, reply.createdAtEpochMs)
+        assertTrue(reply.isPrivateReply)
+        assertEquals(1, reply.attachments.size)
+        assertEquals("diagram.png", reply.attachments[0].filename)
+        assertEquals("image/png", reply.attachments[0].mimeType)
+    }
+
+    @Test
+    fun `parseDiscussionDetailJson parses isprivatereply and isdeleted flags`() {
+        val raw = """
+            {
+              "posts": [
+                {"id": 10, "hasparent": false, "parentid": null, "subject": "Q", "message": "<p>Root</p>", "timecreated": 1000, "author": {"fullname": "S"}},
+                {"id": 11, "hasparent": true, "parentid": 10, "subject": "Re: Q", "message": "<p>Private note</p>", "timecreated": 2000, "isprivatereply": true, "isdeleted": false, "author": {"fullname": "Prof"}}
+              ]
+            }
+        """.trimIndent()
+
+        val detail = MoodleAnnouncementParsers.parseDiscussionDetailJson(raw)
+        assertEquals(1, detail.replies.size)
+        assertTrue(detail.replies[0].isPrivateReply)
+        assertFalse(detail.replies[0].isDeleted)
+    }
 }

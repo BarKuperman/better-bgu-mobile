@@ -236,21 +236,17 @@ class CourseFileManager(
         partFile: File,
         onProgress: (Float) -> Unit,
     ): Long {
-        val isWebservicePlugin = remoteUrl.contains("webservice/pluginfile.php", ignoreCase = true)
-        if (isWebservicePlugin) {
-            val authedUrl = mobileClient.authenticatePluginFileUrl(remoteUrl)
+        val isMoodlePluginFile = mobileClient.toWebservicePluginFileUrl(remoteUrl) != null
+        if (isMoodlePluginFile) {
+            val authedUrl = mobileClient.authenticatePluginFileUrl(remoteUrl, forceRefreshToken = false)
             val attempt1 = runCatching {
                 streamToFile(authedUrl, expectedBytes, partFile, onProgress)
             }
             if (attempt1.isSuccess) return attempt1.getOrThrow()
 
             // Retry once with refreshed mobile token if first attempt failed
-            mobileClient.clearCachedToken()
-            val freshToken = runCatching { mobileClient.getOrAcquireToken(forceRefresh = true) }.getOrNull()
-            if (!freshToken.isNullOrBlank()) {
-                val baseNoToken = remoteUrl.replace(Regex("([?&])token=[^&]*"), "$1").trimEnd('?', '&')
-                val sep = if (baseNoToken.contains('?')) '&' else '?'
-                val retryUrl = "$baseNoToken${sep}token=$freshToken"
+            val retryUrl = mobileClient.authenticatePluginFileUrl(remoteUrl, forceRefreshToken = true)
+            if (retryUrl != authedUrl) {
                 val attempt2 = runCatching {
                     streamToFile(retryUrl, expectedBytes, partFile, onProgress)
                 }
@@ -258,12 +254,12 @@ class CourseFileManager(
             }
 
             // Fallback to cookie-authenticated pluginfile.php
-            val cookieUrl = remoteUrl.replace("/webservice/pluginfile.php", "/pluginfile.php", ignoreCase = true)
+            val cookieUrl = mobileClient.toCookiePluginFileUrl(remoteUrl)
             authManager.ensureSession()
             return streamToFile(cookieUrl, expectedBytes, partFile, onProgress)
         }
 
-        // Standard Moodle URL (HTML fallback `/mod/resource/view.php?id=...&redirect=1` or `/pluginfile.php`)
+        // Standard Moodle URL (HTML fallback `/mod/resource/view.php?id=...&redirect=1`)
         authManager.ensureSession()
         val firstAttempt = runCatching {
             streamToFile(remoteUrl, expectedBytes, partFile, onProgress)
@@ -281,6 +277,8 @@ class CourseFileManager(
         partFile: File,
         onProgress: (Float) -> Unit,
     ): Long {
+        val isHtmlFile = partFile.name.endsWith(".html.part", ignoreCase = true) ||
+            partFile.name.endsWith(".htm.part", ignoreCase = true)
         val request = Request.Builder().url(url).get().build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
@@ -288,10 +286,13 @@ class CourseFileManager(
             }
             val contentType = response.header("Content-Type").orEmpty()
             val finalUrl = response.request.url.toString()
-            if (contentType.contains("text/html", ignoreCase = true) &&
-                (finalUrl.contains("login", ignoreCase = true) || url.contains("pluginfile.php", ignoreCase = true))
-            ) {
-                throw IOException("Moodle returned an HTML login/error page instead of the file")
+            if (contentType.contains("text/html", ignoreCase = true)) {
+                val snippet = response.peekBody(2048).string()
+                val isLoginRedirect = finalUrl.contains("login", ignoreCase = true) ||
+                    com.betterbgu.app.core.network.MoodleParsers.isGuestOrLoginPage(finalUrl, snippet)
+                if (isLoginRedirect || (!isHtmlFile && url.contains("pluginfile.php", ignoreCase = true))) {
+                    throw IOException("Moodle returned an HTML login/error page instead of the file")
+                }
             }
             if (contentType.contains("application/json", ignoreCase = true) &&
                 !partFile.name.endsWith(".json.part", ignoreCase = true) &&

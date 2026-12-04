@@ -5,12 +5,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import java.net.URI
 import java.net.URLDecoder
 import java.util.Locale
@@ -84,6 +86,7 @@ object MoodleCourseFilesParsers {
     }
 
     private val idParamRegex = Regex("[?&]id=(\\d+)")
+    private val folderContentPathRegex = Regex("""/mod_folder/content/\d+(/.*)/[^/]+$""")
 
     fun parseCourseContentsJson(
         rawJson: String,
@@ -95,22 +98,52 @@ object MoodleCourseFilesParsers {
         val results = mutableListOf<ParsedCourseFile>()
         val seenIds = mutableSetOf<String>()
 
+        // Pass 1: Map Moodle 4.5 delegated subsections (`modname == "subsection"`) back to their parent section
+        val subsectionParents = mutableMapOf<Long, Pair<Int, String>>()
+        val hiddenSubsectionIds = mutableSetOf<Long>()
         for ((fallbackIdx, sectionElem) in sections.withIndex()) {
             val secObj = sectionElem as? JsonObject ?: continue
-            val sectionVisible = secObj.intField("uservisible") ?: secObj.intField("visible") ?: 1
-            if (sectionVisible == 0) continue
-
+            val sectionVisible = secObj.isVisibleField("uservisible") ?: secObj.isVisibleField("visible") ?: true
             val sectionNum = secObj.intField("section") ?: fallbackIdx
-            val rawSectionName = secObj.strField("name").orEmpty().trim()
-            val sectionName = rawSectionName.ifBlank {
-                if (sectionNum == 0) "General" else "Section $sectionNum"
+            val sectionName = cleanSectionName(secObj.strField("name"), sectionNum)
+            val modules = secObj["modules"] as? JsonArray ?: continue
+            for (modElem in modules) {
+                val modObj = modElem as? JsonObject ?: continue
+                if (!modObj.strField("modname").equals("subsection", ignoreCase = true)) continue
+                val instanceId = modObj.longField("instance") ?: continue
+                val modVisible = modObj.isVisibleField("uservisible") ?: modObj.isVisibleField("visible") ?: true
+                if (!sectionVisible || !modVisible) {
+                    hiddenSubsectionIds += instanceId
+                } else {
+                    subsectionParents[instanceId] = sectionNum to sectionName
+                }
+            }
+        }
+
+        for ((fallbackIdx, sectionElem) in sections.withIndex()) {
+            val secObj = sectionElem as? JsonObject ?: continue
+            val sectionVisible = secObj.isVisibleField("uservisible") ?: secObj.isVisibleField("visible") ?: true
+            if (!sectionVisible) continue
+
+            val rawSectionNum = secObj.intField("section") ?: fallbackIdx
+            val ownSectionName = cleanSectionName(secObj.strField("name"), rawSectionNum)
+            val isDelegatedSubsection = secObj.strField("component").equals("mod_subsection", ignoreCase = true)
+            val delegatedItemId = if (isDelegatedSubsection) secObj.longField("itemid") else null
+            if (delegatedItemId != null && delegatedItemId in hiddenSubsectionIds) continue
+
+            val parentInfo = delegatedItemId?.let { subsectionParents[it] }
+            val sectionNum = parentInfo?.first ?: rawSectionNum
+            val sectionName = if (parentInfo != null) {
+                "${parentInfo.second} › $ownSectionName"
+            } else {
+                ownSectionName
             }
 
             val modules = (secObj["modules"] as? JsonArray) ?: continue
             for (modElem in modules) {
                 val modObj = modElem as? JsonObject ?: continue
-                val modVisible = modObj.intField("uservisible") ?: modObj.intField("visible") ?: 1
-                if (modVisible == 0) continue
+                val modVisible = modObj.isVisibleField("uservisible") ?: modObj.isVisibleField("visible") ?: true
+                if (!modVisible) continue
 
                 val modName = modObj.strField("modname").orEmpty().lowercase(Locale.US)
                 if (modName !in SUPPORTED_MODNAMES) continue
@@ -122,9 +155,11 @@ object MoodleCourseFilesParsers {
 
                 when (modName) {
                     "resource" -> {
-                        val fileObj = contents?.firstOrNull {
-                            (it as? JsonObject)?.strField("type").equals("file", ignoreCase = true)
-                        } as? JsonObject ?: contents?.firstOrNull() as? JsonObject
+                        val contentObjs = contents?.mapNotNull { it as? JsonObject }.orEmpty()
+                        val fileCandidates = contentObjs.filter {
+                            it.strField("type").equals("file", ignoreCase = true)
+                        }.ifEmpty { contentObjs }
+                        val fileObj = fileCandidates.maxByOrNull { it.intField("sortorder") ?: 0 }
                         if (fileObj != null) {
                             val fileUrl = resolveUrl(baseUrl, fileObj.strField("fileurl").orEmpty())
                             if (fileUrl.isBlank()) continue
@@ -259,9 +294,16 @@ object MoodleCourseFilesParsers {
         val directItems = mutableListOf<ParsedCourseFile>()
         val folderStubs = mutableListOf<ParsedHtmlFolderStub>()
         val seenIds = mutableSetOf<String>()
+        val seenFolderCmIds = mutableSetOf<Long>()
 
-        val sectionElements = doc.select("li.section.main, div.course-section, section.course-section")
-        if (sectionElements.isEmpty()) {
+        val allSections = doc.select("li.section.main, div.course-section, section.course-section")
+        val topLevelSections = allSections.filter { el ->
+            !el.hasClass("delegated-section") &&
+                el.parents().none { parent ->
+                    parent.hasClass("section") && parent.hasClass("main")
+                }
+        }
+        if (topLevelSections.isEmpty()) {
             extractModulesFromContainer(
                 container = doc.body(),
                 sectionIndex = 0,
@@ -271,18 +313,18 @@ object MoodleCourseFilesParsers {
                 directItems = directItems,
                 folderStubs = folderStubs,
                 seenIds = seenIds,
+                seenFolderCmIds = seenFolderCmIds,
+                skipDelegatedSections = false,
             )
             return ParsedCourseHtmlFiles(directItems, folderStubs)
         }
 
-        sectionElements.forEachIndexed { idx, sectionEl ->
-            val sectionNum = sectionEl.attr("data-sectionid").toIntOrNull()
+        topLevelSections.forEachIndexed { idx, sectionEl ->
+            val sectionNum = sectionEl.attr("data-number").toIntOrNull()
+                ?: sectionEl.attr("data-sectionid").toIntOrNull()
                 ?: sectionEl.id().removePrefix("section-").toIntOrNull()
                 ?: idx
-            val rawHeading = sectionEl.selectFirst("h3.sectionname, .sectionname, .section-title")?.text().orEmpty().trim()
-            val sectionName = rawHeading.ifBlank {
-                if (sectionNum == 0) "General" else "Section $sectionNum"
-            }
+            val sectionName = extractHtmlSectionName(sectionEl, sectionNum)
             extractModulesFromContainer(
                 container = sectionEl,
                 sectionIndex = sectionNum,
@@ -292,14 +334,49 @@ object MoodleCourseFilesParsers {
                 directItems = directItems,
                 folderStubs = folderStubs,
                 seenIds = seenIds,
+                seenFolderCmIds = seenFolderCmIds,
+                skipDelegatedSections = true,
             )
+
+            // Process Moodle 4.5 nested delegated subsections with `"Parent › Subsection"` grouping
+            val delegatedSections = sectionEl.select("li.delegated-section, .delegated-section")
+            for (subEl in delegatedSections) {
+                val subNum = subEl.attr("data-number").toIntOrNull()
+                    ?: subEl.attr("data-sectionid").toIntOrNull()
+                    ?: sectionNum
+                val subName = extractHtmlSectionName(subEl, subNum)
+                extractModulesFromContainer(
+                    container = subEl,
+                    sectionIndex = sectionNum,
+                    sectionName = "$sectionName › $subName",
+                    baseUrl = baseUrl,
+                    courseId = courseId,
+                    directItems = directItems,
+                    folderStubs = folderStubs,
+                    seenIds = seenIds,
+                    seenFolderCmIds = seenFolderCmIds,
+                    skipDelegatedSections = false,
+                )
+            }
         }
 
         return ParsedCourseHtmlFiles(directItems, folderStubs)
     }
 
+    private fun extractHtmlSectionName(sectionEl: Element, sectionNum: Int): String {
+        val fromAttr = sectionEl.attr("data-sectionname").trim()
+        if (fromAttr.isNotBlank()) return fromAttr
+        val clone = sectionEl.clone().apply {
+            select(".delegated-section").remove()
+        }
+        val rawHeading = clone.selectFirst("h3.sectionname, .sectionname, .section-title")?.text().orEmpty().trim()
+        return rawHeading.ifBlank {
+            if (sectionNum == 0) "General" else "Section $sectionNum"
+        }
+    }
+
     private fun extractModulesFromContainer(
-        container: org.jsoup.nodes.Element,
+        container: Element,
         sectionIndex: Int,
         sectionName: String,
         baseUrl: String,
@@ -307,11 +384,48 @@ object MoodleCourseFilesParsers {
         directItems: MutableList<ParsedCourseFile>,
         folderStubs: MutableList<ParsedHtmlFolderStub>,
         seenIds: MutableSet<String>,
+        seenFolderCmIds: MutableSet<Long>,
+        skipDelegatedSections: Boolean,
     ) {
         val activities = container.select("li.activity.modtype_resource, li.activity.modtype_folder, li.activity.modtype_url")
         for (act in activities) {
+            if (skipDelegatedSections && act.parents().any { it != container && it.hasClass("delegated-section") }) {
+                continue
+            }
             val anchor = act.selectFirst("a[href*=/mod/resource/view.php], a[href*=/mod/folder/view.php], a[href*=/mod/url/view.php]")
-                ?: continue
+            if (anchor == null) {
+                // Moodle 4.5 FOLDER_DISPLAY_INLINE renders `.foldertree` directly on course/view.php without a view.php link
+                if (act.hasClass("modtype_folder")) {
+                    val inlineCmId = act.attr("data-id").toLongOrNull()
+                        ?: act.id().removePrefix("module-").toLongOrNull()
+                        ?: continue
+                    val inlineFolderName = act.selectFirst(".instancename")?.let { inst ->
+                        inst.clone().apply { select(".accesshide").remove() }.text().trim()
+                    }?.takeIf { it.isNotBlank() }
+                        ?: act.selectFirst(".foldertree .fp-filename, .filemanager .fp-filename")?.text()?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                        ?: "Folder #$inlineCmId"
+                    val inlineStub = ParsedHtmlFolderStub(
+                        courseId = courseId,
+                        sectionIndex = sectionIndex,
+                        sectionName = sectionName,
+                        moduleId = inlineCmId,
+                        folderName = inlineFolderName,
+                        folderUrl = "${baseUrl.trimEnd('/')}/mod/folder/view.php?id=$inlineCmId",
+                    )
+                    val inlineFiles = extractFolderLinksFromElement(
+                        root = act,
+                        baseUrl = baseUrl,
+                        stub = inlineStub,
+                    )
+                    for (file in inlineFiles) {
+                        if (seenIds.add(file.id)) {
+                            directItems += file
+                        }
+                    }
+                }
+                continue
+            }
             val href = anchor.absUrl("href").ifBlank { resolveUrl(baseUrl, anchor.attr("href")) }
             val cmId = extractCmId(href) ?: continue
             val rawName = anchor.selectFirst(".instancename")?.let { inst ->
@@ -346,14 +460,16 @@ object MoodleCourseFilesParsers {
                 }
 
                 act.hasClass("modtype_folder") || href.contains("/mod/folder/view.php") -> {
-                    folderStubs += ParsedHtmlFolderStub(
-                        courseId = courseId,
-                        sectionIndex = sectionIndex,
-                        sectionName = sectionName,
-                        moduleId = cmId,
-                        folderName = title,
-                        folderUrl = href,
-                    )
+                    if (seenFolderCmIds.add(cmId)) {
+                        folderStubs += ParsedHtmlFolderStub(
+                            courseId = courseId,
+                            sectionIndex = sectionIndex,
+                            sectionName = sectionName,
+                            moduleId = cmId,
+                            folderName = title,
+                            folderUrl = href,
+                        )
+                    }
                 }
 
                 act.hasClass("modtype_url") || href.contains("/mod/url/view.php") -> {
@@ -391,7 +507,16 @@ object MoodleCourseFilesParsers {
         stub: ParsedHtmlFolderStub,
     ): List<ParsedCourseFile> {
         val doc = Jsoup.parse(html, baseUrl)
-        val links = doc.select("a[href*=pluginfile.php]")
+        return extractFolderLinksFromElement(doc.body(), baseUrl, stub)
+    }
+
+    private fun extractFolderLinksFromElement(
+        root: Element,
+        baseUrl: String,
+        stub: ParsedHtmlFolderStub,
+    ): List<ParsedCourseFile> {
+        val scopedLinks = root.select(".foldertree a[href*=pluginfile.php], .filemanager a[href*=pluginfile.php]")
+        val links = if (scopedLinks.isNotEmpty()) scopedLinks else root.select("a[href*=pluginfile.php]")
         val results = mutableListOf<ParsedCourseFile>()
         val seen = mutableSetOf<String>()
 
@@ -405,18 +530,24 @@ object MoodleCourseFilesParsers {
                 ?: extractFilenameFromUrl(cleanHref)
             if (filename.isBlank()) continue
 
-            val stableId = buildStableId(stub.courseId, stub.moduleId, "/", filename)
+            val cleanSubpath = normalizeSubpath(extractFolderSubpathFromUrl(cleanHref))
+            val stableId = buildStableId(stub.courseId, stub.moduleId, cleanSubpath, filename)
             if (seen.add(stableId)) {
+                val displayInFolder = if (cleanSubpath != "/") {
+                    "${cleanSubpath.trimStart('/')}$filename"
+                } else {
+                    filename
+                }
                 results += ParsedCourseFile(
                     id = stableId,
                     courseId = stub.courseId,
                     sectionIndex = stub.sectionIndex,
                     sectionName = stub.sectionName,
                     moduleId = stub.moduleId,
-                    moduleName = filename,
+                    moduleName = displayInFolder,
                     itemType = CourseFileItemType.FOLDER_FILE,
                     folderName = stub.folderName,
-                    folderSubpath = null,
+                    folderSubpath = cleanSubpath.takeIf { it != "/" },
                     filename = filename,
                     mimeType = inferMimeType(filename, null),
                     fileSizeBytes = 0L,
@@ -528,6 +659,19 @@ object MoodleCourseFilesParsers {
         }.getOrDefault(url)
     }
 
+    private fun cleanSectionName(rawName: String?, sectionNum: Int): String {
+        val cleaned = rawName?.takeIf { it.isNotBlank() }?.let { Jsoup.parse(it).text().trim() }.orEmpty()
+        return cleaned.ifBlank {
+            if (sectionNum == 0) "General" else "Section $sectionNum"
+        }
+    }
+
+    private fun extractFolderSubpathFromUrl(url: String): String {
+        val noQuery = url.substringBefore('?').substringBefore('#')
+        val rawPath = folderContentPathRegex.find(noQuery)?.groupValues?.getOrNull(1) ?: return "/"
+        return runCatching { URLDecoder.decode(rawPath, "UTF-8") }.getOrDefault(rawPath)
+    }
+
     private fun extractFilenameFromUrl(url: String): String {
         val noQuery = url.substringBefore('?').substringBefore('#')
         val raw = noQuery.substringAfterLast('/', "")
@@ -556,6 +700,11 @@ object MoodleCourseFilesParsers {
     private fun JsonObject.longField(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 
     private fun JsonObject.intField(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+
+    private fun JsonObject.isVisibleField(key: String): Boolean? {
+        val prim = this[key] as? JsonPrimitive ?: return null
+        return prim.booleanOrNull ?: prim.intOrNull?.let { it != 0 }
+    }
 
     private val SUPPORTED_MODNAMES = setOf("resource", "folder", "url")
 }

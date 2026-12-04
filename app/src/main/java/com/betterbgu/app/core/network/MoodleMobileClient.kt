@@ -150,6 +150,26 @@ class MoodleMobileClient(
         page: Int = 0,
         perPage: Int = 25,
     ): List<ParsedAnnouncement> {
+        return getForumDiscussionsWithWarnings(
+            forumId = forumId,
+            forumCmId = forumCmId,
+            courseId = courseId,
+            page = page,
+            perPage = perPage,
+        ).discussions
+    }
+
+    /**
+     * Fetches a page of discussions along with the count of Moodle `warnings` (e.g., hidden Q&A/group items)
+     * so pagination `hasMore` stays accurate when Moodle skips invisible items on a full page.
+     */
+    suspend fun getForumDiscussionsWithWarnings(
+        forumId: Long,
+        forumCmId: Long,
+        courseId: Long,
+        page: Int = 0,
+        perPage: Int = 25,
+    ): ParsedForumDiscussionsPage {
         val rawJson = callRestFunction(
             wsFunction = FN_GET_FORUM_DISCUSSIONS,
             params = listOf(
@@ -160,7 +180,7 @@ class MoodleMobileClient(
             ),
             requestSummary = "courseId=$courseId, forumId=$forumId, page=$page, perPage=$perPage",
         )
-        return MoodleAnnouncementParsers.parseForumDiscussionsJson(
+        return MoodleAnnouncementParsers.parseForumDiscussionsPageJson(
             rawJson = rawJson,
             courseId = courseId,
             forumId = forumId,
@@ -209,16 +229,56 @@ class MoodleMobileClient(
     }
 
     /**
-     * Appends `token=<wstoken>` to Moodle `webservice/pluginfile.php` URLs for authenticated downloads/images.
+     * Normalizes Moodle `/pluginfile.php/` URLs (such as `mod_forum_get_discussion_posts`
+     * `stored_file_exporter` attachments) to `/webservice/pluginfile.php/` and appends `token=<wstoken>`.
      */
-    suspend fun authenticatePluginFileUrl(url: String): String {
-        if (url.isBlank() || !url.contains("webservice/pluginfile.php", ignoreCase = true)) {
-            return url
+    suspend fun authenticatePluginFileUrl(
+        url: String,
+        forceRefreshToken: Boolean = false,
+    ): String {
+        if (url.isBlank()) return url
+        val wsUrl = toWebservicePluginFileUrl(url) ?: return url
+        if (!forceRefreshToken && wsUrl.contains("token=", ignoreCase = true)) return wsUrl
+        if (forceRefreshToken) {
+            cachedToken = null
         }
-        if (url.contains("token=", ignoreCase = true)) return url
-        val token = runCatching { getOrAcquireToken(forceRefresh = false) }.getOrNull() ?: return url
-        val separator = if (url.contains("?")) "&" else "?"
-        return "$url${separator}token=$token"
+        val token = runCatching { getOrAcquireToken(forceRefresh = forceRefreshToken) }.getOrNull() ?: return wsUrl
+        val stripped = stripQueryParam(wsUrl, "token")
+        val separator = if (stripped.contains("?")) "&" else "?"
+        return "$stripped${separator}token=$token"
+    }
+
+    /**
+     * Converts either a `/pluginfile.php/...` URL on this Moodle base URL or an existing
+     * `/webservice/pluginfile.php/...` URL into its `/webservice/pluginfile.php/...` form.
+     * Returns `null` if [url] is not a Moodle pluginfile URL.
+     */
+    fun toWebservicePluginFileUrl(url: String): String? {
+        if (url.isBlank()) return null
+        if (url.contains("/webservice/pluginfile.php", ignoreCase = true)) return url
+        if (!url.contains("/pluginfile.php", ignoreCase = true)) return null
+        val isOwnMoodleHost = url.startsWith(normalizedBaseUrl, ignoreCase = true) ||
+            runCatching {
+                java.net.URI(url).host.equals(java.net.URI(normalizedBaseUrl).host, ignoreCase = true)
+            }.getOrDefault(false)
+        if (!isOwnMoodleHost) return null
+        return url.replaceFirst(Regex("(?i)/pluginfile\\.php"), "/webservice/pluginfile.php")
+    }
+
+    /**
+     * Converts a `/webservice/pluginfile.php/...` URL (with optional `token=`) to a cookie-authenticated
+     * `/pluginfile.php/...` URL for MoodleSession fallback downloads.
+     */
+    fun toCookiePluginFileUrl(url: String): String {
+        val withoutToken = stripQueryParam(url, "token")
+        return withoutToken.replaceFirst(Regex("(?i)/webservice/pluginfile\\.php"), "/pluginfile.php")
+    }
+
+    private fun stripQueryParam(url: String, paramName: String): String {
+        val cleaned = url.replace(Regex("(?i)([?&])$paramName=[^&#]*"), "$1")
+            .replace("?&", "?")
+            .replace("&&", "&")
+        return cleaned.trimEnd('?', '&')
     }
 
     fun clearCachedToken() {

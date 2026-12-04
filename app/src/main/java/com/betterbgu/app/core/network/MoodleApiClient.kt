@@ -662,7 +662,7 @@ class MoodleApiClient(
         val mobile = mobileClient
         if (mobile != null && forumId > 0L) {
             try {
-                val items = mobile.getForumDiscussions(
+                val pageResult = mobile.getForumDiscussionsWithWarnings(
                     forumId = forumId,
                     forumCmId = forumCmId,
                     courseId = courseId,
@@ -670,8 +670,8 @@ class MoodleApiClient(
                     perPage = perPage,
                 )
                 return ForumDiscussionsPageResult(
-                    discussions = items,
-                    hasMore = items.size >= perPage,
+                    discussions = pageResult.discussions,
+                    hasMore = (pageResult.discussions.size + pageResult.warningsCount) >= perPage,
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {

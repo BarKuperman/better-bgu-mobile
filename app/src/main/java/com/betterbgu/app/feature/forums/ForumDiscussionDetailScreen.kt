@@ -62,6 +62,7 @@ import com.betterbgu.app.core.repository.ForumSyncRules
 import com.betterbgu.app.core.repository.ThreadedForumReply
 import com.betterbgu.app.feature.announcements.AttachmentCard
 import com.betterbgu.app.feature.announcements.HtmlBlocksRenderer
+import com.betterbgu.app.feature.announcements.PrivateReplyPill
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
 import com.betterbgu.app.ui.theme.BidiText
 
@@ -498,6 +499,10 @@ private fun ThreadedReplyCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+
+                if (reply.isPrivateReply) {
+                    PrivateReplyPill()
                 }
 
                 if (replyBlocks.isNotEmpty()) {

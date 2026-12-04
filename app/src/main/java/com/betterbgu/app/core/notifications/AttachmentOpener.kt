@@ -6,7 +6,9 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.betterbgu.app.core.download.FilenameSanitizer
 import com.betterbgu.app.core.network.AnnouncementAttachment
+import com.betterbgu.app.core.network.MoodleAuthManager
 import com.betterbgu.app.core.network.MoodleMobileClient
+import com.betterbgu.app.core.network.MoodleParsers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -15,13 +17,15 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Downloads Moodle announcement attachments using authenticated OkHttp + wstoken
+ * Downloads Moodle announcement/forum attachments using authenticated OkHttp
+ * (normalizing `/pluginfile.php/` → `/webservice/pluginfile.php/?token=...` with cookie fallback)
  * into `cacheDir/announcement_attachments/` and opens them via FileProvider ACTION_VIEW.
  */
 class AttachmentOpener(
     private val context: Context,
     private val httpClient: OkHttpClient,
     private val mobileClient: MoodleMobileClient,
+    private val authManager: MoodleAuthManager,
 ) {
     suspend fun downloadAndOpen(
         activityContext: Context,
@@ -32,20 +36,29 @@ class AttachmentOpener(
             val dir = File(context.cacheDir, "announcement_attachments").apply { mkdirs() }
             val safeName = FilenameSanitizer.sanitize(attachment.filename, maxLength = 100, fallback = "attachment")
             val targetFile = File(dir, "${discussionId}_$safeName")
+            val isHtmlAttachment = safeName.endsWith(".html", ignoreCase = true) ||
+                safeName.endsWith(".htm", ignoreCase = true)
+
+            if (targetFile.exists() && !isHtmlAttachment && looksLikeCachedHtmlError(targetFile)) {
+                targetFile.delete()
+            }
 
             if (!targetFile.exists() || targetFile.length() == 0L) {
-                val url = mobileClient.authenticatePluginFileUrl(attachment.fileUrl)
-                val request = Request.Builder().url(url).get().build()
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("Failed to download attachment (HTTP ${response.code})")
+                val partFile = File(dir, "${targetFile.name}.part")
+                if (partFile.exists()) partFile.delete()
+                try {
+                    downloadWithAuthFallback(
+                        rawUrl = attachment.fileUrl,
+                        partFile = partFile,
+                        isHtmlAttachment = isHtmlAttachment,
+                    )
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!partFile.renameTo(targetFile)) {
+                        partFile.copyTo(targetFile, overwrite = true)
+                        partFile.delete()
                     }
-                    val body = response.body ?: throw IOException("Empty attachment response")
-                    body.byteStream().use { input ->
-                        targetFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
+                } finally {
+                    if (partFile.exists()) partFile.delete()
                 }
             }
 
@@ -74,5 +87,109 @@ class AttachmentOpener(
             }
             targetFile
         }
+    }
+
+    private suspend fun downloadWithAuthFallback(
+        rawUrl: String,
+        partFile: File,
+        isHtmlAttachment: Boolean,
+    ) {
+        val isMoodlePluginFile = mobileClient.toWebservicePluginFileUrl(rawUrl) != null
+        if (isMoodlePluginFile) {
+            val authedUrl = mobileClient.authenticatePluginFileUrl(rawUrl, forceRefreshToken = false)
+            if (runCatching { streamValidated(authedUrl, partFile, isHtmlAttachment) }.isSuccess) {
+                return
+            }
+
+            val refreshedUrl = mobileClient.authenticatePluginFileUrl(rawUrl, forceRefreshToken = true)
+            if (refreshedUrl != authedUrl &&
+                runCatching { streamValidated(refreshedUrl, partFile, isHtmlAttachment) }.isSuccess
+            ) {
+                return
+            }
+
+            val cookieUrl = mobileClient.toCookiePluginFileUrl(rawUrl)
+            authManager.ensureSession()
+            if (runCatching { streamValidated(cookieUrl, partFile, isHtmlAttachment) }.isSuccess) {
+                return
+            }
+            authManager.invalidateCachedSesskey()
+            authManager.ensureSession()
+            streamValidated(cookieUrl, partFile, isHtmlAttachment)
+            return
+        }
+
+        // Non-pluginfile Moodle or external URL
+        authManager.ensureSession()
+        if (runCatching { streamValidated(rawUrl, partFile, isHtmlAttachment) }.isSuccess) {
+            return
+        }
+        authManager.invalidateCachedSesskey()
+        authManager.ensureSession()
+        streamValidated(rawUrl, partFile, isHtmlAttachment)
+    }
+
+    private fun streamValidated(
+        url: String,
+        partFile: File,
+        isHtmlAttachment: Boolean,
+    ) {
+        val request = Request.Builder().url(url).get().build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Failed to download attachment (HTTP ${response.code})")
+            }
+            val contentType = response.header("Content-Type").orEmpty()
+            val finalUrl = response.request.url.toString()
+            if (contentType.contains("text/html", ignoreCase = true)) {
+                val snippet = response.peekBody(2048).string()
+                if (!isHtmlAttachment ||
+                    finalUrl.contains("login", ignoreCase = true) ||
+                    MoodleParsers.isGuestOrLoginPage(finalUrl, snippet)
+                ) {
+                    throw IOException("Moodle returned an HTML login/error page instead of the attachment")
+                }
+            }
+            if (contentType.contains("application/json", ignoreCase = true) &&
+                !partFile.name.endsWith(".json.part", ignoreCase = true) &&
+                !partFile.name.endsWith(".ipynb.part", ignoreCase = true)
+            ) {
+                val snippet = response.peekBody(512).string()
+                if (snippet.contains("\"errorcode\"", ignoreCase = true) ||
+                    snippet.contains("\"exception\"", ignoreCase = true)
+                ) {
+                    throw IOException("Moodle REST error while downloading attachment")
+                }
+            }
+            val body = response.body ?: throw IOException("Empty attachment response")
+            var written = 0L
+            body.byteStream().use { input ->
+                partFile.outputStream().use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        written += read
+                    }
+                    output.flush()
+                }
+            }
+            if (written == 0L) {
+                throw IOException("Downloaded attachment was empty")
+            }
+        }
+    }
+
+    private fun looksLikeCachedHtmlError(file: File): Boolean {
+        return runCatching {
+            val head = file.inputStream().use { input ->
+                val buf = ByteArray(128)
+                val n = input.read(buf)
+                if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8).trimStart()
+            }
+            head.startsWith("<!DOCTYPE html", ignoreCase = true) ||
+                head.startsWith("<html", ignoreCase = true)
+        }.getOrDefault(false)
     }
 }
