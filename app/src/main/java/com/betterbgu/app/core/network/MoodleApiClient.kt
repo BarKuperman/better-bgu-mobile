@@ -784,6 +784,265 @@ class MoodleApiClient(
         }
     }
 
+    /**
+     * Batch-fetches assignments across multiple courses in 1 Mobile REST call.
+     */
+    suspend fun fetchAssignmentsBatch(courseIds: List<Long>): List<ParsedAssignment>? {
+        val mobile = mobileClient ?: return null
+        if (courseIds.isEmpty()) return emptyList()
+        return try {
+            mobile.getAssignmentsByCourses(courseIds)
+        } catch (err: Exception) {
+            mobile.logFailure(
+                error = err,
+                fallbackEndpoint = MoodleMobileClient.FN_GET_ASSIGNMENTS,
+                requestSummary = "batch courseIds=${courseIds.take(15)}",
+                usedFallback = false,
+            )
+            null
+        }
+    }
+
+    /**
+     * Fetches assignments for a course (Mobile REST primary, `/course/view.php` HTML fallback).
+     */
+    suspend fun fetchCourseAssignments(
+        courseId: Long,
+        courseName: String,
+    ): CourseAssignmentsFetchResult {
+        val mobile = mobileClient
+        if (mobile != null) {
+            try {
+                val assignments = mobile.getAssignmentsByCourses(listOf(courseId))
+                    .filter { it.courseId == courseId }
+                return CourseAssignmentsFetchResult(
+                    assignments = assignments,
+                    usedHtmlFallback = false,
+                )
+            } catch (restError: Exception) {
+                return try {
+                    val fallback = fetchCourseAssignmentsHtml(courseId, courseName)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_ASSIGNMENTS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = true,
+                    )
+                    CourseAssignmentsFetchResult(
+                        assignments = fallback,
+                        usedHtmlFallback = true,
+                    )
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_ASSIGNMENTS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+        return CourseAssignmentsFetchResult(
+            assignments = fetchCourseAssignmentsHtml(courseId, courseName),
+            usedHtmlFallback = true,
+        )
+    }
+
+    /**
+     * Fetches submission status, grade & TA feedback for one assignment (REST primary, `/mod/assign/view.php` fallback).
+     */
+    suspend fun fetchAssignmentSubmissionStatus(
+        assignId: Long,
+        cmId: Long,
+    ): ParsedAssignmentStatus {
+        val mobile = mobileClient
+        if (mobile != null && assignId > 0L) {
+            try {
+                return mobile.getAssignmentSubmissionStatus(assignId)
+            } catch (restError: Exception) {
+                if (cmId <= 0L) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_SUBMISSION_STATUS,
+                        requestSummary = "assignId=$assignId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
+                return try {
+                    val fallback = fetchAssignmentDetailHtml(cmId)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_SUBMISSION_STATUS,
+                        requestSummary = "assignId=$assignId, cmId=$cmId",
+                        usedFallback = true,
+                    )
+                    fallback
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_SUBMISSION_STATUS,
+                        requestSummary = "assignId=$assignId, cmId=$cmId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+        if (cmId <= 0L) {
+            throw IOException("Missing course module ID for assignment HTML fallback")
+        }
+        return fetchAssignmentDetailHtml(cmId)
+    }
+
+    /**
+     * Fetches all grade items & categories for a course (REST primary, `/grade/report/user/index.php` HTML fallback).
+     */
+    suspend fun fetchCourseGrades(
+        courseId: Long,
+        courseName: String,
+    ): CourseGradesFetchResult {
+        val mobile = mobileClient
+        if (mobile != null) {
+            try {
+                val items = mobile.getCourseGradeItems(courseId = courseId, courseName = courseName)
+                return CourseGradesFetchResult(
+                    items = items,
+                    usedHtmlFallback = false,
+                )
+            } catch (restError: Exception) {
+                return try {
+                    val fallback = fetchCourseGradesHtml(courseId, courseName)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_GRADE_ITEMS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = true,
+                    )
+                    CourseGradesFetchResult(
+                        items = fallback,
+                        usedHtmlFallback = true,
+                    )
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_GRADE_ITEMS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+        return CourseGradesFetchResult(
+            items = fetchCourseGradesHtml(courseId, courseName),
+            usedHtmlFallback = true,
+        )
+    }
+
+    /**
+     * Fetches all enrolled courses' overall grades in 1 Mobile REST call (`gradereport_overview_get_course_grades`).
+     */
+    suspend fun fetchOverviewCourseGrades(): List<ParsedCourseGradeOverview> {
+        val mobile = mobileClient ?: throw IOException("Mobile REST client unavailable")
+        return try {
+            mobile.getOverviewCourseGrades()
+        } catch (err: Exception) {
+            mobile.logFailure(
+                error = err,
+                fallbackEndpoint = MoodleMobileClient.FN_GET_OVERVIEW_GRADES,
+                requestSummary = "overviewGrades",
+                usedFallback = false,
+            )
+            throw err
+        }
+    }
+
+    private suspend fun fetchCourseAssignmentsHtml(
+        courseId: Long,
+        courseName: String,
+    ): List<ParsedAssignment> {
+        val url = "$normalizedBaseUrl/course/view.php?id=$courseId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch course page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleAssignmentsGradesParsers.parseCourseAssignmentsFromHtml(
+                            html = html,
+                            baseUrl = finalUrl,
+                            courseId = courseId,
+                            courseName = courseName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchAssignmentDetailHtml(cmId: Long): ParsedAssignmentStatus {
+        val url = "$normalizedBaseUrl/mod/assign/view.php?id=$cmId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch assignment page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleAssignmentsGradesParsers.parseAssignmentDetailFromHtml(
+                            html = html,
+                            baseUrl = finalUrl,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchCourseGradesHtml(
+        courseId: Long,
+        courseName: String,
+    ): List<ParsedGradeItem> {
+        val url = "$normalizedBaseUrl/grade/report/user/index.php?id=$courseId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch course grades page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleAssignmentsGradesParsers.parseCourseGradesFromHtml(
+                            html = html,
+                            courseId = courseId,
+                            courseName = courseName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     private fun deduplicatePreservingOrder(lectures: List<ParsedLecture>): List<ParsedLecture> {
         val seen = LinkedHashMap<Long, ParsedLecture>(lectures.size)
         for (lecture in lectures) {
@@ -818,5 +1077,15 @@ data class CourseForumsFetchResult(
 data class ForumDiscussionsPageResult(
     val discussions: List<ParsedAnnouncement>,
     val hasMore: Boolean,
+    val usedHtmlFallback: Boolean,
+)
+
+data class CourseAssignmentsFetchResult(
+    val assignments: List<ParsedAssignment>,
+    val usedHtmlFallback: Boolean,
+)
+
+data class CourseGradesFetchResult(
+    val items: List<ParsedGradeItem>,
     val usedHtmlFallback: Boolean,
 )

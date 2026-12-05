@@ -2,10 +2,13 @@ package com.betterbgu.app.core.repository
 
 import com.betterbgu.app.core.database.AnnouncementEntity
 import com.betterbgu.app.core.database.AppDatabase
+import com.betterbgu.app.core.database.AssignmentEntity
 import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.database.CourseForumEntity
+import com.betterbgu.app.core.database.CourseGradeItemEntity
+import com.betterbgu.app.core.database.CourseGradeSummaryEntity
 import com.betterbgu.app.core.database.ForumDiscussionEntity
 import com.betterbgu.app.core.database.ForumNotifyMode
 import com.betterbgu.app.core.database.LectureEntity
@@ -15,6 +18,8 @@ import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.MoodleApiClient
 import com.betterbgu.app.core.network.ParsedAnnouncement
+import com.betterbgu.app.core.network.ParsedAssignment
+import com.betterbgu.app.core.network.ParsedAssignmentStatus
 import com.betterbgu.app.core.network.ParsedForumInfo
 import com.betterbgu.app.core.network.ResolvedVideoSources
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
@@ -158,7 +163,27 @@ class MoodleRepository(
     private val courseFileDao = database.courseFileDao()
     private val courseForumDao = database.courseForumDao()
     private val forumDiscussionDao = database.forumDiscussionDao()
+    private val assignmentDao = database.assignmentDao()
+    private val courseGradeDao = database.courseGradeDao()
     private val json = Json { ignoreUnknownKeys = true }
+
+    fun observeAssignmentsForCourse(courseId: Long): Flow<List<AssignmentEntity>> =
+        assignmentDao.observeByCourse(courseId)
+
+    fun observeAllAssignments(): Flow<List<AssignmentEntity>> =
+        assignmentDao.observeAll()
+
+    fun observeAssignment(assignId: Long): Flow<AssignmentEntity?> =
+        assignmentDao.observeById(assignId)
+
+    fun observeGradeItemsForCourse(courseId: Long): Flow<List<CourseGradeItemEntity>> =
+        courseGradeDao.observeItemsByCourse(courseId)
+
+    fun observeGradeSummaryForCourse(courseId: Long): Flow<CourseGradeSummaryEntity?> =
+        courseGradeDao.observeSummaryByCourse(courseId)
+
+    fun observeAllGradeSummaries(): Flow<List<CourseGradeSummaryEntity>> =
+        courseGradeDao.observeAllSummaries()
 
     fun observeCourses(classification: CourseClassification): Flow<List<CourseEntity>> {
         return when (classification) {
@@ -937,9 +962,328 @@ class MoodleRepository(
     }
 
     /**
+     * Refreshes assignments for a course (1 batch call) and optionally refreshes submission statuses
+     * with bounded concurrency (3).
+     */
+    suspend fun refreshCourseAssignments(
+        courseId: Long,
+        refreshStatuses: Boolean = true,
+        forceAllStatuses: Boolean = false,
+    ): Result<CourseAssignmentsRefreshSummary> = runCatching {
+        val course = courseDao.getCourseById(courseId)
+        val courseName = course?.fullname.orEmpty()
+        val fetched = apiClient.fetchCourseAssignments(courseId = courseId, courseName = courseName)
+        val now = System.currentTimeMillis()
+        val existingById = assignmentDao.getByCourseOnce(courseId).associateBy { it.assignId }
+        val existingByCmId = existingById.values.filter { it.cmId > 0L }.associateBy { it.cmId }
+
+        val merged = fetched.assignments.map { parsed ->
+            val prev = existingById[parsed.assignId] ?: existingByCmId[parsed.cmId]
+            mergeAssignmentEntity(
+                parsed = parsed,
+                prev = prev,
+                fallbackCourseName = courseName,
+                nowMs = now,
+            )
+        }
+
+        if (merged.isEmpty()) {
+            assignmentDao.deleteAllForCourse(courseId)
+        } else {
+            assignmentDao.upsertAll(merged)
+            assignmentDao.deleteMissingForCourse(courseId, merged.map { it.assignId })
+        }
+
+        if (refreshStatuses && merged.isNotEmpty()) {
+            val toRefresh = merged.filter { item ->
+                forceAllStatuses ||
+                    item.statusSyncedAt <= 0L ||
+                    !item.isGraded ||
+                    item.effectiveDueDateMs > now - 14L * 24L * 60L * 60L * 1000L
+            }
+            refreshAssignmentStatusesBounded(toRefresh)
+        }
+
+        CourseAssignmentsRefreshSummary(
+            totalCount = merged.size,
+            usedHtmlFallback = fetched.usedHtmlFallback,
+        )
+    }
+
+    /**
+     * Refreshes submission status, extensions, submitted files, grade, and TA feedback for one assignment.
+     */
+    suspend fun refreshAssignmentDetail(assignId: Long): Result<AssignmentEntity> = runCatching {
+        val current = assignmentDao.getById(assignId)
+            ?: throw IllegalStateException("Assignment #$assignId not found in cache")
+        val status = apiClient.fetchAssignmentSubmissionStatus(
+            assignId = current.assignId,
+            cmId = current.cmId,
+        )
+        val now = System.currentTimeMillis()
+        val updated = applyAssignmentStatus(current, status, now)
+        assignmentDao.upsert(updated)
+        updated
+    }
+
+    /**
+     * Batch-fetches assignments across multiple courses in 1 Mobile REST call (used by global Upcoming Deadlines).
+     */
+    suspend fun refreshAllAssignmentsBatch(
+        courseIds: List<Long>,
+        refreshOpenStatuses: Boolean = true,
+    ): Result<Int> = runCatching {
+        if (courseIds.isEmpty()) return@runCatching 0
+        val coursesById = courseDao.getAllCoursesOnce().associateBy { it.id }
+        val batch = apiClient.fetchAssignmentsBatch(courseIds)
+            ?: throw IllegalStateException("Failed to fetch assignments from Moodle Mobile API")
+        val now = System.currentTimeMillis()
+        val existingAll = assignmentDao.getAllOnce()
+        val existingById = existingAll.associateBy { it.assignId }
+        val existingByCmId = existingAll.filter { it.cmId > 0L }.associateBy { it.cmId }
+
+        val byCourse = batch.groupBy { it.courseId }
+        val allMerged = mutableListOf<AssignmentEntity>()
+        for (cid in courseIds) {
+            val fallbackName = coursesById[cid]?.fullname.orEmpty()
+            val remoteForCourse = byCourse[cid].orEmpty()
+            val mergedForCourse = remoteForCourse.map { parsed ->
+                val prev = existingById[parsed.assignId] ?: existingByCmId[parsed.cmId]
+                mergeAssignmentEntity(
+                    parsed = parsed,
+                    prev = prev,
+                    fallbackCourseName = fallbackName,
+                    nowMs = now,
+                )
+            }
+            if (mergedForCourse.isEmpty()) {
+                assignmentDao.deleteAllForCourse(cid)
+            } else {
+                assignmentDao.upsertAll(mergedForCourse)
+                assignmentDao.deleteMissingForCourse(cid, mergedForCourse.map { it.assignId })
+            }
+            allMerged += mergedForCourse
+        }
+
+        if (refreshOpenStatuses && allMerged.isNotEmpty()) {
+            // Prioritize upcoming / recently-due / never-synced assignments for status checks
+            val statusTargets = allMerged.filter { item ->
+                !item.isGraded && (
+                    item.statusSyncedAt <= 0L ||
+                        item.effectiveDueDateMs == 0L ||
+                        item.effectiveDueDateMs >= now - 10L * 24L * 60L * 60L * 1000L
+                    )
+            }.take(30)
+            refreshAssignmentStatusesBounded(statusTargets)
+        }
+        allMerged.size
+    }
+
+    private suspend fun refreshAssignmentStatusesBounded(items: List<AssignmentEntity>) = coroutineScope {
+        if (items.isEmpty()) return@coroutineScope
+        val sem = Semaphore(permits = 3)
+        val now = System.currentTimeMillis()
+        val updated = items.map { item ->
+            async(Dispatchers.IO) {
+                sem.withPermit {
+                    runCatching {
+                        val status = apiClient.fetchAssignmentSubmissionStatus(
+                            assignId = item.assignId,
+                            cmId = item.cmId,
+                        )
+                        applyAssignmentStatus(item, status, now)
+                    }.getOrNull()
+                }
+            }
+        }.awaitAll().filterNotNull()
+        if (updated.isNotEmpty()) {
+            assignmentDao.upsertAll(updated)
+        }
+    }
+
+    /**
+     * Refreshes detailed grade items & categories for a course (`gradereport_user_get_grade_items`)
+     * and updates its `CourseGradeSummaryEntity` from the `itemtype == "course"` row.
+     */
+    suspend fun refreshCourseGrades(courseId: Long): Result<CourseGradesRefreshSummary> = runCatching {
+        val course = courseDao.getCourseById(courseId)
+        val courseName = course?.fullname.orEmpty()
+        val fetched = apiClient.fetchCourseGrades(courseId = courseId, courseName = courseName)
+        val now = System.currentTimeMillis()
+        val entities = fetched.items.map { item ->
+            CourseGradeItemEntity(
+                id = item.id,
+                gradeItemId = item.gradeItemId,
+                courseId = item.courseId,
+                courseName = item.courseName.ifBlank { courseName },
+                itemName = item.itemName,
+                itemType = item.itemType,
+                itemModule = item.itemModule,
+                cmId = item.cmId,
+                categoryId = item.categoryId,
+                categoryName = item.categoryName,
+                sortOrder = item.sortOrder,
+                gradeRaw = item.gradeRaw,
+                gradeFormatted = item.gradeFormatted,
+                gradeMin = item.gradeMin,
+                gradeMax = item.gradeMax,
+                rangeFormatted = item.rangeFormatted,
+                percentageFormatted = item.percentageFormatted,
+                letterGradeFormatted = item.letterGradeFormatted,
+                weightFormatted = item.weightFormatted,
+                averageFormatted = item.averageFormatted,
+                feedbackHtml = item.feedbackHtml,
+                isHidden = item.isHidden,
+                isLocked = item.isLocked,
+                lastSyncedAt = now,
+            )
+        }
+        courseGradeDao.deleteItemsForCourse(courseId)
+        if (entities.isNotEmpty()) {
+            courseGradeDao.upsertItems(entities)
+        }
+
+        val courseTotalRow = entities.firstOrNull { it.itemType == "course" }
+        if (courseTotalRow != null) {
+            courseGradeDao.upsertSummary(
+                CourseGradeSummaryEntity(
+                    courseId = courseId,
+                    courseName = courseName.ifBlank { courseTotalRow.courseName },
+                    gradeFormatted = courseTotalRow.gradeFormatted.ifBlank { "-" },
+                    rawGrade = courseTotalRow.gradeRaw?.toString().orEmpty(),
+                    rank = null,
+                    lastSyncedAt = now,
+                ),
+            )
+        }
+
+        CourseGradesRefreshSummary(
+            itemCount = entities.count { it.itemType != "course" && it.itemType != "category" },
+            courseTotalFormatted = courseTotalRow?.gradeFormatted.orEmpty(),
+            usedHtmlFallback = fetched.usedHtmlFallback,
+        )
+    }
+
+    /**
+     * Fetches final course grades across all enrolled courses in 1 batch Mobile REST call.
+     */
+    suspend fun refreshOverviewGrades(): Result<Int> = runCatching {
+        val overview = apiClient.fetchOverviewCourseGrades()
+        val coursesById = courseDao.getAllCoursesOnce().associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val summaries = overview.map { item ->
+            CourseGradeSummaryEntity(
+                courseId = item.courseId,
+                courseName = coursesById[item.courseId]?.fullname ?: "Course #${item.courseId}",
+                gradeFormatted = item.gradeFormatted.ifBlank { "-" },
+                rawGrade = item.rawGrade,
+                rank = item.rank,
+                lastSyncedAt = now,
+            )
+        }
+        if (summaries.isNotEmpty()) {
+            courseGradeDao.upsertSummaries(summaries)
+        }
+        summaries.size
+    }
+
+    private fun mergeAssignmentEntity(
+        parsed: ParsedAssignment,
+        prev: AssignmentEntity?,
+        fallbackCourseName: String,
+        nowMs: Long,
+    ): AssignmentEntity {
+        val introAttachmentsJson = if (parsed.introAttachments.isNotEmpty()) {
+            json.encodeToString(parsed.introAttachments)
+        } else {
+            prev?.introAttachmentsJson
+        }
+        return AssignmentEntity(
+            assignId = parsed.assignId,
+            cmId = parsed.cmId.takeIf { it > 0L } ?: (prev?.cmId ?: 0L),
+            courseId = parsed.courseId,
+            courseName = parsed.courseName.ifBlank { fallbackCourseName.ifBlank { prev?.courseName.orEmpty() } },
+            name = parsed.name,
+            introHtml = parsed.introHtml.ifBlank { prev?.introHtml.orEmpty() },
+            activityHtml = parsed.activityHtml.ifBlank { prev?.activityHtml.orEmpty() },
+            dueDateMs = parsed.dueDateMs.takeIf { it > 0L } ?: (prev?.dueDateMs ?: 0L),
+            allowSubmissionsFromMs = parsed.allowSubmissionsFromMs.takeIf { it > 0L }
+                ?: (prev?.allowSubmissionsFromMs ?: 0L),
+            cutoffDateMs = parsed.cutoffDateMs.takeIf { it > 0L } ?: (prev?.cutoffDateMs ?: 0L),
+            extensionDueDateMs = prev?.extensionDueDateMs ?: 0L,
+            maxGrade = parsed.maxGrade.takeIf { it != 0 } ?: (prev?.maxGrade ?: 0),
+            isTeamSubmission = parsed.isTeamSubmission || (prev?.isTeamSubmission ?: false),
+            noSubmissions = parsed.noSubmissions,
+            introAttachmentsJson = introAttachmentsJson,
+            submissionStatus = prev?.submissionStatus ?: "unknown",
+            gradingStatus = prev?.gradingStatus ?: "notgraded",
+            isGraded = prev?.isGraded ?: false,
+            isLocked = prev?.isLocked ?: false,
+            submittedAtMs = prev?.submittedAtMs ?: 0L,
+            submittedFilesJson = prev?.submittedFilesJson,
+            submittedTextHtml = prev?.submittedTextHtml.orEmpty(),
+            gradeForDisplay = prev?.gradeForDisplay.orEmpty(),
+            gradedAtMs = prev?.gradedAtMs ?: 0L,
+            feedbackCommentHtml = prev?.feedbackCommentHtml.orEmpty(),
+            feedbackFilesJson = prev?.feedbackFilesJson,
+            assignUrl = parsed.assignUrl.ifBlank { prev?.assignUrl.orEmpty() },
+            statusSyncedAt = prev?.statusSyncedAt ?: 0L,
+            lastSyncedAt = nowMs,
+            lastRemindedDueMs = prev?.lastRemindedDueMs ?: 0L,
+        )
+    }
+
+    private fun applyAssignmentStatus(
+        current: AssignmentEntity,
+        status: ParsedAssignmentStatus,
+        nowMs: Long,
+    ): AssignmentEntity {
+        val mergedIntroAtts = if (status.extraIntroAttachments.isNotEmpty()) {
+            val existing = decodeAttachments(current.introAttachmentsJson)
+            val seen = LinkedHashSet<String>()
+            val combined = (existing + status.extraIntroAttachments).filter { att ->
+                seen.add(att.fileUrl.substringBefore('?') + "|" + att.filename)
+            }
+            json.encodeToString(combined)
+        } else {
+            current.introAttachmentsJson
+        }
+        return current.copy(
+            activityHtml = status.activityHtml.ifBlank { current.activityHtml },
+            introAttachmentsJson = mergedIntroAtts,
+            submissionStatus = status.submissionStatus,
+            gradingStatus = status.gradingStatus,
+            isGraded = status.isGraded,
+            isLocked = status.isLocked,
+            extensionDueDateMs = status.extensionDueDateMs,
+            submittedAtMs = status.submittedAtMs,
+            submittedFilesJson = if (status.submittedFiles.isNotEmpty()) {
+                json.encodeToString(status.submittedFiles)
+            } else {
+                null
+            },
+            submittedTextHtml = status.submittedTextHtml,
+            gradeForDisplay = status.gradeForDisplay,
+            gradedAtMs = status.gradedAtMs,
+            feedbackCommentHtml = status.feedbackCommentHtml,
+            feedbackFilesJson = if (status.feedbackFiles.isNotEmpty()) {
+                json.encodeToString(status.feedbackFiles)
+            } else {
+                null
+            },
+            statusSyncedAt = nowMs,
+            lastSyncedAt = nowMs,
+        )
+    }
+
+    private fun decodeAttachments(raw: String?): List<AnnouncementAttachment> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<AnnouncementAttachment>>(raw) }.getOrDefault(emptyList())
+    }
+
+    /**
      * Refreshes ALL data for a course in parallel:
-     * recordings (`refreshCourseLectures`), file index (`refreshCourseFiles`),
-     * announcements (`refreshCourseAnnouncements`), and all forums + discussions + changed replies.
+     * recordings, file index, announcements, forums/discussions/replies, assignments, and grades.
      */
     suspend fun refreshEverythingForCourse(courseId: Long): Result<CourseFullRefreshSummary> = runCatching {
         coroutineScope {
@@ -951,8 +1295,6 @@ class MoodleRepository(
             val forumsDeferred = async(Dispatchers.IO) {
                 val forumsResult = refreshCourseForums(courseId)
                 val forums = courseForumDao.getByCourseOnce(courseId)
-                // refreshCourseForums already synced discussions+replies if there was 1 forum;
-                // for multi-forum courses, sync page-0 discussions + changed replies for each forum too!
                 var syncedThreads = 0
                 if (forums.size > 1) {
                     val sem = Semaphore(permits = 2)
@@ -974,18 +1316,29 @@ class MoodleRepository(
                 }
                 forumsResult.map { it.forumCount to syncedThreads }
             }
+            val assignmentsDeferred = async(Dispatchers.IO) {
+                refreshCourseAssignments(courseId = courseId, refreshStatuses = true)
+            }
+            val gradesDeferred = async(Dispatchers.IO) {
+                refreshCourseGrades(courseId = courseId)
+            }
 
             val lecturesRes = lecturesDeferred.await()
             val filesRes = filesDeferred.await()
             val announcementsRes = announcementsDeferred.await()
             val forumsRes = forumsDeferred.await()
+            val assignmentsRes = assignmentsDeferred.await()
+            val gradesRes = gradesDeferred.await()
 
-            val failures = listOf(lecturesRes, filesRes, announcementsRes, forumsRes).count { it.isFailure }
-            if (failures == 4) {
+            val allResults = listOf(lecturesRes, filesRes, announcementsRes, forumsRes, assignmentsRes, gradesRes)
+            val failures = allResults.count { it.isFailure }
+            if (failures == allResults.size) {
                 throw lecturesRes.exceptionOrNull()
                     ?: filesRes.exceptionOrNull()
                     ?: announcementsRes.exceptionOrNull()
                     ?: forumsRes.exceptionOrNull()
+                    ?: assignmentsRes.exceptionOrNull()
+                    ?: gradesRes.exceptionOrNull()
                     ?: IllegalStateException("Failed to sync course")
             }
 
@@ -995,6 +1348,8 @@ class MoodleRepository(
                 filesCount = filesRes.getOrNull()?.totalCount ?: 0,
                 forumsCount = forumCount,
                 forumThreadsCount = threadCount,
+                assignmentsCount = assignmentsRes.getOrNull()?.totalCount ?: 0,
+                gradesCount = gradesRes.getOrNull()?.itemCount ?: 0,
                 partialFailures = failures,
             )
         }
@@ -1009,6 +1364,9 @@ class MoodleRepository(
         courseFileDao.clearAll()
         courseForumDao.clearAll()
         forumDiscussionDao.clearAll()
+        assignmentDao.clearAll()
+        courseGradeDao.clearAllItems()
+        courseGradeDao.clearAllSummaries()
     }
 
     companion object {
@@ -1036,10 +1394,23 @@ data class ForumDiscussionsRefreshSummary(
     val refreshedReplyThreadsCount: Int = 0,
 )
 
+data class CourseAssignmentsRefreshSummary(
+    val totalCount: Int,
+    val usedHtmlFallback: Boolean,
+)
+
+data class CourseGradesRefreshSummary(
+    val itemCount: Int,
+    val courseTotalFormatted: String,
+    val usedHtmlFallback: Boolean,
+)
+
 data class CourseFullRefreshSummary(
     val lecturesCount: Int,
     val filesCount: Int,
     val forumsCount: Int,
     val forumThreadsCount: Int,
+    val assignmentsCount: Int = 0,
+    val gradesCount: Int = 0,
     val partialFailures: Int = 0,
 )

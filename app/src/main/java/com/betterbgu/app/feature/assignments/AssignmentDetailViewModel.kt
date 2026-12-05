@@ -1,0 +1,118 @@
+package com.betterbgu.app.feature.assignments
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.database.AssignmentEntity
+import com.betterbgu.app.core.network.AnnouncementAttachment
+import com.betterbgu.app.core.notifications.AttachmentOpener
+import com.betterbgu.app.core.repository.MoodleRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class AssignmentDetailUiState(
+    val assignment: AssignmentEntity? = null,
+    val isRefreshing: Boolean = false,
+    val openingAttachmentUrl: String? = null,
+    val snackbarMessage: String? = null,
+)
+
+class AssignmentDetailViewModel(
+    private val assignId: Long,
+    private val repository: MoodleRepository,
+    private val attachmentOpener: AttachmentOpener,
+) : ViewModel() {
+
+    private data class MutableUi(
+        val isRefreshing: Boolean = false,
+        val openingAttachmentUrl: String? = null,
+        val snackbarMessage: String? = null,
+    )
+
+    private val _ui = MutableStateFlow(MutableUi())
+
+    val uiState: StateFlow<AssignmentDetailUiState> = combine(
+        repository.observeAssignment(assignId),
+        _ui,
+    ) { entity, ui ->
+        AssignmentDetailUiState(
+            assignment = entity,
+            isRefreshing = ui.isRefreshing,
+            openingAttachmentUrl = ui.openingAttachmentUrl,
+            snackbarMessage = ui.snackbarMessage,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = AssignmentDetailUiState(),
+    )
+
+    init {
+        refreshIfNeeded()
+    }
+
+    private fun refreshIfNeeded() {
+        viewModelScope.launch {
+            val current = uiState.value.assignment
+            if (current == null || current.statusSyncedAt <= 0L) {
+                refresh()
+            }
+        }
+    }
+
+    fun refresh() {
+        if (_ui.value.isRefreshing) return
+        viewModelScope.launch {
+            _ui.update { it.copy(isRefreshing = true) }
+            repository.refreshAssignmentDetail(assignId)
+                .onSuccess {
+                    _ui.update { it.copy(isRefreshing = false) }
+                }
+                .onFailure { err ->
+                    _ui.update {
+                        it.copy(
+                            isRefreshing = false,
+                            snackbarMessage = err.message ?: "Failed to refresh assignment status",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun openAttachment(activityContext: Context, attachment: AnnouncementAttachment) {
+        viewModelScope.launch {
+            _ui.update { it.copy(openingAttachmentUrl = attachment.fileUrl) }
+            attachmentOpener.downloadAndOpen(
+                activityContext = activityContext,
+                discussionId = assignId,
+                attachment = attachment,
+            ).onFailure { err ->
+                _ui.update {
+                    it.copy(snackbarMessage = err.message ?: "Failed to open attachment")
+                }
+            }
+            _ui.update { it.copy(openingAttachmentUrl = null) }
+        }
+    }
+
+    fun consumeSnackbar() {
+        _ui.update { it.copy(snackbarMessage = null) }
+    }
+
+    class Factory(
+        private val assignId: Long,
+        private val repository: MoodleRepository,
+        private val attachmentOpener: AttachmentOpener,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return AssignmentDetailViewModel(assignId, repository, attachmentOpener) as T
+        }
+    }
+}

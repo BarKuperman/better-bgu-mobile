@@ -507,3 +507,96 @@ interface ForumDiscussionDao {
     @Query("DELETE FROM forum_discussions")
     suspend fun clearAll()
 }
+
+@Dao
+interface AssignmentDao {
+    @Query(
+        """
+        SELECT * FROM assignments
+        WHERE courseId = :courseId
+        ORDER BY CASE WHEN dueDateMs > 0 OR extensionDueDateMs > 0 THEN 0 ELSE 1 END ASC,
+                 CASE WHEN extensionDueDateMs > 0 THEN extensionDueDateMs ELSE dueDateMs END ASC,
+                 name ASC
+        """,
+    )
+    fun observeByCourse(courseId: Long): Flow<List<AssignmentEntity>>
+
+    @Query(
+        """
+        SELECT * FROM assignments
+        ORDER BY CASE WHEN dueDateMs > 0 OR extensionDueDateMs > 0 THEN 0 ELSE 1 END ASC,
+                 CASE WHEN extensionDueDateMs > 0 THEN extensionDueDateMs ELSE dueDateMs END ASC,
+                 name ASC
+        """,
+    )
+    fun observeAll(): Flow<List<AssignmentEntity>>
+
+    @Query("SELECT * FROM assignments WHERE assignId = :assignId LIMIT 1")
+    fun observeById(assignId: Long): Flow<AssignmentEntity?>
+
+    @Query("SELECT * FROM assignments WHERE assignId = :assignId LIMIT 1")
+    suspend fun getById(assignId: Long): AssignmentEntity?
+
+    @Query("SELECT * FROM assignments WHERE courseId = :courseId")
+    suspend fun getByCourseOnce(courseId: Long): List<AssignmentEntity>
+
+    @Query("SELECT * FROM assignments")
+    suspend fun getAllOnce(): List<AssignmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<AssignmentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: AssignmentEntity)
+
+    @Query("UPDATE assignments SET lastRemindedDueMs = :dueMs WHERE assignId = :assignId")
+    suspend fun markReminded(assignId: Long, dueMs: Long)
+
+    @Query("DELETE FROM assignments WHERE courseId = :courseId AND assignId NOT IN (:keepIds)")
+    suspend fun deleteMissingForCourse(courseId: Long, keepIds: List<Long>)
+
+    @Query("DELETE FROM assignments WHERE courseId = :courseId")
+    suspend fun deleteAllForCourse(courseId: Long)
+
+    @Query("DELETE FROM assignments")
+    suspend fun clearAll()
+}
+
+@Dao
+interface CourseGradeDao {
+    @Query(
+        """
+        SELECT * FROM course_grade_items
+        WHERE courseId = :courseId
+        ORDER BY sortOrder ASC
+        """,
+    )
+    fun observeItemsByCourse(courseId: Long): Flow<List<CourseGradeItemEntity>>
+
+    @Query("SELECT * FROM course_grade_items WHERE courseId = :courseId ORDER BY sortOrder ASC")
+    suspend fun getItemsByCourseOnce(courseId: Long): List<CourseGradeItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertItems(items: List<CourseGradeItemEntity>)
+
+    @Query("DELETE FROM course_grade_items WHERE courseId = :courseId")
+    suspend fun deleteItemsForCourse(courseId: Long)
+
+    @Query("SELECT * FROM course_grade_summaries ORDER BY courseName ASC")
+    fun observeAllSummaries(): Flow<List<CourseGradeSummaryEntity>>
+
+    @Query("SELECT * FROM course_grade_summaries WHERE courseId = :courseId LIMIT 1")
+    fun observeSummaryByCourse(courseId: Long): Flow<CourseGradeSummaryEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSummaries(summaries: List<CourseGradeSummaryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSummary(summary: CourseGradeSummaryEntity)
+
+    @Query("DELETE FROM course_grade_items")
+    suspend fun clearAllItems()
+
+    @Query("DELETE FROM course_grade_summaries")
+    suspend fun clearAllSummaries()
+}

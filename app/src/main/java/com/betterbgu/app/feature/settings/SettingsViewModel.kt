@@ -9,6 +9,7 @@ import com.betterbgu.app.core.network.MoodleAuthManager
 import com.betterbgu.app.core.network.MoodleMobileClient
 import com.betterbgu.app.core.network.RoomApiErrorLogger
 import com.betterbgu.app.core.notifications.AnnouncementNotificationScheduler
+import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
@@ -39,6 +40,7 @@ class SettingsViewModel(
     private val repository: MoodleRepository,
     private val apiErrorLogger: RoomApiErrorLogger,
     private val notificationScheduler: AnnouncementNotificationScheduler,
+    private val assignmentReminderScheduler: AssignmentReminderScheduler,
     private val courseFileManager: com.betterbgu.app.core.files.CourseFileManager,
 ) : ViewModel() {
 
@@ -123,6 +125,22 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setAnnouncementNotificationScope(scope) }
     }
 
+    fun setAssignmentRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setAssignmentRemindersEnabled(enabled)
+            assignmentReminderScheduler.updateSchedule(enabled)
+        }
+    }
+
+    fun setAssignmentReminderHoursBefore(hours: Int) {
+        viewModelScope.launch {
+            settingsRepository.setAssignmentReminderHoursBefore(hours)
+            if (settingsRepository.currentSettings().assignmentRemindersEnabled) {
+                assignmentReminderScheduler.triggerLocalCheckNow()
+            }
+        }
+    }
+
     fun clearApiErrorLogs() {
         viewModelScope.launch { apiErrorLogger.clearAll() }
     }
@@ -132,6 +150,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             isSigningOut.value = true
             notificationScheduler.cancel()
+            assignmentReminderScheduler.updateSchedule(false)
             mobileClient.clearCachedToken()
             authManager.logout()
             courseFileManager.clearAllOfflineFiles()
@@ -149,6 +168,7 @@ class SettingsViewModel(
         private val repository: MoodleRepository,
         private val apiErrorLogger: RoomApiErrorLogger,
         private val notificationScheduler: AnnouncementNotificationScheduler,
+        private val assignmentReminderScheduler: AssignmentReminderScheduler,
         private val courseFileManager: com.betterbgu.app.core.files.CourseFileManager,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -161,6 +181,7 @@ class SettingsViewModel(
                 repository = repository,
                 apiErrorLogger = apiErrorLogger,
                 notificationScheduler = notificationScheduler,
+                assignmentReminderScheduler = assignmentReminderScheduler,
                 courseFileManager = courseFileManager,
             ) as T
         }

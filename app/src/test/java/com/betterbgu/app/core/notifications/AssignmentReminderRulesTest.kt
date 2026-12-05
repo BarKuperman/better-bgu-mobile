@@ -1,0 +1,104 @@
+package com.betterbgu.app.core.notifications
+
+import com.betterbgu.app.core.database.AssignmentEntity
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class AssignmentReminderRulesTest {
+
+    private val nowMs = 1_765_000_000_000L
+    private val hourMs = 3_600_000L
+
+    private fun sampleAssignment(
+        assignId: Long,
+        dueDateMs: Long,
+        extensionDueDateMs: Long = 0L,
+        submissionStatus: String = "new",
+        isGraded: Boolean = false,
+        noSubmissions: Boolean = false,
+        lastRemindedDueMs: Long = 0L,
+    ) = AssignmentEntity(
+        assignId = assignId,
+        cmId = assignId + 1000,
+        courseId = 68800L,
+        courseName = "Algorithms",
+        name = "HW #$assignId",
+        introHtml = "",
+        activityHtml = "",
+        dueDateMs = dueDateMs,
+        allowSubmissionsFromMs = 0L,
+        cutoffDateMs = 0L,
+        extensionDueDateMs = extensionDueDateMs,
+        maxGrade = 100,
+        isTeamSubmission = false,
+        noSubmissions = noSubmissions,
+        introAttachmentsJson = null,
+        submissionStatus = submissionStatus,
+        gradingStatus = if (isGraded) "graded" else "notgraded",
+        isGraded = isGraded,
+        isLocked = false,
+        submittedAtMs = 0L,
+        submittedFilesJson = null,
+        submittedTextHtml = "",
+        gradeForDisplay = if (isGraded) "90" else "",
+        gradedAtMs = 0L,
+        feedbackCommentHtml = "",
+        feedbackFilesJson = null,
+        assignUrl = "https://moodle.bgu.ac.il/moodle/mod/assign/view.php?id=${assignId + 1000}",
+        statusSyncedAt = nowMs,
+        lastSyncedAt = nowMs,
+        lastRemindedDueMs = lastRemindedDueMs,
+    )
+
+    @Test
+    fun selectsOnlyUnsubmittedUpcomingWithinLeadWindowAndNotYetReminded() {
+        val items = listOf(
+            // Eligible: due in 5h (within 24h)
+            sampleAssignment(assignId = 1, dueDateMs = nowMs + 5 * hourMs),
+            // Eligible: due in 20h, sorted after #1
+            sampleAssignment(assignId = 2, dueDateMs = nowMs + 20 * hourMs),
+            // Skipped: due in 30h (outside 24h)
+            sampleAssignment(assignId = 3, dueDateMs = nowMs + 30 * hourMs),
+            // Skipped: already overdue
+            sampleAssignment(assignId = 4, dueDateMs = nowMs - 2 * hourMs),
+            // Skipped: already submitted
+            sampleAssignment(assignId = 5, dueDateMs = nowMs + 4 * hourMs, submissionStatus = "submitted"),
+            // Skipped: already graded
+            sampleAssignment(assignId = 6, dueDateMs = nowMs + 4 * hourMs, isGraded = true),
+            // Skipped: already reminded for this exact due date
+            sampleAssignment(assignId = 7, dueDateMs = nowMs + 6 * hourMs, lastRemindedDueMs = nowMs + 6 * hourMs),
+            // Skipped: no submissions required
+            sampleAssignment(assignId = 8, dueDateMs = nowMs + 6 * hourMs, noSubmissions = true),
+            // Skipped: no due date
+            sampleAssignment(assignId = 9, dueDateMs = 0L),
+        )
+
+        val selected = AssignmentReminderRules.selectDueSoonToRemind(
+            assignments = items,
+            nowMs = nowMs,
+            leadHours = 24,
+        )
+
+        assertEquals(listOf(1L, 2L), selected.map { it.assignId })
+    }
+
+    @Test
+    fun reRemindsWhenExtensionChangesEffectiveDueDate() {
+        val originalDue = nowMs - 2 * hourMs
+        val extendedDue = nowMs + 10 * hourMs
+        val item = sampleAssignment(
+            assignId = 42,
+            dueDateMs = originalDue,
+            extensionDueDateMs = extendedDue,
+            lastRemindedDueMs = originalDue,
+        )
+
+        val selected = AssignmentReminderRules.selectDueSoonToRemind(
+            assignments = listOf(item),
+            nowMs = nowMs,
+            leadHours = 24,
+        )
+
+        assertEquals(listOf(42L), selected.map { it.assignId })
+    }
+}

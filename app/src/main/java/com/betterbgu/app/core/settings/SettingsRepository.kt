@@ -39,6 +39,8 @@ data class AppSettings(
     val announcementNotificationsEnabled: Boolean = false,
     val announcementCheckIntervalMinutes: Long = 60L,
     val announcementNotificationScope: AnnouncementNotificationScope = AnnouncementNotificationScope.STARRED,
+    val assignmentRemindersEnabled: Boolean = false,
+    val assignmentReminderHoursBefore: Int = 24,
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -67,6 +69,8 @@ class SettingsRepository(
             announcementNotificationScope = prefs[KEY_ANNOUNCEMENT_SCOPE]
                 ?.let { runCatching { AnnouncementNotificationScope.valueOf(it) }.getOrNull() }
                 ?: AnnouncementNotificationScope.STARRED,
+            assignmentRemindersEnabled = prefs[KEY_ASSIGNMENT_REMINDERS_ENABLED] ?: false,
+            assignmentReminderHoursBefore = (prefs[KEY_ASSIGNMENT_REMINDER_HOURS] ?: 24).coerceIn(3, 72),
         )
     }
 
@@ -120,6 +124,14 @@ class SettingsRepository(
         context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_SCOPE] = scope.name }
     }
 
+    suspend fun setAssignmentRemindersEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[KEY_ASSIGNMENT_REMINDERS_ENABLED] = enabled }
+    }
+
+    suspend fun setAssignmentReminderHoursBefore(hours: Int) {
+        context.settingsDataStore.edit { it[KEY_ASSIGNMENT_REMINDER_HOURS] = hours.coerceIn(3, 72) }
+    }
+
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_AMOLED_DARK = booleanPreferencesKey("amoled_dark")
@@ -132,5 +144,7 @@ class SettingsRepository(
         private val KEY_ANNOUNCEMENT_NOTIFS_ENABLED = booleanPreferencesKey("announcement_notifs_enabled")
         private val KEY_ANNOUNCEMENT_INTERVAL_MIN = longPreferencesKey("announcement_interval_min")
         private val KEY_ANNOUNCEMENT_SCOPE = stringPreferencesKey("announcement_scope")
+        private val KEY_ASSIGNMENT_REMINDERS_ENABLED = booleanPreferencesKey("assignment_reminders_enabled")
+        private val KEY_ASSIGNMENT_REMINDER_HOURS = intPreferencesKey("assignment_reminder_hours")
     }
 }

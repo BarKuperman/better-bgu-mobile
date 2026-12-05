@@ -36,6 +36,8 @@ interface CredentialProvider {
     suspend fun saveMobileToken(token: String) {}
     suspend fun getMobileToken(): String? = null
     suspend fun clearMobileToken() {}
+    suspend fun saveMoodleUserId(userId: Long) {}
+    suspend fun getMoodleUserId(): Long? = null
     suspend fun clear()
 }
 
@@ -109,6 +111,18 @@ class CredentialStore(
         }
     }
 
+    override suspend fun saveMoodleUserId(userId: Long) {
+        if (userId <= 0L) return
+        context.credentialsDataStore.edit { prefs ->
+            prefs[KEY_MOODLE_USER_ID] = userId.toString()
+        }
+    }
+
+    override suspend fun getMoodleUserId(): Long? {
+        val prefs = context.credentialsDataStore.data.first()
+        return prefs[KEY_MOODLE_USER_ID]?.toLongOrNull()?.takeIf { it > 0L }
+    }
+
     override suspend fun clear() {
         context.credentialsDataStore.edit { it.clear() }
     }
@@ -164,5 +178,6 @@ class CredentialStore(
         private val KEY_USERNAME_HINT = stringPreferencesKey("username_hint")
         private val KEY_TOKEN_CIPHERTEXT = stringPreferencesKey("enc_mobile_token")
         private val KEY_TOKEN_IV = stringPreferencesKey("enc_mobile_token_iv")
+        private val KEY_MOODLE_USER_ID = stringPreferencesKey("moodle_user_id")
     }
 }

@@ -268,3 +268,91 @@ data class ForumDiscussionEntity(
     val hasNotifiedTopic: Boolean = true,
     val lastSyncedAt: Long,
 )
+
+@Entity(
+    tableName = "assignments",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["dueDateMs"]),
+    ],
+)
+data class AssignmentEntity(
+    @PrimaryKey val assignId: Long,
+    val cmId: Long,
+    val courseId: Long,
+    val courseName: String,
+    val name: String,
+    val introHtml: String,
+    val activityHtml: String,
+    val dueDateMs: Long,
+    val allowSubmissionsFromMs: Long,
+    val cutoffDateMs: Long,
+    val extensionDueDateMs: Long,
+    val maxGrade: Int,
+    val isTeamSubmission: Boolean,
+    val noSubmissions: Boolean,
+    val introAttachmentsJson: String?,
+    val submissionStatus: String,
+    val gradingStatus: String,
+    val isGraded: Boolean,
+    val isLocked: Boolean,
+    val submittedAtMs: Long,
+    val submittedFilesJson: String?,
+    val submittedTextHtml: String,
+    val gradeForDisplay: String,
+    val gradedAtMs: Long,
+    val feedbackCommentHtml: String,
+    val feedbackFilesJson: String?,
+    val assignUrl: String,
+    val statusSyncedAt: Long,
+    val lastSyncedAt: Long,
+    val lastRemindedDueMs: Long,
+) {
+    val effectiveDueDateMs: Long
+        get() = if (extensionDueDateMs > 0L) extensionDueDateMs else dueDateMs
+}
+
+@Entity(
+    tableName = "course_grade_items",
+    indices = [
+        Index(value = ["courseId"]),
+    ],
+)
+data class CourseGradeItemEntity(
+    @PrimaryKey val id: String,
+    val gradeItemId: Long,
+    val courseId: Long,
+    val courseName: String,
+    val itemName: String,
+    val itemType: String,
+    val itemModule: String,
+    val cmId: Long,
+    val categoryId: Long,
+    val categoryName: String,
+    val sortOrder: Int,
+    val gradeRaw: Double?,
+    val gradeFormatted: String,
+    val gradeMin: Double?,
+    val gradeMax: Double?,
+    val rangeFormatted: String,
+    val percentageFormatted: String,
+    val letterGradeFormatted: String,
+    val weightFormatted: String,
+    val averageFormatted: String,
+    val feedbackHtml: String,
+    val isHidden: Boolean,
+    val isLocked: Boolean,
+    val lastSyncedAt: Long,
+)
+
+@Entity(
+    tableName = "course_grade_summaries",
+)
+data class CourseGradeSummaryEntity(
+    @PrimaryKey val courseId: Long,
+    val courseName: String,
+    val gradeFormatted: String,
+    val rawGrade: String,
+    val rank: Int?,
+    val lastSyncedAt: Long,
+)

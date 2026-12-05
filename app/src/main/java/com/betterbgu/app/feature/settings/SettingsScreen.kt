@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.BugReport
@@ -173,7 +174,7 @@ fun SettingsScreen(
             }
 
             item(key = "notifications") {
-                SettingsSectionCard(title = "Announcement Notifications") {
+                SettingsSectionCard(title = "Notifications & Reminders") {
                     ListItem(
                         headlineContent = { Text("Background Announcement Alerts") },
                         supportingContent = { Text("Periodically check Moodle for new course announcements") },
@@ -236,6 +237,53 @@ fun SettingsScreen(
                                             label = { Text(label) },
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    ListItem(
+                        headlineContent = { Text("Assignment Due Reminders") },
+                        supportingContent = { Text("Local reminders from cached deadlines (0 background Moodle requests)") },
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.EventNote,
+                                contentDescription = null,
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.assignmentRemindersEnabled,
+                                onCheckedChange = viewModel::setAssignmentRemindersEnabled,
+                            )
+                        },
+                    )
+
+                    AnimatedVisibility(visible = settings.assignmentRemindersEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Remind Me Before Deadline",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            val leadTimes = listOf(
+                                6 to "6h",
+                                24 to "24h",
+                                48 to "48h",
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                leadTimes.forEachIndexed { index, (hours, label) ->
+                                    SegmentedButton(
+                                        selected = settings.assignmentReminderHoursBefore == hours,
+                                        onClick = { viewModel.setAssignmentReminderHoursBefore(hours) },
+                                        shape = SegmentedButtonDefaults.itemShape(index, leadTimes.size),
+                                        label = { Text(label) },
+                                    )
                                 }
                             }
                         }

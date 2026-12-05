@@ -280,6 +280,46 @@ Upstream references: `course/externallib.php`, `mod/resource/lib.php`, `mod/fold
     - `folder`: `folder_export_contents` exports every file with `filepath` (e.g., `/`, `/Week1/`) and `filename`.
     - `url`: `url_export_contents` exports 1 entry with `type: "url"` and `fileurl` containing the unescaped external destination URL.
 
+### 3.5 `core_webservice_get_site_info`
+Upstream reference: `webservice/externallib.php`
+
+- **Parameters:** none
+- **Response:** `{ "userid": 12345, "username": "...", "fullname": "...", "sitename": "..." }`
+- **Why it is required:** `gradereport_user_get_grade_items` requires passing the authenticated student's numeric `userid` explicitly — passing `userid=0` triggers Moodle's teacher capability check (`moodle/grade:viewall`) and fails for students. The app resolves `userid` once on demand and caches it in `CredentialStore`.
+
+### 3.6 `mod_assign_get_assignments`
+Upstream reference: `mod/assign/externallib.php`
+
+- **Parameters:** `courseids[0]=<id0>`, `courseids[1]=<id1>`, … (supports 1 course or a single cross-course batch call for global Upcoming Deadlines).
+- **Response:** `{ "courses": [ { "id": 68800, "fullname": "...", "assignments": [ { "id": 401, "cmid": 9101, "course": 68800, "name": "...", "intro": "<p>...</p>", "activity": "<p>...</p>", "duedate": 1765000000, "allowsubmissionsfromdate": 1764000000, "cutoffdate": 0, "grade": 100, "teamsubmission": 0, "nosubmissions": 0, "introattachments": [...] } ] } ] }`
+- **Note:** `introattachments[]` entries use `external_files` (`filename`, `fileurl` via `/webservice/pluginfile.php/`, `filesize`, `mimetype`).
+
+### 3.7 `mod_assign_get_submission_status`
+Upstream reference: `mod/assign/externallib.php`
+
+- **Parameters:** `assignid=<assignId>` (`userid` defaults to `0` → `$USER->id`).
+- **Response highlights:**
+  - `lastattempt.teamsubmission` (when group submission is enabled) or `lastattempt.submission` (individual): `status` (`"new"`, `"draft"`, `"submitted"`, `"reopened"`), `timemodified`, `plugins[]` (file submissions under `fileareas[].files[]`, online text under `editorfields[].text`).
+  - `lastattempt.gradingstatus` (`"graded"` / `"notgraded"`), `lastattempt.locked`, `lastattempt.extensionduedate` (per-student extension timestamp in seconds, overriding `duedate` when `> 0`).
+  - `feedback.gradefordisplay` (HTML-formatted score), `feedback.gradeddate`, and `feedback.plugins[]` (TA comments in `editorfields[]` and annotated PDFs in `fileareas[].files[]`).
+  - `assignmentdata.attachments.activity[]` and `assignmentdata.activity` (Moodle 4.x activity instructions/attachments revealed when submission opens).
+
+### 3.8 `gradereport_user_get_grade_items`
+Upstream reference: `grade/report/user/classes/external/user.php`
+
+- **Parameters:** `courseid=<courseId>`, `userid=<studentUserId>` (must be non-zero for students!).
+- **Response:** `{ "usergrades": [ { "courseid": 68800, "userid": 12345, "gradeitems": [ ... ] } ] }`
+- **Item types (`itemtype`):**
+  - `"course"`: Course Total summary row.
+  - `"category"`: Gradebook category summary row (`iteminstance` holds the category ID referenced by child items' `categoryid`).
+  - `"mod"` / `"manual"`: Individual graded activity or manual column, carrying `graderaw`, `grademin`, `grademax`, `gradeformatted`, `rangeformatted`, `percentageformatted`, `lettergradeformatted`, `weightformatted`, `averageformatted`, `feedback` (HTML), `gradeishidden`, `locked`.
+
+### 3.9 `gradereport_overview_get_course_grades`
+Upstream reference: `grade/report/overview/classes/external.php`
+
+- **Parameters:** `userid=0` (defaults to `$USER->id`).
+- **Response:** `{ "grades": [ { "courseid": 68800, "grade": "91.50", "rawgrade": "91.50000", "rank": null } ], "warnings": [] }` — fetches all enrolled courses' final grades in a single batch call for the global Overall Grades screen.
+
 ---
 
 ## 4. Enrolled Courses AJAX API
@@ -388,6 +428,11 @@ Post/announcement HTML is converted to native Jetpack Compose blocks (no WebView
 - Converts `h1`–`h6` → `HtmlBlock.Heading`, `p`/`div`/`blockquote`/`section`/`article` → `HtmlBlock.Paragraph`, `ul`/`ol > li` → `HtmlBlock.BulletItem`, `img` → `HtmlBlock.Image`.
 - Converts inline `strong`/`b`, `em`/`i`, `code`/`pre`, `a[href]`, and bare URLs / `www.*` / email addresses (auto-linked while stripping unbalanced trailing punctuation) into `HtmlInlineSpan` entries rendered with `LinkAnnotation.Url` inside `SelectionContainer`.
 
+### 5.6 Assignments & Grades HTML Fallbacks
+- **Course assignments (`/course/view.php?id=<cid>`):** `li.activity.modtype_assign` with `a[href*="/mod/assign/view.php?id="]` and `.instancename`.
+- **Assignment detail (`/mod/assign/view.php?id=<cmid>`):** `.submissionstatustable table.generaltable` (submission status, grading status, due date, submitted files/online text) and `.feedbacktable table.generaltable` (grade, TA comments, feedback files).
+- **User grade report (`/grade/report/user/index.php?id=<cid>`):** `table.user-grade` rows with `.column-itemname` (`.category`, `.item`, `.baggt` / course total), `.column-weight`, `.column-grade`, `.column-range`, `.column-percentage`, `.column-average`, `.column-feedback`.
+
 ---
 
 ## 6. BGU-Custom Plugins (Non-Upstream)
@@ -415,4 +460,6 @@ These endpoints are specific to Ben-Gurion University's Moodle installation (`bl
 | Courses AJAX & BGU video HTML parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleParsers.kt` | `MoodleParsersTest.kt` |
 | Forums/Announcements REST, HTML & rich blocks | `app/src/main/java/com/betterbgu/app/core/network/MoodleAnnouncementParsers.kt` | `MoodleAnnouncementParsersTest.kt` |
 | Course Files/Folders/URLs REST & HTML parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleCourseFilesParsers.kt` | `MoodleCourseFilesParsersTest.kt` |
+| Assignments & Grades REST + HTML parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleAssignmentsGradesParsers.kt` | `MoodleAssignmentsGradesParsersTest.kt` |
+| Local due-soon assignment reminder rules | `app/src/main/java/com/betterbgu/app/core/notifications/AssignmentReminderRules.kt` | `AssignmentReminderRulesTest.kt` |
 | Attachment & offline file downloaders | `AttachmentOpener.kt`, `CourseFileManager.kt` | `CourseFileSyncRulesTest.kt` |

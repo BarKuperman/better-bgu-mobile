@@ -52,12 +52,22 @@ import com.betterbgu.app.feature.announcements.AllAnnouncementsViewModel
 import com.betterbgu.app.feature.announcements.AnnouncementDetailScreen
 import com.betterbgu.app.feature.announcements.AnnouncementDetailViewModel
 import com.betterbgu.app.feature.announcements.AnnouncementsViewModel
+import com.betterbgu.app.feature.assignments.AssignmentDetailScreen
+import com.betterbgu.app.feature.assignments.AssignmentDetailViewModel
+import com.betterbgu.app.feature.assignments.CourseAssignmentsViewModel
 import com.betterbgu.app.feature.auth.LoginScreen
 import com.betterbgu.app.feature.auth.LoginViewModel
+import com.betterbgu.app.feature.coursehub.CourseHubScreen
+import com.betterbgu.app.feature.coursehub.CourseHubViewModel
+import com.betterbgu.app.feature.coursehub.CourseSection
 import com.betterbgu.app.feature.courses.CoursesScreen
 import com.betterbgu.app.feature.courses.CoursesViewModel
 import com.betterbgu.app.feature.downloads.DownloadsScreen
 import com.betterbgu.app.feature.downloads.DownloadsViewModel
+import com.betterbgu.app.feature.grades.CourseGradesViewModel
+import com.betterbgu.app.feature.overview.AcademicOverviewScreen
+import com.betterbgu.app.feature.overview.AcademicOverviewTab
+import com.betterbgu.app.feature.overview.AcademicOverviewViewModel
 import com.betterbgu.app.feature.player.PlayerActivity
 import com.betterbgu.app.feature.settings.ApiErrorLogsScreen
 import com.betterbgu.app.feature.settings.SettingsScreen
@@ -69,6 +79,7 @@ sealed interface DeepLinkRequest {
     data object OpenAllAnnouncements : DeepLinkRequest
     data object OpenWatchedForums : DeepLinkRequest
     data class OpenForumDiscussion(val discussionId: Long) : DeepLinkRequest
+    data class OpenAssignmentDetail(val assignId: Long) : DeepLinkRequest
     data class OpenCourseAnnouncements(
         val courseId: Long,
         val discussionId: Long = -1L,
@@ -80,15 +91,26 @@ private object Routes {
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
     const val ALL_ANNOUNCEMENTS = "all_announcements?tab={tab}"
+    const val ACADEMIC_OVERVIEW = "academic_overview?tab={tab}"
     const val API_ERROR_LOGS = "api_error_logs"
-    const val COURSE_DETAIL = "course/{courseId}?tab={tab}"
+    const val COURSE_HUB = "course/{courseId}"
+    const val COURSE_SECTION = "course/{courseId}/section/{section}"
+    const val ASSIGNMENT_DETAIL = "assignment/{assignId}?showCourseJump={showCourseJump}"
     const val ANNOUNCEMENT_DETAIL = "announcement/{discussionId}?showCourseJump={showCourseJump}"
     const val FORUM_DISCUSSIONS = "forum/{forumId}"
     const val FORUM_DISCUSSION_DETAIL = "forum_discussion/{discussionId}?showCourseJump={showCourseJump}"
 
     fun allAnnouncements(tab: Int = 0): String = "all_announcements?tab=$tab"
 
-    fun courseDetail(courseId: Long, tab: Int = 0): String = "course/$courseId?tab=$tab"
+    fun academicOverview(tab: Int = 0): String = "academic_overview?tab=$tab"
+
+    fun courseHub(courseId: Long): String = "course/$courseId"
+
+    fun courseSection(courseId: Long, section: CourseSection): String =
+        "course/$courseId/section/${section.routeKey}"
+
+    fun assignmentDetail(assignId: Long, showCourseJump: Boolean): String =
+        "assignment/$assignId?showCourseJump=$showCourseJump"
 
     fun announcementDetail(discussionId: Long, showCourseJump: Boolean): String =
         "announcement/$discussionId?showCourseJump=$showCourseJump"
@@ -181,6 +203,14 @@ fun AppNavHost(
                     ),
                 ) { launchSingleTop = true }
             }
+            is DeepLinkRequest.OpenAssignmentDetail -> {
+                navController.navigate(
+                    Routes.assignmentDetail(
+                        assignId = link.assignId,
+                        showCourseJump = true,
+                    ),
+                ) { launchSingleTop = true }
+            }
             is DeepLinkRequest.OpenCourseAnnouncements -> {
                 if (link.discussionId > 0L) {
                     navController.navigate(
@@ -190,7 +220,7 @@ fun AppNavHost(
                         ),
                     ) { launchSingleTop = true }
                 } else {
-                    navController.navigate(Routes.courseDetail(link.courseId, tab = 2)) {
+                    navController.navigate(Routes.courseSection(link.courseId, CourseSection.ANNOUNCEMENTS)) {
                         launchSingleTop = true
                     }
                 }
@@ -276,7 +306,7 @@ fun AppNavHost(
                 CoursesScreen(
                     viewModel = coursesVm,
                     onOpenCourse = { courseId ->
-                        navController.navigate(Routes.courseDetail(courseId))
+                        navController.navigate(Routes.courseHub(courseId))
                     },
                     onContinueWatchingClick = { item ->
                         context.startActivity(
@@ -291,8 +321,82 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    onOpenAcademicOverview = {
+                        navController.navigate(Routes.academicOverview(tab = 0))
+                    },
                     onOpenAllAnnouncements = {
                         navController.navigate(Routes.allAnnouncements(tab = 0))
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.ACADEMIC_OVERVIEW,
+                arguments = listOf(
+                    navArgument("tab") {
+                        type = NavType.IntType
+                        defaultValue = 0
+                    },
+                ),
+            ) { backStackEntry ->
+                val tabArg = backStackEntry.arguments?.getInt("tab") ?: 0
+                val initialTab = if (tabArg == 1) {
+                    AcademicOverviewTab.GRADES
+                } else {
+                    AcademicOverviewTab.DEADLINES
+                }
+                val overviewVm: AcademicOverviewViewModel = viewModel(
+                    key = "academic_overview_$tabArg",
+                    factory = AcademicOverviewViewModel.Factory(
+                        repository = appContainer.repository,
+                        settingsRepository = appContainer.settingsRepository,
+                        reminderScheduler = appContainer.assignmentReminderScheduler,
+                        initialTab = initialTab,
+                    ),
+                )
+                AcademicOverviewScreen(
+                    viewModel = overviewVm,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenAssignment = { assignId ->
+                        navController.navigate(
+                            Routes.assignmentDetail(
+                                assignId = assignId,
+                                showCourseJump = true,
+                            ),
+                        )
+                    },
+                    onOpenCourseGrades = { courseId ->
+                        navController.navigate(Routes.courseSection(courseId, CourseSection.GRADES))
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.ASSIGNMENT_DETAIL,
+                arguments = listOf(
+                    navArgument("assignId") { type = NavType.LongType },
+                    navArgument("showCourseJump") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
+                ),
+            ) { backStackEntry ->
+                val assignId = backStackEntry.arguments?.getLong("assignId") ?: return@composable
+                val showCourseJump = backStackEntry.arguments?.getBoolean("showCourseJump") ?: false
+                val detailVm: AssignmentDetailViewModel = viewModel(
+                    key = "assignment_detail_$assignId",
+                    factory = AssignmentDetailViewModel.Factory(
+                        assignId = assignId,
+                        repository = appContainer.repository,
+                        attachmentOpener = appContainer.attachmentOpener,
+                    ),
+                )
+                AssignmentDetailScreen(
+                    viewModel = detailVm,
+                    showCourseJump = showCourseJump,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenCourse = { courseId ->
+                        navController.navigate(Routes.courseHub(courseId))
                     },
                 )
             }
@@ -366,7 +470,7 @@ fun AppNavHost(
                     showCourseJumpButton = showCourseJump,
                     onNavigateBack = { navController.popBackStack() },
                     onOpenCourse = { courseId ->
-                        navController.navigate(Routes.courseDetail(courseId, tab = 0))
+                        navController.navigate(Routes.courseHub(courseId))
                     },
                 )
             }
@@ -428,24 +532,67 @@ fun AppNavHost(
                     showCourseJumpButton = showCourseJump,
                     onNavigateBack = { navController.popBackStack() },
                     onOpenCourse = { courseId ->
-                        navController.navigate(Routes.courseDetail(courseId, tab = 3))
+                        navController.navigate(Routes.courseSection(courseId, CourseSection.FORUMS))
                     },
                 )
             }
 
             composable(
-                route = Routes.COURSE_DETAIL,
+                route = Routes.COURSE_HUB,
                 arguments = listOf(
                     navArgument("courseId") { type = NavType.LongType },
-                    navArgument("tab") {
-                        type = NavType.IntType
-                        defaultValue = 0
+                ),
+            ) { backStackEntry ->
+                val courseId = backStackEntry.arguments?.getLong("courseId") ?: return@composable
+                val hubVm: CourseHubViewModel = viewModel(
+                    key = "course_hub_$courseId",
+                    factory = CourseHubViewModel.Factory(
+                        courseId = courseId,
+                        repository = appContainer.repository,
+                        settingsRepository = appContainer.settingsRepository,
+                        reminderScheduler = appContainer.assignmentReminderScheduler,
+                    ),
+                )
+                CourseHubScreen(
+                    courseId = courseId,
+                    viewModel = hubVm,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenSection = { section ->
+                        navController.navigate(Routes.courseSection(courseId, section))
+                    },
+                    onOpenAssignment = { assignId ->
+                        navController.navigate(
+                            Routes.assignmentDetail(
+                                assignId = assignId,
+                                showCourseJump = false,
+                            ),
+                        )
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.COURSE_SECTION,
+                arguments = listOf(
+                    navArgument("courseId") { type = NavType.LongType },
+                    navArgument("section") {
+                        type = NavType.StringType
+                        defaultValue = CourseSection.VIDEOS.routeKey
                     },
                 ),
             ) { backStackEntry ->
                 val courseId = backStackEntry.arguments?.getLong("courseId") ?: return@composable
-                val initialTab = backStackEntry.arguments?.getInt("tab") ?: 0
+                val section = CourseSection.fromRouteKey(backStackEntry.arguments?.getString("section"))
 
+                val hubVm: CourseHubViewModel = viewModel(
+                    key = "course_hub_section_$courseId",
+                    factory = CourseHubViewModel.Factory(
+                        courseId = courseId,
+                        repository = appContainer.repository,
+                        settingsRepository = appContainer.settingsRepository,
+                        reminderScheduler = appContainer.assignmentReminderScheduler,
+                    ),
+                )
                 val videosVm: CourseVideosViewModel = viewModel(
                     key = "course_videos_$courseId",
                     factory = CourseVideosViewModel.Factory(
@@ -462,6 +609,22 @@ fun AppNavHost(
                         repository = appContainer.repository,
                         courseFileManager = appContainer.courseFileManager,
                         downloadCoordinator = appContainer.downloadCoordinator,
+                    ),
+                )
+                val assignmentsVm: CourseAssignmentsViewModel = viewModel(
+                    key = "course_assignments_$courseId",
+                    factory = CourseAssignmentsViewModel.Factory(
+                        courseId = courseId,
+                        repository = appContainer.repository,
+                        settingsRepository = appContainer.settingsRepository,
+                        reminderScheduler = appContainer.assignmentReminderScheduler,
+                    ),
+                )
+                val gradesVm: CourseGradesViewModel = viewModel(
+                    key = "course_grades_$courseId",
+                    factory = CourseGradesViewModel.Factory(
+                        courseId = courseId,
+                        repository = appContainer.repository,
                     ),
                 )
                 val announcementsVm: AnnouncementsViewModel = viewModel(
@@ -482,12 +645,31 @@ fun AppNavHost(
                 )
                 CourseVideosScreen(
                     courseId = courseId,
+                    section = section,
+                    hubViewModel = hubVm,
                     viewModel = videosVm,
                     filesViewModel = filesVm,
+                    assignmentsViewModel = assignmentsVm,
+                    gradesViewModel = gradesVm,
                     announcementsViewModel = announcementsVm,
                     forumsViewModel = forumsVm,
-                    initialTab = initialTab,
                     onNavigateBack = { navController.popBackStack() },
+                    onSelectSection = { target ->
+                        navController.navigate(Routes.courseSection(courseId, target)) {
+                            popUpTo(Routes.COURSE_SECTION) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenCourseHub = {
+                        if (navController.previousBackStackEntry?.destination?.route == Routes.COURSE_HUB) {
+                            navController.popBackStack()
+                        } else {
+                            navController.navigate(Routes.courseHub(courseId)) {
+                                popUpTo(Routes.COURSE_SECTION) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    },
                     onPlayLecture = { lecture, courseName ->
                         context.startActivity(
                             PlayerActivity.createIntent(
@@ -498,6 +680,14 @@ fun AppNavHost(
                                 courseName = courseName,
                                 isDualStream = lecture.isDualStream,
                                 viewUrl = lecture.viewUrl,
+                            ),
+                        )
+                    },
+                    onOpenAssignment = { assignId ->
+                        navController.navigate(
+                            Routes.assignmentDetail(
+                                assignId = assignId,
+                                showCourseJump = false,
                             ),
                         )
                     },
@@ -559,6 +749,7 @@ fun AppNavHost(
                         repository = appContainer.repository,
                         apiErrorLogger = appContainer.apiErrorLogger,
                         notificationScheduler = appContainer.announcementNotificationScheduler,
+                        assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
                         courseFileManager = appContainer.courseFileManager,
                     ),
                 )
@@ -579,6 +770,7 @@ fun AppNavHost(
                         repository = appContainer.repository,
                         apiErrorLogger = appContainer.apiErrorLogger,
                         notificationScheduler = appContainer.announcementNotificationScheduler,
+                        assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
                         courseFileManager = appContainer.courseFileManager,
                     ),
                 )

@@ -128,6 +128,10 @@ class AppContainer(context: Context) {
         AnnouncementNotificationScheduler(appContext)
     }
 
+    val assignmentReminderScheduler: com.betterbgu.app.core.notifications.AssignmentReminderScheduler by lazy {
+        com.betterbgu.app.core.notifications.AssignmentReminderScheduler(appContext)
+    }
+
     val attachmentOpener: AttachmentOpener by lazy {
         AttachmentOpener(
             context = appContext,

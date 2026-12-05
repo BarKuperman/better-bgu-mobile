@@ -228,6 +228,106 @@ class MoodleMobileClient(
         )
     }
 
+    @Volatile
+    private var cachedUserId: Long? = null
+
+    /**
+     * Fetches authenticated site info (`core_webservice_get_site_info`) and caches the student's `userid`.
+     */
+    suspend fun getSiteInfo(): ParsedSiteInfo {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_SITE_INFO,
+            params = emptyList(),
+            requestSummary = "siteInfo",
+        )
+        val parsed = MoodleAssignmentsGradesParsers.parseSiteInfoJson(rawJson)
+            ?: throw MoodleRestException(
+                endpoint = FN_GET_SITE_INFO,
+                httpStatus = 200,
+                errorCode = "invalid_site_info",
+                message = "Could not parse userid from core_webservice_get_site_info",
+                responseSnippet = rawJson,
+            )
+        cachedUserId = parsed.userId
+        credentialProvider.saveMoodleUserId(parsed.userId)
+        return parsed
+    }
+
+    suspend fun getOrResolveUserId(): Long {
+        cachedUserId?.takeIf { it > 0L }?.let { return it }
+        credentialProvider.getMoodleUserId()?.takeIf { it > 0L }?.let { stored ->
+            cachedUserId = stored
+            return stored
+        }
+        return getSiteInfo().userId
+    }
+
+    /**
+     * Fetches all assignments across one or more courses in 1 batch JSON request (`mod_assign_get_assignments`).
+     */
+    suspend fun getAssignmentsByCourses(courseIds: List<Long>): List<ParsedAssignment> {
+        val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
+        val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_ASSIGNMENTS,
+            params = params,
+            requestSummary = summary,
+        )
+        return MoodleAssignmentsGradesParsers.parseAssignmentsByCoursesJson(
+            rawJson = rawJson,
+            baseUrl = normalizedBaseUrl,
+        )
+    }
+
+    /**
+     * Fetches the current student's submission status, extensions, submitted files, grade & feedback
+     * for a single assignment (`mod_assign_get_submission_status`).
+     */
+    suspend fun getAssignmentSubmissionStatus(assignId: Long): ParsedAssignmentStatus {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_SUBMISSION_STATUS,
+            params = listOf("assignid" to assignId.toString()),
+            requestSummary = "assignId=$assignId",
+        )
+        return MoodleAssignmentsGradesParsers.parseSubmissionStatusJson(rawJson)
+    }
+
+    /**
+     * Fetches detailed grade items & categories for a course (`gradereport_user_get_grade_items`).
+     * Automatically supplies the student's `userid` (required by Moodle 4.5 when lacking `grade:viewall`).
+     */
+    suspend fun getCourseGradeItems(
+        courseId: Long,
+        courseName: String,
+    ): List<ParsedGradeItem> {
+        val userId = getOrResolveUserId()
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_GRADE_ITEMS,
+            params = listOf(
+                "courseid" to courseId.toString(),
+                "userid" to userId.toString(),
+            ),
+            requestSummary = "courseId=$courseId, userId=$userId",
+        )
+        return MoodleAssignmentsGradesParsers.parseCourseGradeItemsJson(
+            rawJson = rawJson,
+            courseId = courseId,
+            courseName = courseName,
+        )
+    }
+
+    /**
+     * Fetches final course grade totals across all enrolled courses in 1 batch call (`gradereport_overview_get_course_grades`).
+     */
+    suspend fun getOverviewCourseGrades(): List<ParsedCourseGradeOverview> {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_OVERVIEW_GRADES,
+            params = emptyList(),
+            requestSummary = "overviewGrades",
+        )
+        return MoodleAssignmentsGradesParsers.parseOverviewCourseGradesJson(rawJson)
+    }
+
     /**
      * Normalizes Moodle `/pluginfile.php/` URLs (such as `mod_forum_get_discussion_posts`
      * `stored_file_exporter` attachments) to `/webservice/pluginfile.php/` and appends `token=<wstoken>`.
@@ -283,6 +383,7 @@ class MoodleMobileClient(
 
     fun clearCachedToken() {
         cachedToken = null
+        cachedUserId = null
     }
 
     private suspend fun callRestFunction(
@@ -391,5 +492,10 @@ class MoodleMobileClient(
         const val FN_GET_FORUM_DISCUSSIONS = "mod_forum_get_forum_discussions"
         const val FN_GET_DISCUSSION_POSTS = "mod_forum_get_discussion_posts"
         const val FN_GET_COURSE_CONTENTS = "core_course_get_contents"
+        const val FN_GET_SITE_INFO = "core_webservice_get_site_info"
+        const val FN_GET_ASSIGNMENTS = "mod_assign_get_assignments"
+        const val FN_GET_SUBMISSION_STATUS = "mod_assign_get_submission_status"
+        const val FN_GET_GRADE_ITEMS = "gradereport_user_get_grade_items"
+        const val FN_GET_OVERVIEW_GRADES = "gradereport_overview_get_course_grades"
     }
 }

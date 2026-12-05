@@ -59,6 +59,16 @@ class MainActivity : ComponentActivity() {
     private fun handleDeepLinkIntent(intent: Intent?) {
         if (intent == null) return
         when {
+            intent.getLongExtra(
+                com.betterbgu.app.core.notifications.AssignmentReminderWorker.EXTRA_OPEN_ASSIGNMENT_ID,
+                -1L,
+            ) > 0L -> {
+                val assignId = intent.getLongExtra(
+                    com.betterbgu.app.core.notifications.AssignmentReminderWorker.EXTRA_OPEN_ASSIGNMENT_ID,
+                    -1L,
+                )
+                pendingDeepLink = DeepLinkRequest.OpenAssignmentDetail(assignId)
+            }
             intent.getBooleanExtra(AnnouncementSyncWorker.EXTRA_OPEN_WATCHED_FORUMS, false) -> {
                 pendingDeepLink = DeepLinkRequest.OpenWatchedForums
             }

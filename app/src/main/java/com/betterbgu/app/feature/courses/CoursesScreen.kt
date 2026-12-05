@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Clear
@@ -65,6 +66,7 @@ fun CoursesScreen(
     viewModel: CoursesViewModel,
     onOpenCourse: (Long) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
+    onOpenAcademicOverview: () -> Unit,
     onOpenAllAnnouncements: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -90,6 +92,24 @@ fun CoursesScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = onOpenAcademicOverview) {
+                        androidx.compose.material3.BadgedBox(
+                            badge = {
+                                if (uiState.urgentDeadlinesCount > 0) {
+                                    androidx.compose.material3.Badge {
+                                        Text(
+                                            if (uiState.urgentDeadlinesCount > 99) "99+" else uiState.urgentDeadlinesCount.toString(),
+                                        )
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.EventNote,
+                                contentDescription = "Deadlines and grades",
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenAllAnnouncements) {
                         androidx.compose.material3.BadgedBox(
                             badge = {

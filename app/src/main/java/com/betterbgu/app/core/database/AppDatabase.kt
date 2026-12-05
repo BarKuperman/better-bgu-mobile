@@ -18,8 +18,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CourseFileEntity::class,
         CourseForumEntity::class,
         ForumDiscussionEntity::class,
+        AssignmentEntity::class,
+        CourseGradeItemEntity::class,
+        CourseGradeSummaryEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,6 +35,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun courseFileDao(): CourseFileDao
     abstract fun courseForumDao(): CourseForumDao
     abstract fun forumDiscussionDao(): ForumDiscussionDao
+    abstract fun assignmentDao(): AssignmentDao
+    abstract fun courseGradeDao(): CourseGradeDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -192,13 +197,104 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `assignments` (
+                        `assignId` INTEGER NOT NULL,
+                        `cmId` INTEGER NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `courseName` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `introHtml` TEXT NOT NULL,
+                        `activityHtml` TEXT NOT NULL,
+                        `dueDateMs` INTEGER NOT NULL,
+                        `allowSubmissionsFromMs` INTEGER NOT NULL,
+                        `cutoffDateMs` INTEGER NOT NULL,
+                        `extensionDueDateMs` INTEGER NOT NULL,
+                        `maxGrade` INTEGER NOT NULL,
+                        `isTeamSubmission` INTEGER NOT NULL,
+                        `noSubmissions` INTEGER NOT NULL,
+                        `introAttachmentsJson` TEXT,
+                        `submissionStatus` TEXT NOT NULL,
+                        `gradingStatus` TEXT NOT NULL,
+                        `isGraded` INTEGER NOT NULL,
+                        `isLocked` INTEGER NOT NULL,
+                        `submittedAtMs` INTEGER NOT NULL,
+                        `submittedFilesJson` TEXT,
+                        `submittedTextHtml` TEXT NOT NULL,
+                        `gradeForDisplay` TEXT NOT NULL,
+                        `gradedAtMs` INTEGER NOT NULL,
+                        `feedbackCommentHtml` TEXT NOT NULL,
+                        `feedbackFilesJson` TEXT,
+                        `assignUrl` TEXT NOT NULL,
+                        `statusSyncedAt` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        `lastRemindedDueMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`assignId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_assignments_courseId` ON `assignments` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_assignments_dueDateMs` ON `assignments` (`dueDateMs`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_grade_items` (
+                        `id` TEXT NOT NULL,
+                        `gradeItemId` INTEGER NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `courseName` TEXT NOT NULL,
+                        `itemName` TEXT NOT NULL,
+                        `itemType` TEXT NOT NULL,
+                        `itemModule` TEXT NOT NULL,
+                        `cmId` INTEGER NOT NULL,
+                        `categoryId` INTEGER NOT NULL,
+                        `categoryName` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `gradeRaw` REAL,
+                        `gradeFormatted` TEXT NOT NULL,
+                        `gradeMin` REAL,
+                        `gradeMax` REAL,
+                        `rangeFormatted` TEXT NOT NULL,
+                        `percentageFormatted` TEXT NOT NULL,
+                        `letterGradeFormatted` TEXT NOT NULL,
+                        `weightFormatted` TEXT NOT NULL,
+                        `averageFormatted` TEXT NOT NULL,
+                        `feedbackHtml` TEXT NOT NULL,
+                        `isHidden` INTEGER NOT NULL,
+                        `isLocked` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_grade_items_courseId` ON `course_grade_items` (`courseId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_grade_summaries` (
+                        `courseId` INTEGER NOT NULL,
+                        `courseName` TEXT NOT NULL,
+                        `gradeFormatted` TEXT NOT NULL,
+                        `rawGrade` TEXT NOT NULL,
+                        `rank` INTEGER,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`courseId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "better_bgu.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
         }
     }

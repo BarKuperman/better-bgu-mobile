@@ -88,32 +88,48 @@ import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.ui.theme.BidiText
 
 /**
- * CourseDetail container hosting Videos and Announcements tabs (extensible for future course tabs)
- * plus the "Open in Moodle" Custom Tab escape hatch.
+ * Dedicated full-height Course Section host for all 6 course sections
+ * (Videos, Files, Assignments, Grades, Announcements, Forums) with a 1-tap TopAppBar section switcher.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CourseVideosScreen(
     courseId: Long,
+    section: com.betterbgu.app.feature.coursehub.CourseSection,
+    hubViewModel: com.betterbgu.app.feature.coursehub.CourseHubViewModel,
     viewModel: CourseVideosViewModel,
     filesViewModel: com.betterbgu.app.feature.files.CourseFilesViewModel,
+    assignmentsViewModel: com.betterbgu.app.feature.assignments.CourseAssignmentsViewModel,
+    gradesViewModel: com.betterbgu.app.feature.grades.CourseGradesViewModel,
     announcementsViewModel: com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
     forumsViewModel: com.betterbgu.app.feature.forums.CourseForumsViewModel,
-    initialTab: Int = 0,
     onNavigateBack: () -> Unit,
+    onSelectSection: (com.betterbgu.app.feature.coursehub.CourseSection) -> Unit,
+    onOpenCourseHub: () -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
+    onOpenAssignment: (Long) -> Unit,
     onOpenAnnouncement: (Long) -> Unit,
     onOpenForum: (Long) -> Unit,
     onOpenForumDiscussion: (Long) -> Unit,
 ) {
+    val hubState by hubViewModel.uiState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val filesState by filesViewModel.uiState.collectAsStateWithLifecycle()
+    val assignmentsState by assignmentsViewModel.uiState.collectAsStateWithLifecycle()
+    val gradesState by gradesViewModel.uiState.collectAsStateWithLifecycle()
     val announcementsState by announcementsViewModel.uiState.collectAsStateWithLifecycle()
     val forumsState by forumsViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable(courseId, initialTab) {
-        androidx.compose.runtime.mutableIntStateOf(initialTab.coerceIn(0, 3))
+    var showSectionSwitcher by remember { mutableStateOf(false) }
+
+    LaunchedEffect(section) {
+        if (section != com.betterbgu.app.feature.coursehub.CourseSection.VIDEOS && uiState.isSelectionMode) {
+            viewModel.clearSelection()
+        }
+        if (section != com.betterbgu.app.feature.coursehub.CourseSection.FILES && filesState.isSelectionMode) {
+            filesViewModel.clearSelection()
+        }
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -129,6 +145,22 @@ fun CourseVideosScreen(
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             filesViewModel.consumeSnackbar()
+        }
+    }
+
+    LaunchedEffect(assignmentsState.snackbarMessage) {
+        val msg = assignmentsState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            assignmentsViewModel.consumeSnackbar()
+        }
+    }
+
+    LaunchedEffect(gradesState.snackbarMessage) {
+        val msg = gradesState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            gradesViewModel.consumeSnackbar()
         }
     }
 
@@ -148,68 +180,74 @@ fun CourseVideosScreen(
         }
     }
 
-    val courseName = uiState.course?.fullname ?: "Course"
+    val courseName = hubState.course?.fullname ?: uiState.course?.fullname ?: "Course"
     val moodleCourseUrl = uiState.course?.viewUrl?.takeIf { it.isNotBlank() }
+        ?: hubState.course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
+    val openInMoodleUrl = when (section) {
+        com.betterbgu.app.feature.coursehub.CourseSection.GRADES ->
+            "${MoodleHttpClient.BASE_URL}/grade/report/user/index.php?id=$courseId"
+        else -> moodleCourseUrl
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Column {
-                if (selectedTab == 0 && uiState.isSelectionMode) {
-                    TopAppBar(
-                        title = { Text("${uiState.selectedLectureIds.size} selected") },
-                        navigationIcon = {
-                            IconButton(onClick = viewModel::clearSelection) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
+            if (section == com.betterbgu.app.feature.coursehub.CourseSection.VIDEOS && uiState.isSelectionMode) {
+                TopAppBar(
+                    title = { Text("${uiState.selectedLectureIds.size} selected") },
+                    navigationIcon = {
+                        IconButton(onClick = viewModel::clearSelection) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = viewModel::selectAllUnwatched) {
+                            Text("Unwatched")
+                        }
+                    },
+                )
+            } else if (section == com.betterbgu.app.feature.coursehub.CourseSection.FILES && filesState.isSelectionMode) {
+                TopAppBar(
+                    title = { Text("${filesState.selectedIds.size} selected") },
+                    navigationIcon = {
+                        IconButton(onClick = filesViewModel::clearSelection) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = filesViewModel::selectAllDownloadable) {
+                            Text("Select all")
+                        }
+                        if (filesState.selectedIds.isNotEmpty()) {
+                            TextButton(onClick = filesViewModel::removeSelectedOfflineCopies) {
+                                Text("Remove")
                             }
-                        },
-                        actions = {
-                            TextButton(onClick = viewModel::selectAllUnwatched) {
-                                Text("Unwatched")
-                            }
-                        },
-                    )
-                } else if (selectedTab == 1 && filesState.isSelectionMode) {
-                    TopAppBar(
-                        title = { Text("${filesState.selectedIds.size} selected") },
-                        navigationIcon = {
-                            IconButton(onClick = filesViewModel::clearSelection) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
-                            }
-                        },
-                        actions = {
-                            TextButton(onClick = filesViewModel::selectAllDownloadable) {
-                                Text("Select all")
-                            }
-                            if (filesState.selectedIds.isNotEmpty()) {
-                                TextButton(onClick = filesViewModel::removeSelectedOfflineCopies) {
-                                    Text("Remove")
-                                }
-                            }
-                        },
-                    )
-                } else {
-                    TopAppBar(
-                        title = {
-                            BidiText(
-                                text = courseName,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                            }
-                        },
-                        actions = {
-                            if (selectedTab == 0) {
+                        }
+                    },
+                )
+            } else {
+                TopAppBar(
+                    title = {
+                        com.betterbgu.app.feature.coursehub.CourseSectionTopBarTitle(
+                            courseName = courseName,
+                            activeSection = section,
+                            onOpenSwitcher = { showSectionSwitcher = true },
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        when (section) {
+                            com.betterbgu.app.feature.coursehub.CourseSection.VIDEOS -> {
                                 IconButton(onClick = { viewModel.selectAllUnwatched() }) {
                                     Icon(Icons.Outlined.SelectAll, contentDescription = "Select all unwatched")
                                 }
-                            } else if (selectedTab == 1) {
+                            }
+                            com.betterbgu.app.feature.coursehub.CourseSection.FILES -> {
                                 IconButton(onClick = filesViewModel::refresh) {
                                     Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course files")
                                 }
@@ -218,85 +256,49 @@ fun CourseVideosScreen(
                                         Icon(Icons.Outlined.SelectAll, contentDescription = "Select files")
                                     }
                                 }
-                            } else if (selectedTab == 3) {
+                            }
+                            com.betterbgu.app.feature.coursehub.CourseSection.ASSIGNMENTS -> {
+                                IconButton(onClick = assignmentsViewModel::refresh) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh assignments")
+                                }
+                            }
+                            com.betterbgu.app.feature.coursehub.CourseSection.GRADES -> {
+                                IconButton(onClick = gradesViewModel::refresh) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh grades")
+                                }
+                            }
+                            com.betterbgu.app.feature.coursehub.CourseSection.ANNOUNCEMENTS -> {
+                                IconButton(onClick = announcementsViewModel::refresh) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh announcements")
+                                }
+                            }
+                            com.betterbgu.app.feature.coursehub.CourseSection.FORUMS -> {
                                 IconButton(onClick = forumsViewModel::refresh) {
                                     Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course forums")
                                 }
                             }
-                            IconButton(onClick = { openInMoodleCustomTab(context, moodleCourseUrl) }) {
-                                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
-                            }
-                        },
-                    )
-                }
-
-                androidx.compose.material3.PrimaryScrollableTabRow(
-                    selectedTabIndex = selectedTab,
-                    edgePadding = 8.dp,
-                ) {
-                    androidx.compose.material3.Tab(
-                        selected = selectedTab == 0,
-                        onClick = {
-                            if (filesState.isSelectionMode) filesViewModel.clearSelection()
-                            selectedTab = 0
-                        },
-                        text = { Text("Videos", maxLines = 1, softWrap = false) },
-                    )
-                    androidx.compose.material3.Tab(
-                        selected = selectedTab == 1,
-                        onClick = {
-                            if (uiState.isSelectionMode) viewModel.clearSelection()
-                            selectedTab = 1
-                        },
-                        text = { Text("Files", maxLines = 1, softWrap = false) },
-                    )
-                    androidx.compose.material3.Tab(
-                        selected = selectedTab == 2,
-                        onClick = {
-                            if (uiState.isSelectionMode) viewModel.clearSelection()
-                            if (filesState.isSelectionMode) filesViewModel.clearSelection()
-                            selectedTab = 2
-                        },
-                        text = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Text("Announcements", maxLines = 1, softWrap = false)
-                                if (announcementsState.unreadCount > 0) {
-                                    androidx.compose.material3.Badge {
-                                        Text(
-                                            if (announcementsState.unreadCount > 99) {
-                                                "99+"
-                                            } else {
-                                                announcementsState.unreadCount.toString()
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                    )
-                    androidx.compose.material3.Tab(
-                        selected = selectedTab == 3,
-                        onClick = {
-                            if (uiState.isSelectionMode) viewModel.clearSelection()
-                            if (filesState.isSelectionMode) filesViewModel.clearSelection()
-                            selectedTab = 3
-                        },
-                        text = { Text("Forums", maxLines = 1, softWrap = false) },
-                    )
-                }
+                        }
+                        IconButton(onClick = { openInMoodleCustomTab(context, openInMoodleUrl) }) {
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
+                        }
+                    },
+                )
             }
         },
         floatingActionButton = {
-            if (selectedTab == 0 && uiState.isSelectionMode && uiState.selectedLectureIds.isNotEmpty()) {
+            if (section == com.betterbgu.app.feature.coursehub.CourseSection.VIDEOS &&
+                uiState.isSelectionMode &&
+                uiState.selectedLectureIds.isNotEmpty()
+            ) {
                 ExtendedFloatingActionButton(
                     onClick = viewModel::requestDownloadSelected,
                     icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
                     text = { Text("Download (${uiState.selectedLectureIds.size})") },
                 )
-            } else if (selectedTab == 1 && filesState.isSelectionMode && filesState.selectedIds.isNotEmpty()) {
+            } else if (section == com.betterbgu.app.feature.coursehub.CourseSection.FILES &&
+                filesState.isSelectionMode &&
+                filesState.selectedIds.isNotEmpty()
+            ) {
                 ExtendedFloatingActionButton(
                     onClick = filesViewModel::requestDownloadSelected,
                     icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
@@ -305,63 +307,84 @@ fun CourseVideosScreen(
             }
         },
     ) { innerPadding ->
-        if (selectedTab == 1) {
-            com.betterbgu.app.feature.files.CourseFilesTabContent(
-                uiState = filesState,
-                onRefresh = filesViewModel::refresh,
-                onSearchChange = filesViewModel::onSearchQueryChange,
-                onFilterChange = filesViewModel::onFilterChange,
-                onToggleSection = filesViewModel::toggleSectionCollapsed,
-                onToggleCollapseAllSections = filesViewModel::toggleCollapseAllSections,
-                onToggleFolder = filesViewModel::toggleFolderExpanded,
-                onFileClick = { file -> filesViewModel.onFilePrimaryClick(context, file) },
-                onFileLongClick = { file -> filesViewModel.enterSelectionMode(file.id) },
-                onDownloadSingle = filesViewModel::downloadSingleFile,
-                onDownloadFolder = filesViewModel::requestDownloadFolder,
-                onDownloadSection = filesViewModel::requestDownloadSection,
-                onDownloadAll = filesViewModel::requestDownloadAllCourseFiles,
-                onOpenSheet = filesViewModel::openFileSheet,
-                onDismissSheet = filesViewModel::dismissFileSheet,
-                onShareFile = { file -> filesViewModel.shareFile(context, file) },
-                onSaveToDownloads = filesViewModel::saveFileToPublicDownloads,
-                onDeleteOfflineCopy = filesViewModel::deleteOfflineCopy,
-                onConfirmMeteredBatch = filesViewModel::confirmMeteredBatchDownload,
-                onDismissMeteredBatch = filesViewModel::dismissMeteredBatchPrompt,
-                onDismissError = filesViewModel::dismissError,
-                modifier = Modifier.padding(innerPadding),
-            )
-            return@Scaffold
-        }
+        when (section) {
+            com.betterbgu.app.feature.coursehub.CourseSection.FILES -> {
+                com.betterbgu.app.feature.files.CourseFilesTabContent(
+                    uiState = filesState,
+                    onRefresh = filesViewModel::refresh,
+                    onSearchChange = filesViewModel::onSearchQueryChange,
+                    onFilterChange = filesViewModel::onFilterChange,
+                    onToggleSection = filesViewModel::toggleSectionCollapsed,
+                    onToggleCollapseAllSections = filesViewModel::toggleCollapseAllSections,
+                    onToggleFolder = filesViewModel::toggleFolderExpanded,
+                    onFileClick = { file -> filesViewModel.onFilePrimaryClick(context, file) },
+                    onFileLongClick = { file -> filesViewModel.enterSelectionMode(file.id) },
+                    onDownloadSingle = filesViewModel::downloadSingleFile,
+                    onDownloadFolder = filesViewModel::requestDownloadFolder,
+                    onDownloadSection = filesViewModel::requestDownloadSection,
+                    onDownloadAll = filesViewModel::requestDownloadAllCourseFiles,
+                    onOpenSheet = filesViewModel::openFileSheet,
+                    onDismissSheet = filesViewModel::dismissFileSheet,
+                    onShareFile = { file -> filesViewModel.shareFile(context, file) },
+                    onSaveToDownloads = filesViewModel::saveFileToPublicDownloads,
+                    onDeleteOfflineCopy = filesViewModel::deleteOfflineCopy,
+                    onConfirmMeteredBatch = filesViewModel::confirmMeteredBatchDownload,
+                    onDismissMeteredBatch = filesViewModel::dismissMeteredBatchPrompt,
+                    onDismissError = filesViewModel::dismissError,
+                    modifier = Modifier.padding(innerPadding),
+                )
+                return@Scaffold
+            }
 
-        if (selectedTab == 2) {
-            com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
-                uiState = announcementsState,
-                onRefresh = announcementsViewModel::refresh,
-                onSearchChange = announcementsViewModel::onSearchQueryChange,
-                onToggleUnreadOnly = announcementsViewModel::toggleUnreadOnly,
-                onMarkAllRead = announcementsViewModel::markAllRead,
-                onOpenAnnouncement = onOpenAnnouncement,
-                onDismissError = announcementsViewModel::dismissError,
-                modifier = Modifier.padding(innerPadding),
-            )
-            return@Scaffold
-        }
+            com.betterbgu.app.feature.coursehub.CourseSection.ASSIGNMENTS -> {
+                com.betterbgu.app.feature.assignments.CourseAssignmentsContent(
+                    viewModel = assignmentsViewModel,
+                    onOpenAssignment = onOpenAssignment,
+                    modifier = Modifier.padding(innerPadding),
+                )
+                return@Scaffold
+            }
 
-        if (selectedTab == 3) {
-            com.betterbgu.app.feature.forums.CourseForumsTabContent(
-                uiState = forumsState,
-                onRefresh = forumsViewModel::refresh,
-                onSearchChange = forumsViewModel::onSearchQueryChange,
-                onOpenForum = onOpenForum,
-                onOpenDiscussion = onOpenForumDiscussion,
-                onLoadMoreSingleForum = forumsViewModel::loadMoreSingleForum,
-                onOpenNotifySheet = forumsViewModel::openNotifySheet,
-                onDismissNotifySheet = forumsViewModel::dismissNotifySheet,
-                onSetNotifyMode = forumsViewModel::setForumNotifyMode,
-                onDismissError = forumsViewModel::dismissError,
-                modifier = Modifier.padding(innerPadding),
-            )
-            return@Scaffold
+            com.betterbgu.app.feature.coursehub.CourseSection.GRADES -> {
+                com.betterbgu.app.feature.grades.CourseGradesContent(
+                    viewModel = gradesViewModel,
+                    modifier = Modifier.padding(innerPadding),
+                )
+                return@Scaffold
+            }
+
+            com.betterbgu.app.feature.coursehub.CourseSection.ANNOUNCEMENTS -> {
+                com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
+                    uiState = announcementsState,
+                    onRefresh = announcementsViewModel::refresh,
+                    onSearchChange = announcementsViewModel::onSearchQueryChange,
+                    onToggleUnreadOnly = announcementsViewModel::toggleUnreadOnly,
+                    onMarkAllRead = announcementsViewModel::markAllRead,
+                    onOpenAnnouncement = onOpenAnnouncement,
+                    onDismissError = announcementsViewModel::dismissError,
+                    modifier = Modifier.padding(innerPadding),
+                )
+                return@Scaffold
+            }
+
+            com.betterbgu.app.feature.coursehub.CourseSection.FORUMS -> {
+                com.betterbgu.app.feature.forums.CourseForumsTabContent(
+                    uiState = forumsState,
+                    onRefresh = forumsViewModel::refresh,
+                    onSearchChange = forumsViewModel::onSearchQueryChange,
+                    onOpenForum = onOpenForum,
+                    onOpenDiscussion = onOpenForumDiscussion,
+                    onLoadMoreSingleForum = forumsViewModel::loadMoreSingleForum,
+                    onOpenNotifySheet = forumsViewModel::openNotifySheet,
+                    onDismissNotifySheet = forumsViewModel::dismissNotifySheet,
+                    onSetNotifyMode = forumsViewModel::setForumNotifyMode,
+                    onDismissError = forumsViewModel::dismissError,
+                    modifier = Modifier.padding(innerPadding),
+                )
+                return@Scaffold
+            }
+
+            com.betterbgu.app.feature.coursehub.CourseSection.VIDEOS -> Unit
         }
 
         PullToRefreshBox(
@@ -485,6 +508,17 @@ fun CourseVideosScreen(
             onSelectStreamChoice = viewModel::onStreamChoiceSelected,
             onMeteredDataDecision = viewModel::onMeteredDataDecision,
             onDismiss = viewModel::dismissPrompt,
+        )
+    }
+
+    if (showSectionSwitcher) {
+        com.betterbgu.app.feature.coursehub.CourseSectionSwitcherSheet(
+            courseName = courseName,
+            activeSection = section,
+            tiles = hubState.tiles,
+            onSelectSection = onSelectSection,
+            onOpenCourseHub = onOpenCourseHub,
+            onDismiss = { showSectionSwitcher = false },
         )
     }
 }
