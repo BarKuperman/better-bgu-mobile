@@ -34,3 +34,19 @@ Tracked improvements and feature requests to tackle next.
 - [ ] **Mute at Night (Quiet Hours: 00:00 – 06:00):**
   - Add a toggle in Settings to mute background checks/notifications at night (`00:00` to `06:00` local time).
   - Skip or defer notifications/sync during the `00:00–06:00` window in `AnnouncementSyncWorker` (and `AssignmentReminderWorker`).
+
+---
+
+## 5. Custom Course Accent Color
+- [ ] **Allow assigning a custom accent color per course** (persisted locally in Room on `CourseEntity`, e.g., `accentColorHex: String?`).
+- [ ] Provide three ways to pick a color:
+  - Curated Material color palette presets
+  - Free-choice color picker (e.g., hue/saturation or RGB sliders)
+  - Direct hex input (e.g., `#3F51B5`) + option to reset/clear back to default theme color.
+- [ ] Apply the course accent color tastefully across course cards (`CoursesScreen`), `CourseHubScreen` (header/tiles/accents), and course badges in cross-course lists (Deadlines, Announcements, Watchlist).
+
+---
+
+## 6. Hide Stale Overdue Assignments (> 7 Days) from At-a-Glance
+- [ ] In `CourseHubViewModel` (`CourseAtAGlanceCard` Next Due banner), **exclude assignments that are overdue by more than 7 days** (`nowMs - effectiveDueDateMs > 7 days`) so old/ignored assignments don't permanently occupy the at-a-glance card.
+- [ ] Keep them visible inside the course's `Assignments` section (e.g., under `Overdue` / `All`) unless muted.
