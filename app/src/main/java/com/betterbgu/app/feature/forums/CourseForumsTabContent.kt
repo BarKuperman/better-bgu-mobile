@@ -82,7 +82,9 @@ fun CourseForumsTabContent(
         onRefresh = onRefresh,
         modifier = modifier.fillMaxSize(),
     ) {
-        if (!uiState.hasSyncedBefore && uiState.forums.isEmpty() && !uiState.isRefreshing) {
+        if (uiState.isInitialLoading) {
+            Box(modifier = Modifier.fillMaxSize())
+        } else if (!uiState.hasSyncedBefore && uiState.forums.isEmpty() && !uiState.isRefreshing) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

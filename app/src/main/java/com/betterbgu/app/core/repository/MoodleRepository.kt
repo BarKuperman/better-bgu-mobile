@@ -31,6 +31,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
@@ -219,6 +220,16 @@ class MoodleRepository(
         return true
     }
 
+    suspend fun addToWatchlist(lectureId: Long, courseId: Long) {
+        watchlistDao.upsert(
+            WatchlistEntity(
+                lectureId = lectureId,
+                courseId = courseId,
+                addedAtMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
     suspend fun removeFromWatchlist(lectureId: Long) {
         watchlistDao.remove(lectureId)
     }
@@ -232,6 +243,11 @@ class MoodleRepository(
             CourseSectionSyncRules.syncKey(courseId, sectionKey),
         ) ?: 0L
     }
+
+    fun observeSectionLastSyncedAt(courseId: Long, sectionKey: String): Flow<Long> =
+        courseSectionSyncDao.observeLastSyncedAt(
+            CourseSectionSyncRules.syncKey(courseId, sectionKey),
+        ).map { it ?: 0L }
 
     suspend fun recordSectionSynced(
         courseId: Long,

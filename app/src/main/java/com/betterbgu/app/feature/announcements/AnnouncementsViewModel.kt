@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class CourseAnnouncementsUiState(
+    val isInitialLoading: Boolean = true,
     val announcements: List<AnnouncementEntity> = emptyList(),
     val unreadCount: Int = 0,
     val searchQuery: String = "",
@@ -66,6 +67,7 @@ class AnnouncementsViewModel(
             true
         }
         CourseAnnouncementsUiState(
+            isInitialLoading = false,
             announcements = filtered,
             unreadCount = unreadCount,
             searchQuery = ft.query,

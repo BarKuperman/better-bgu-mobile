@@ -3,7 +3,9 @@ package com.betterbgu.app.feature.settings
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -560,20 +562,22 @@ private fun IntervalSelectorBlock(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             presets.forEach { (mins, label) ->
                 androidx.compose.material3.FilterChip(
                     selected = currentMinutes == mins,
                     onClick = { onSelectMinutes(mins) },
-                    label = { Text(label) },
+                    label = { Text(label, maxLines = 1, softWrap = false) },
                 )
             }
             androidx.compose.material3.FilterChip(
                 selected = isCustom,
                 onClick = onOpenCustom,
-                label = { Text("Custom") },
+                label = { Text("Custom", maxLines = 1, softWrap = false) },
             )
         }
     }

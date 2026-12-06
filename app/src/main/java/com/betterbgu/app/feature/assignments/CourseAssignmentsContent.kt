@@ -63,133 +63,137 @@ fun CourseAssignmentsContent(
         onRefresh = viewModel::refresh,
         modifier = modifier.fillMaxSize(),
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (!uiState.errorMessage.isNullOrBlank()) {
-                item(key = "error") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+        if (uiState.isInitialLoading) {
+            Box(modifier = Modifier.fillMaxSize())
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (!uiState.errorMessage.isNullOrBlank()) {
+                    item(key = "error") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = uiState.errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = viewModel::dismissError) {
-                                Text("Dismiss")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = uiState.errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = viewModel::dismissError) {
+                                    Text("Dismiss")
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            item(key = "header_meta") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = if (uiState.lastSyncedAtMs > 0L) {
-                            "Last updated: ${formatLastUpdated(uiState.lastSyncedAtMs)}"
-                        } else {
-                            "Pull down or tap Refresh to load assignments"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val total = uiState.counts[AssignmentFilter.ALL] ?: 0
-                    if (total > 0) {
+                item(key = "header_meta") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
                         Text(
-                            text = "$total total",
+                            text = if (uiState.lastSyncedAtMs > 0L) {
+                                "Last updated: ${formatLastUpdated(uiState.lastSyncedAtMs)}"
+                            } else {
+                                "Pull down or tap Refresh to load assignments"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                }
-            }
-
-            val totalAll = (uiState.counts[AssignmentFilter.ALL] ?: 0) + (uiState.counts[AssignmentFilter.MUTED] ?: 0)
-            if (totalAll > 0) {
-                item(key = "filters") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val visibleFilters = AssignmentFilter.entries.filter { f ->
-                            f != AssignmentFilter.MUTED || (uiState.counts[AssignmentFilter.MUTED] ?: 0) > 0 || uiState.filter == AssignmentFilter.MUTED
-                        }
-                        items(visibleFilters) { filter ->
-                            val count = uiState.counts[filter] ?: 0
-                            FilterChip(
-                                selected = uiState.filter == filter,
-                                onClick = { viewModel.setFilter(filter) },
-                                label = { Text("${filter.label} ($count)") },
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (uiState.items.isEmpty() && !uiState.isRefreshing) {
-                item(key = "empty") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Assignment,
-                                contentDescription = null,
-                                modifier = Modifier.size(44.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        val total = uiState.counts[AssignmentFilter.ALL] ?: 0
+                        if (total > 0) {
                             Text(
-                                text = if (uiState.lastSyncedAtMs == 0L) {
-                                    "Assignments haven't been synced yet"
-                                } else if (uiState.filter != AssignmentFilter.ALL) {
-                                    "No assignments match \"${uiState.filter.label}\""
-                                } else {
-                                    "No active assignments found in this course"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "$total total",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Button(onClick = viewModel::refresh) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Refresh assignments")
+                        }
+                    }
+                }
+
+                val totalAll = (uiState.counts[AssignmentFilter.ALL] ?: 0) + (uiState.counts[AssignmentFilter.MUTED] ?: 0)
+                if (totalAll > 0) {
+                    item(key = "filters") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val visibleFilters = AssignmentFilter.entries.filter { f ->
+                                f != AssignmentFilter.MUTED || (uiState.counts[AssignmentFilter.MUTED] ?: 0) > 0 || uiState.filter == AssignmentFilter.MUTED
+                            }
+                            items(visibleFilters) { filter ->
+                                val count = uiState.counts[filter] ?: 0
+                                FilterChip(
+                                    selected = uiState.filter == filter,
+                                    onClick = { viewModel.setFilter(filter) },
+                                    label = { Text("${filter.label} ($count)") },
+                                )
                             }
                         }
                     }
                 }
-            } else {
-                items(uiState.items, key = { it.entity.assignId }) { row ->
-                    AssignmentCard(
-                        row = row,
-                        showCourseName = false,
-                        onClick = { onOpenAssignment(row.entity.assignId) },
-                        onToggleMute = { viewModel.toggleMute(row.entity) },
-                    )
-                }
-            }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+                if (uiState.items.isEmpty() && !uiState.isRefreshing) {
+                    item(key = "empty") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(44.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = if (uiState.lastSyncedAtMs == 0L) {
+                                        "Assignments haven't been synced yet"
+                                    } else if (uiState.filter != AssignmentFilter.ALL) {
+                                        "No assignments match \"${uiState.filter.label}\""
+                                    } else {
+                                        "No active assignments found in this course"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Button(onClick = viewModel::refresh) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Refresh assignments")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(uiState.items, key = { it.entity.assignId }) { row ->
+                        AssignmentCard(
+                            row = row,
+                            showCourseName = false,
+                            onClick = { onOpenAssignment(row.entity.assignId) },
+                            onToggleMute = { viewModel.toggleMute(row.entity) },
+                        )
+                    }
+                }
+
+                item { Spacer(modifier = Modifier.height(16.dp)) }
+            }
         }
     }
 }

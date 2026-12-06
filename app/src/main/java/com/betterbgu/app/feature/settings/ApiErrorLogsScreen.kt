@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.betterbgu.app.core.database.ApiErrorLogEntity
 import com.betterbgu.app.core.network.MoodleAnnouncementParsers
+import com.betterbgu.app.ui.theme.AppSnackbarHost
+import com.betterbgu.app.ui.theme.showReplacingSnackbar
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,7 +66,7 @@ fun ApiErrorLogsScreen(
     val scope = rememberCoroutineScope()
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -89,7 +90,7 @@ fun ApiErrorLogsScreen(
                             onClick = {
                                 val text = logs.joinToString("\n\n---\n\n") { formatLogForClipboard(it) }
                                 copyToClipboard(context, "Better BGU API Logs", text)
-                                scope.launch { snackbarHostState.showSnackbar("Copied ${logs.size} logs") }
+                                scope.launch { snackbarHostState.showReplacingSnackbar("Copied ${logs.size} logs") }
                             },
                         ) {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy all logs")
@@ -145,7 +146,7 @@ fun ApiErrorLogsScreen(
                         log = log,
                         onCopy = {
                             copyToClipboard(context, "API Error Log", formatLogForClipboard(log))
-                            scope.launch { snackbarHostState.showSnackbar("Copied log entry") }
+                            scope.launch { snackbarHostState.showReplacingSnackbar("Copied log entry") }
                         },
                     )
                 }

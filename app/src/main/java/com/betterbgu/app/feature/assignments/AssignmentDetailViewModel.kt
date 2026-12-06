@@ -8,6 +8,7 @@ import com.betterbgu.app.core.database.AssignmentEntity
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.notifications.AttachmentOpener
 import com.betterbgu.app.core.repository.MoodleRepository
+import com.betterbgu.app.ui.theme.AppSnackbarEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,7 +21,7 @@ data class AssignmentDetailUiState(
     val assignment: AssignmentEntity? = null,
     val isRefreshing: Boolean = false,
     val openingAttachmentUrl: String? = null,
-    val snackbarMessage: String? = null,
+    val snackbarEvent: AppSnackbarEvent? = null,
 )
 
 class AssignmentDetailViewModel(
@@ -32,7 +33,7 @@ class AssignmentDetailViewModel(
     private data class MutableUi(
         val isRefreshing: Boolean = false,
         val openingAttachmentUrl: String? = null,
-        val snackbarMessage: String? = null,
+        val snackbarEvent: AppSnackbarEvent? = null,
     )
 
     private val _ui = MutableStateFlow(MutableUi())
@@ -45,7 +46,7 @@ class AssignmentDetailViewModel(
             assignment = entity,
             isRefreshing = ui.isRefreshing,
             openingAttachmentUrl = ui.openingAttachmentUrl,
-            snackbarMessage = ui.snackbarMessage,
+            snackbarEvent = ui.snackbarEvent,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -78,7 +79,7 @@ class AssignmentDetailViewModel(
                     _ui.update {
                         it.copy(
                             isRefreshing = false,
-                            snackbarMessage = err.message ?: "Failed to refresh assignment status",
+                            snackbarEvent = AppSnackbarEvent(err.message ?: "Failed to refresh assignment status"),
                         )
                     }
                 }
@@ -94,7 +95,7 @@ class AssignmentDetailViewModel(
                 attachment = attachment,
             ).onFailure { err ->
                 _ui.update {
-                    it.copy(snackbarMessage = err.message ?: "Failed to open attachment")
+                    it.copy(snackbarEvent = AppSnackbarEvent(err.message ?: "Failed to open attachment"))
                 }
             }
             _ui.update { it.copy(openingAttachmentUrl = null) }
@@ -103,23 +104,28 @@ class AssignmentDetailViewModel(
 
     fun toggleMute() {
         val current = uiState.value.assignment ?: return
-        val nextMuted = !current.isMuted
+        val previousMuted = current.isMuted
+        val nextMuted = !previousMuted
         viewModelScope.launch {
             repository.setAssignmentMuted(current.assignId, nextMuted)
             _ui.update {
                 it.copy(
-                    snackbarMessage = if (nextMuted) {
-                        "Assignment muted — hidden from deadlines & reminders"
-                    } else {
-                        "Assignment unmuted"
-                    },
+                    snackbarEvent = AppSnackbarEvent(
+                        message = if (nextMuted) "Assignment muted" else "Assignment unmuted",
+                        actionLabel = "Undo",
+                        onAction = {
+                            viewModelScope.launch {
+                                repository.setAssignmentMuted(current.assignId, previousMuted)
+                            }
+                        },
+                    ),
                 )
             }
         }
     }
 
     fun consumeSnackbar() {
-        _ui.update { it.copy(snackbarMessage = null) }
+        _ui.update { it.copy(snackbarEvent = null) }
     }
 
     class Factory(

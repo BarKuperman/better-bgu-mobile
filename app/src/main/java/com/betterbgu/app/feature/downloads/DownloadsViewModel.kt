@@ -23,6 +23,7 @@ enum class DownloadsSectionTab {
 }
 
 data class DownloadsUiState(
+    val isInitialLoading: Boolean = true,
     val selectedTab: DownloadsSectionTab = DownloadsSectionTab.VIDEOS,
     val activeQueue: List<DownloadEntity> = emptyList(),
     val completedByCourse: Map<String, List<DownloadEntity>> = emptyMap(),
@@ -74,6 +75,7 @@ class DownloadsViewModel(
         val sheetEntity = sheetId?.let { id -> offlineFiles.firstOrNull { it.id == id } }
 
         DownloadsUiState(
+            isInitialLoading = false,
             selectedTab = tab,
             activeQueue = active,
             completedByCourse = groupedVideos,

@@ -34,11 +34,12 @@ data class NextDueBannerUi(
 )
 
 data class CourseHubUiState(
+    val isInitialLoading: Boolean = true,
     val course: CourseEntity? = null,
     val gradeSummaryText: String? = null,
     val nextDueAssignment: NextDueBannerUi? = null,
     val tiles: List<CourseSectionTileMeta> = CourseSection.entries.map {
-        CourseSectionTileMeta(section = it, subtitle = "Not synced yet")
+        CourseSectionTileMeta(section = it, subtitle = "")
     },
     val lastSyncedAtMs: Long = 0L,
     val isRefreshingAll: Boolean = false,
@@ -271,6 +272,7 @@ class CourseHubViewModel(
         )
 
         CourseHubUiState(
+            isInitialLoading = false,
             course = course,
             gradeSummaryText = ag.gradeSummaryText,
             nextDueAssignment = nextDueBanner,

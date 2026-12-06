@@ -11,6 +11,7 @@ import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
 import com.betterbgu.app.feature.assignments.AssignmentRowUi
+import com.betterbgu.app.ui.theme.AppSnackbarEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class AcademicOverviewUiState(
+    val isInitialLoading: Boolean = true,
     val overdue: List<AssignmentRowUi> = emptyList(),
     val dueSoon: List<AssignmentRowUi> = emptyList(),
     val upcoming: List<AssignmentRowUi> = emptyList(),
@@ -30,7 +32,7 @@ data class AcademicOverviewUiState(
     val deadlinesLastSyncedMs: Long = 0L,
     val isRefreshingDeadlines: Boolean = false,
     val errorMessage: String? = null,
-    val snackbarMessage: String? = null,
+    val snackbarEvent: AppSnackbarEvent? = null,
 ) {
     val urgentDeadlinesCount: Int get() = overdue.size + dueSoon.size
     val totalDeadlinesCount: Int get() = overdue.size + dueSoon.size + upcoming.size + completed.size
@@ -50,7 +52,7 @@ class AcademicOverviewViewModel(
         val onlyActiveCourses: Boolean = false,
         val isRefreshingDeadlines: Boolean = false,
         val errorMessage: String? = null,
-        val snackbarMessage: String? = null,
+        val snackbarEvent: AppSnackbarEvent? = null,
     )
 
     private val _ui = MutableStateFlow(MutableUi())
@@ -133,6 +135,7 @@ class AcademicOverviewViewModel(
             }
 
         AcademicOverviewUiState(
+            isInitialLoading = false,
             overdue = overdue,
             dueSoon = dueSoon,
             upcoming = upcoming,
@@ -142,7 +145,7 @@ class AcademicOverviewViewModel(
             deadlinesLastSyncedMs = assignments.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             isRefreshingDeadlines = ui.isRefreshingDeadlines,
             errorMessage = ui.errorMessage,
-            snackbarMessage = ui.snackbarMessage,
+            snackbarEvent = ui.snackbarEvent,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -162,7 +165,17 @@ class AcademicOverviewViewModel(
         viewModelScope.launch {
             repository.setAssignmentMuted(entity.assignId, true)
             _ui.update {
-                it.copy(snackbarMessage = "Muted \"${entity.name}\" — unmute anytime in course Assignments")
+                it.copy(
+                    snackbarEvent = AppSnackbarEvent(
+                        message = "Muted \"${entity.name}\"",
+                        actionLabel = "Undo",
+                        onAction = {
+                            viewModelScope.launch {
+                                repository.setAssignmentMuted(entity.assignId, false)
+                            }
+                        },
+                    ),
+                )
             }
         }
     }
@@ -197,7 +210,7 @@ class AcademicOverviewViewModel(
                     _ui.update {
                         it.copy(
                             isRefreshingDeadlines = false,
-                            snackbarMessage = "Synced $count assignment(s) across ${targetIds.size} course(s)",
+                            snackbarEvent = AppSnackbarEvent("Synced $count assignment(s) across ${targetIds.size} course(s)"),
                         )
                     }
                 }
@@ -213,7 +226,7 @@ class AcademicOverviewViewModel(
     }
 
     fun consumeSnackbar() {
-        _ui.update { it.copy(snackbarMessage = null) }
+        _ui.update { it.copy(snackbarEvent = null) }
     }
 
     fun dismissError() {

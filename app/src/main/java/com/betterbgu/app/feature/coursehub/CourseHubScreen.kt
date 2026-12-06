@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,10 +53,12 @@ import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
 import com.betterbgu.app.feature.courses.CourseAccentPickerDialog
+import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.ResolvedCourseAccent
 import com.betterbgu.app.ui.theme.formatLastUpdated
 import com.betterbgu.app.ui.theme.rememberCourseAccent
+import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,19 +77,19 @@ fun CourseHubScreen(
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             viewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
     val course = uiState.course
-    val courseName = course?.fullname ?: "Course"
+    val courseName = course?.fullname ?: if (uiState.isInitialLoading) "" else "Course"
     val courseAccent = rememberCourseAccent(course?.accentColorHex)
     val moodleCourseUrl = course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -151,78 +152,82 @@ fun CourseHubScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (!uiState.errorMessage.isNullOrBlank()) {
-                    item(key = "error") {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = uiState.errorMessage.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = viewModel::dismissError) {
-                                    Text("Dismiss")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Course header & at-a-glance summary card
-                item(key = "summary_card") {
-                    CourseAtAGlanceCard(
-                        courseName = courseName,
-                        teachers = course?.teachers.orEmpty(),
-                        courseAccent = courseAccent,
-                        gradeSummaryText = uiState.gradeSummaryText,
-                        nextDue = uiState.nextDueAssignment,
-                        lastSyncedAtMs = uiState.lastSyncedAtMs,
-                        onOpenGrades = { onOpenSection(CourseSection.GRADES) },
-                        onOpenNextDue = { assignId -> onOpenAssignment(assignId) },
-                    )
-                }
-
-                // 2x3 Material 3 tonal tile grid for all 6 course sections
-                item(key = "section_grid") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        uiState.tiles.chunked(2).forEach { rowTiles ->
-                            Row(
+            if (uiState.isInitialLoading) {
+                Box(modifier = Modifier.fillMaxSize())
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!uiState.errorMessage.isNullOrBlank()) {
+                        item(key = "error") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                rowTiles.forEach { tile ->
-                                    CourseHubTile(
-                                        tile = tile,
-                                        courseAccent = courseAccent,
-                                        onClick = { onOpenSection(tile.section) },
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = uiState.errorMessage.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
                                         modifier = Modifier.weight(1f),
                                     )
-                                }
-                                if (rowTiles.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                                    TextButton(onClick = viewModel::dismissError) {
+                                        Text("Dismiss")
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                    // Course header & at-a-glance summary card
+                    item(key = "summary_card") {
+                        CourseAtAGlanceCard(
+                            courseName = courseName,
+                            teachers = course?.teachers.orEmpty(),
+                            courseAccent = courseAccent,
+                            gradeSummaryText = uiState.gradeSummaryText,
+                            nextDue = uiState.nextDueAssignment,
+                            lastSyncedAtMs = uiState.lastSyncedAtMs,
+                            onOpenGrades = { onOpenSection(CourseSection.GRADES) },
+                            onOpenNextDue = { assignId -> onOpenAssignment(assignId) },
+                        )
+                    }
+
+                    // 2x3 Material 3 tonal tile grid for all 6 course sections
+                    item(key = "section_grid") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            uiState.tiles.chunked(2).forEach { rowTiles ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    rowTiles.forEach { tile ->
+                                        CourseHubTile(
+                                            tile = tile,
+                                            courseAccent = courseAccent,
+                                            onClick = { onOpenSection(tile.section) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (rowTiles.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                }
             }
         }
     }

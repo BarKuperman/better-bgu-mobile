@@ -32,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,7 +51,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.database.DownloadEntity
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.database.StreamRole
+import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,14 +68,14 @@ fun DownloadsScreen(
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             viewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -115,6 +116,14 @@ fun DownloadsScreen(
             }
         },
     ) { innerPadding ->
+        if (uiState.isInitialLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            )
+            return@Scaffold
+        }
         if (uiState.selectedTab == DownloadsSectionTab.FILES) {
             if (uiState.offlineFilesByCourse.isEmpty()) {
                 Box(

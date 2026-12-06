@@ -63,8 +63,10 @@ import coil3.compose.AsyncImage
 import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.rememberCourseAccent
+import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,14 +85,14 @@ fun CoursesScreen(
     androidx.compose.runtime.LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             viewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
     androidx.compose.material3.Scaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -287,7 +289,7 @@ fun CoursesScreen(
                     }
                 }
 
-                if (uiState.courses.isEmpty() && !uiState.isRefreshing) {
+                if (!uiState.isInitialLoading && uiState.courses.isEmpty() && !uiState.isRefreshing) {
                     item(key = "empty_courses") {
                         Box(
                             modifier = Modifier

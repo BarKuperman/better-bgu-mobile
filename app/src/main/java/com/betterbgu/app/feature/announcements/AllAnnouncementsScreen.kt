@@ -29,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -48,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.forums.ForumDiscussionCard
+import com.betterbgu.app.ui.theme.AppSnackbarHost
+import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,8 +64,8 @@ fun AllAnnouncementsScreen(
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             viewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
@@ -75,7 +76,7 @@ fun AllAnnouncementsScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -263,7 +264,7 @@ fun AllAnnouncementsScreen(
                 }
 
                 if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {
-                    if (uiState.announcements.isEmpty() && !uiState.isRefreshing) {
+                    if (!uiState.isInitialLoading && uiState.announcements.isEmpty() && !uiState.isRefreshing) {
                         item(key = "all_ann_empty") {
                             Box(
                                 modifier = Modifier
@@ -312,7 +313,7 @@ fun AllAnnouncementsScreen(
                         }
                     }
                 } else {
-                    if (uiState.watchedForumItems.isEmpty() && !uiState.isRefreshing) {
+                    if (!uiState.isInitialLoading && uiState.watchedForumItems.isEmpty() && !uiState.isRefreshing) {
                         item(key = "watched_forums_empty") {
                             Box(
                                 modifier = Modifier

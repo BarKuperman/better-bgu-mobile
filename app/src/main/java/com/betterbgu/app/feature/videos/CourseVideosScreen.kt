@@ -60,7 +60,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -87,7 +86,9 @@ import coil3.compose.AsyncImage
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.database.LectureEntity
 import com.betterbgu.app.core.network.MoodleHttpClient
+import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 /**
  * Dedicated full-height Course Section host for all 6 course sections
@@ -145,52 +146,54 @@ fun CourseVideosScreen(
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             viewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
     LaunchedEffect(filesState.snackbarMessage) {
         val msg = filesState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             filesViewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
-    LaunchedEffect(assignmentsState.snackbarMessage) {
-        val msg = assignmentsState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+    LaunchedEffect(assignmentsState.snackbarEvent?.id) {
+        val event = assignmentsState.snackbarEvent
+        if (event != null) {
             assignmentsViewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(event)
         }
     }
 
     LaunchedEffect(gradesState.snackbarMessage) {
         val msg = gradesState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             gradesViewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
     LaunchedEffect(announcementsState.snackbarMessage) {
         val msg = announcementsState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             announcementsViewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
     LaunchedEffect(forumsState.snackbarMessage) {
         val msg = forumsState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
             forumsViewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(msg)
         }
     }
 
-    val courseName = hubState.course?.fullname ?: uiState.course?.fullname ?: "Course"
+    val courseName = hubState.course?.fullname
+        ?: uiState.course?.fullname
+        ?: if (uiState.isInitialLoading) "" else "Course"
     val moodleCourseUrl = uiState.course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: hubState.course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
@@ -201,7 +204,7 @@ fun CourseVideosScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             if (section == com.betterbgu.app.feature.coursehub.CourseSection.VIDEOS && uiState.isSelectionMode) {
                 TopAppBar(
@@ -452,7 +455,7 @@ fun CourseVideosScreen(
                     )
                 }
 
-                if (uiState.lectures.isEmpty() && !uiState.isRefreshing) {
+                if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing) {
                     item(key = "empty") {
                         Box(
                             modifier = Modifier

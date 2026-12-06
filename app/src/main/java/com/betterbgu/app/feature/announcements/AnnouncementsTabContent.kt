@@ -160,7 +160,7 @@ fun AnnouncementsTabContent(
                 }
             }
 
-            if (uiState.announcements.isEmpty() && !uiState.isRefreshing) {
+            if (!uiState.isInitialLoading && uiState.announcements.isEmpty() && !uiState.isRefreshing) {
                 item(key = "ann_empty") {
                     Box(
                         modifier = Modifier

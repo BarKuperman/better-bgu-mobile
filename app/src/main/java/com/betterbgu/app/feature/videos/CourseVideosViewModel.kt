@@ -55,6 +55,7 @@ sealed interface PendingDownloadPrompt {
 }
 
 data class CourseVideosUiState(
+    val isInitialLoading: Boolean = true,
     val course: CourseEntity? = null,
     val lectures: List<LectureRowItem> = emptyList(),
     val availableGroups: List<String> = emptyList(),
@@ -174,6 +175,7 @@ class CourseVideosViewModel(
         )
 
         CourseVideosUiState(
+            isInitialLoading = false,
             course = course,
             lectures = sorted,
             availableGroups = groups,

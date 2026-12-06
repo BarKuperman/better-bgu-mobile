@@ -61,12 +61,12 @@ Tracked improvements and feature requests to tackle next.
 ---
 
 ## 8. Fix "Custom" Interval Chip Wrapping to 2 Rows in Settings
-- [ ] In `SettingsScreen.kt` (`IntervalSelectorBlock`), the `"Custom"` chip label wraps/overflows onto 2 rows next to the 4 preset chips (`15m`, `30m`, `1h`, `3h`) on narrower phone widths.
-- [ ] Switch the interval chip row to a horizontal scrollable row (`horizontalScroll`) or `FlowRow` with `maxLines = 1, softWrap = false` so `"Custom"` stays cleanly on a single line.
+- [x] In `SettingsScreen.kt` (`IntervalSelectorBlock`), the `"Custom"` chip label wraps/overflows onto 2 rows next to the 4 preset chips (`15m`, `30m`, `1h`, `3h`) on narrower phone widths.
+- [x] Switch the interval chip row to a horizontal scrollable row (`horizontalScroll`) or `FlowRow` with `maxLines = 1, softWrap = false` so `"Custom"` stays cleanly on a single line.
 
 ---
 
 ## 9. Fix Split-Second "No Forums" Empty-State Flash Before Cache Loads
-- [ ] **Bug:** When opening a course's `Forums` section, the "No forums / Load forums from Moodle" empty-state screen flashes for a split second before Room emits the cached forums.
-- [ ] **Cause:** `CourseForumsViewModel.uiState` starts with `initialValue = CourseForumsUiState()` (`forums = emptyList()`, `hasSyncedBefore = false`, `isRefreshing = false`), rendering the empty state before the first Room `Flow` emission arrives.
-- [ ] **Fix:** Add an `isInitialLoading: Boolean = true` flag to `CourseForumsUiState` (set to `false` once the first Room emission arrives) so empty states are suppressed until initial cache read completes. Check other course sections (`Files`, `Assignments`, `Grades`, `Videos`, `Announcements`) for the same initial-frame flash and guard them consistently.
+- [x] **Bug:** When opening a course's `Forums` section, the "No forums / Load forums from Moodle" empty-state screen flashes for a split second before Room emits the cached forums.
+- [x] **Cause:** `CourseForumsViewModel.uiState` starts with `initialValue = CourseForumsUiState()` (`forums = emptyList()`, `hasSyncedBefore = false`, `isRefreshing = false`), rendering the empty state before the first Room `Flow` emission arrives.
+- [x] **Fix:** Add an `isInitialLoading: Boolean = true` flag to `CourseForumsUiState` (set to `false` once the first Room emission arrives) so empty states are suppressed until initial cache read completes. Check other course sections (`Files`, `Assignments`, `Grades`, `Videos`, `Announcements`) for the same initial-frame flash and guard them consistently.

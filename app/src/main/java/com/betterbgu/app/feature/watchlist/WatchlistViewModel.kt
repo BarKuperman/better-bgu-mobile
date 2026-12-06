@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.WatchlistVideoItem
 import com.betterbgu.app.core.repository.MoodleRepository
+import com.betterbgu.app.ui.theme.AppSnackbarEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,11 +21,12 @@ data class WatchlistCourseFilter(
 )
 
 data class WatchlistUiState(
+    val isInitialLoading: Boolean = true,
     val items: List<WatchlistVideoItem> = emptyList(),
     val courseFilters: List<WatchlistCourseFilter> = emptyList(),
     val selectedCourseId: Long? = null,
     val totalCount: Int = 0,
-    val snackbarMessage: String? = null,
+    val snackbarEvent: AppSnackbarEvent? = null,
 )
 
 class WatchlistViewModel(
@@ -33,7 +35,7 @@ class WatchlistViewModel(
 
     private data class MutableUi(
         val selectedCourseId: Long? = null,
-        val snackbarMessage: String? = null,
+        val snackbarEvent: AppSnackbarEvent? = null,
     )
 
     private val _ui = MutableStateFlow(MutableUi())
@@ -61,11 +63,12 @@ class WatchlistViewModel(
         }
 
         WatchlistUiState(
+            isInitialLoading = false,
             items = filtered,
             courseFilters = courseFilters,
             selectedCourseId = activeCourseId,
             totalCount = allItems.size,
-            snackbarMessage = ui.snackbarMessage,
+            snackbarEvent = ui.snackbarEvent,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -80,7 +83,19 @@ class WatchlistViewModel(
     fun removeFromWatchlist(item: WatchlistVideoItem) {
         viewModelScope.launch {
             repository.removeFromWatchlist(item.lectureId)
-            _ui.update { it.copy(snackbarMessage = "Removed from Watchlist") }
+            _ui.update {
+                it.copy(
+                    snackbarEvent = AppSnackbarEvent(
+                        message = "Removed from Watchlist",
+                        actionLabel = "Undo",
+                        onAction = {
+                            viewModelScope.launch {
+                                repository.addToWatchlist(item.lectureId, item.courseId)
+                            }
+                        },
+                    ),
+                )
+            }
         }
     }
 
@@ -91,12 +106,29 @@ class WatchlistViewModel(
                 courseId = item.courseId,
                 watched = true,
             )
-            _ui.update { it.copy(snackbarMessage = "Marked watched and removed from Watchlist") }
+            _ui.update {
+                it.copy(
+                    snackbarEvent = AppSnackbarEvent(
+                        message = "Marked watched",
+                        actionLabel = "Undo",
+                        onAction = {
+                            viewModelScope.launch {
+                                repository.setLectureWatched(
+                                    lectureId = item.lectureId,
+                                    courseId = item.courseId,
+                                    watched = false,
+                                )
+                                repository.addToWatchlist(item.lectureId, item.courseId)
+                            }
+                        },
+                    ),
+                )
+            }
         }
     }
 
     fun consumeSnackbar() {
-        _ui.update { it.copy(snackbarMessage = null) }
+        _ui.update { it.copy(snackbarEvent = null) }
     }
 
     class Factory(

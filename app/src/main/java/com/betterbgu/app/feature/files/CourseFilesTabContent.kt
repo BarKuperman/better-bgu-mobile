@@ -112,7 +112,9 @@ fun CourseFilesTabContent(
         onRefresh = onRefresh,
         modifier = modifier.fillMaxSize(),
     ) {
-        if (!uiState.hasSyncedBefore && uiState.allFilesCount == 0 && !uiState.isRefreshing) {
+        if (uiState.isInitialLoading) {
+            Box(modifier = Modifier.fillMaxSize())
+        } else if (!uiState.hasSyncedBefore && uiState.allFilesCount == 0 && !uiState.isRefreshing) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

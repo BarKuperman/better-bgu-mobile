@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class CoursesUiState(
+    val isInitialLoading: Boolean = true,
     val selectedFilter: CourseClassification = CourseClassification.FAVOURITES,
     val searchQuery: String = "",
     val courses: List<CourseEntity> = emptyList(),
@@ -113,6 +114,7 @@ class CoursesViewModel(
             }
         }
         CoursesUiState(
+            isInitialLoading = false,
             selectedFilter = filter,
             searchQuery = query,
             courses = filtered,

@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,8 +53,10 @@ import com.betterbgu.app.core.repository.AnnouncementDiffRules
 import com.betterbgu.app.feature.announcements.AttachmentCard
 import com.betterbgu.app.feature.announcements.HtmlBlocksRenderer
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
+import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.formatLastUpdated
+import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,18 +70,18 @@ fun AssignmentDetailScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+    LaunchedEffect(uiState.snackbarEvent?.id) {
+        val event = uiState.snackbarEvent
+        if (event != null) {
             viewModel.consumeSnackbar()
+            snackbarHostState.showReplacingSnackbar(event)
         }
     }
 
     val assignment = uiState.assignment
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {

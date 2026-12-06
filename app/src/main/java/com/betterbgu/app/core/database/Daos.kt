@@ -667,6 +667,9 @@ interface CourseSectionSyncDao {
     @Query("SELECT lastSyncedAtMs FROM course_section_sync WHERE `key` = :key LIMIT 1")
     suspend fun getLastSyncedAt(key: String): Long?
 
+    @Query("SELECT lastSyncedAtMs FROM course_section_sync WHERE `key` = :key LIMIT 1")
+    fun observeLastSyncedAt(key: String): Flow<Long?>
+
     @Query("SELECT * FROM course_section_sync WHERE courseId = :courseId")
     fun observeByCourse(courseId: Long): Flow<List<CourseSectionSyncEntity>>
 

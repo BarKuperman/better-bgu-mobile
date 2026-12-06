@@ -70,6 +70,7 @@ data class PendingMeteredBatch(
 )
 
 data class CourseFilesUiState(
+    val isInitialLoading: Boolean = true,
     val sections: List<CourseFileSectionUi> = emptyList(),
     val allFilesCount: Int = 0,
     val downloadableCount: Int = 0,
@@ -125,8 +126,9 @@ class CourseFilesViewModel(
     val uiState: StateFlow<CourseFilesUiState> = combine(
         repository.observeCourseFiles(courseId),
         courseFileManager.progressById,
+        repository.observeSectionLastSyncedAt(courseId, "files"),
         interaction,
-    ) { allFiles, progressMap, ui ->
+    ) { allFiles, progressMap, sectionSyncedAt, ui ->
         val downloadable = allFiles.filter { it.itemType != CourseFileItemType.URL }
         val offline = downloadable.filter { it.downloadStatus == CourseFileDownloadStatus.DOWNLOADED }
         val updated = offline.count { it.hasRemoteUpdate }
@@ -144,16 +146,21 @@ class CourseFilesViewModel(
         val validIds = downloadable.mapTo(HashSet()) { it.id }
         val cleanedSelection = ui.selectedIds.intersect(validIds)
         val sheetFile = ui.activeSheetFileId?.let { targetId -> allFiles.firstOrNull { it.id == targetId } }
-        val lastUpdated = maxOf(allFiles.maxOfOrNull { it.lastSyncedAt } ?: 0L, ui.lastSessionSyncedAtMs)
+        val lastUpdated = maxOf(
+            allFiles.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            sectionSyncedAt,
+            ui.lastSessionSyncedAtMs,
+        )
 
         CourseFilesUiState(
+            isInitialLoading = false,
             sections = sections,
             allFilesCount = allFiles.size,
             downloadableCount = downloadable.size,
             offlineCount = offline.size,
             offlineTotalBytes = offlineBytes,
             updatedCount = updated,
-            hasSyncedBefore = allFiles.isNotEmpty() || ui.hasAttemptedSyncInSession,
+            hasSyncedBefore = allFiles.isNotEmpty() || sectionSyncedAt > 0L || ui.hasAttemptedSyncInSession,
             lastUpdatedMs = lastUpdated,
             isRefreshing = ui.isRefreshing,
             searchQuery = ui.searchQuery,

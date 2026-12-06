@@ -34,6 +34,7 @@ data class GradeCategoryGroupUi(
 )
 
 data class CourseGradesUiState(
+    val isInitialLoading: Boolean = true,
     val courseTotal: CourseTotalHeroUi? = null,
     val categories: List<GradeCategoryGroupUi> = emptyList(),
     val expandedFeedbackIds: Set<String> = emptySet(),
@@ -62,8 +63,9 @@ class CourseGradesViewModel(
     val uiState: StateFlow<CourseGradesUiState> = combine(
         repository.observeGradeItemsForCourse(courseId),
         repository.observeGradeSummaryForCourse(courseId),
+        repository.observeSectionLastSyncedAt(courseId, "grades"),
         _ui,
-    ) { items, summary, ui ->
+    ) { items, summary, sectionSyncedAt, ui ->
         val visibleItems = items.filterNot { it.isHidden }
         val courseTotalRow = visibleItems.firstOrNull { it.itemType == "course" }
         val categoryRows = visibleItems.filter { it.itemType == "category" }
@@ -181,9 +183,11 @@ class CourseGradesViewModel(
         val lastSynced = maxOf(
             items.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             summary?.lastSyncedAt ?: 0L,
+            sectionSyncedAt,
         )
 
         CourseGradesUiState(
+            isInitialLoading = false,
             courseTotal = hero,
             categories = categories,
             expandedFeedbackIds = ui.expandedFeedbackIds,

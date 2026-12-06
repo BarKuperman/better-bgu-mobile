@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ForumDiscussionsUiState(
+    val isInitialLoading: Boolean = true,
     val forum: CourseForumEntity? = null,
     val discussions: List<ForumDiscussionEntity> = emptyList(),
     val searchQuery: String = "",
@@ -75,6 +76,7 @@ class ForumDiscussionsViewModel(
         val latestDiscussionSync = discussions.maxOfOrNull { it.lastSyncedAt } ?: 0L
         val lastUpdated = maxOf(latestDiscussionSync, ui.lastSessionSyncedAtMs)
         ForumDiscussionsUiState(
+            isInitialLoading = false,
             forum = forum,
             discussions = filtered,
             searchQuery = ui.searchQuery,

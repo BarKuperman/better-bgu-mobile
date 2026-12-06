@@ -9,6 +9,7 @@ import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
+import com.betterbgu.app.ui.theme.AppSnackbarEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,13 +38,14 @@ data class AssignmentRowUi(
 )
 
 data class CourseAssignmentsUiState(
+    val isInitialLoading: Boolean = true,
     val items: List<AssignmentRowUi> = emptyList(),
     val counts: Map<AssignmentFilter, Int> = emptyMap(),
     val filter: AssignmentFilter = AssignmentFilter.ALL,
     val isRefreshing: Boolean = false,
     val lastSyncedAtMs: Long = 0L,
     val errorMessage: String? = null,
-    val snackbarMessage: String? = null,
+    val snackbarEvent: AppSnackbarEvent? = null,
 )
 
 class CourseAssignmentsViewModel(
@@ -57,7 +59,7 @@ class CourseAssignmentsViewModel(
         val filter: AssignmentFilter = AssignmentFilter.ALL,
         val isRefreshing: Boolean = false,
         val errorMessage: String? = null,
-        val snackbarMessage: String? = null,
+        val snackbarEvent: AppSnackbarEvent? = null,
     )
 
     private val _ui = MutableStateFlow(MutableUi())
@@ -66,8 +68,9 @@ class CourseAssignmentsViewModel(
     val uiState: StateFlow<CourseAssignmentsUiState> = combine(
         repository.observeAssignmentsForCourse(courseId),
         repository.observeCourse(courseId),
+        repository.observeSectionLastSyncedAt(courseId, "assignments"),
         _ui,
-    ) { entities, course, ui ->
+    ) { entities, course, sectionSyncedAt, ui ->
         val now = System.currentTimeMillis()
         val mapped = entities.map { entity ->
             val displayState = MoodleAssignmentsGradesParsers.classifyAssignmentState(
@@ -129,13 +132,14 @@ class CourseAssignmentsViewModel(
         }
 
         CourseAssignmentsUiState(
+            isInitialLoading = false,
             items = filtered,
             counts = counts,
             filter = ui.filter,
             isRefreshing = ui.isRefreshing,
-            lastSyncedAtMs = entities.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            lastSyncedAtMs = maxOf(entities.maxOfOrNull { it.lastSyncedAt } ?: 0L, sectionSyncedAt),
             errorMessage = ui.errorMessage,
-            snackbarMessage = ui.snackbarMessage,
+            snackbarEvent = ui.snackbarEvent,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -148,16 +152,25 @@ class CourseAssignmentsViewModel(
     }
 
     fun toggleMute(entity: AssignmentEntity) {
-        val nextMuted = !entity.isMuted
+        val previousMuted = entity.isMuted
+        val nextMuted = !previousMuted
         viewModelScope.launch {
             repository.setAssignmentMuted(entity.assignId, nextMuted)
             _ui.update {
                 it.copy(
-                    snackbarMessage = if (nextMuted) {
-                        "Muted \"${entity.name}\" — hidden from deadlines & reminders"
-                    } else {
-                        "Unmuted \"${entity.name}\""
-                    },
+                    snackbarEvent = AppSnackbarEvent(
+                        message = if (nextMuted) {
+                            "Muted \"${entity.name}\""
+                        } else {
+                            "Unmuted \"${entity.name}\""
+                        },
+                        actionLabel = "Undo",
+                        onAction = {
+                            viewModelScope.launch {
+                                repository.setAssignmentMuted(entity.assignId, previousMuted)
+                            }
+                        },
+                    ),
                 )
             }
         }
@@ -196,7 +209,11 @@ class CourseAssignmentsViewModel(
                 _ui.update {
                     it.copy(
                         isRefreshing = false,
-                        snackbarMessage = if (silent) it.snackbarMessage else "Synced ${summary.totalCount} assignment(s)$suffix",
+                        snackbarEvent = if (silent) {
+                            it.snackbarEvent
+                        } else {
+                            AppSnackbarEvent("Synced ${summary.totalCount} assignment(s)$suffix")
+                        },
                     )
                 }
             }.onFailure { err ->
@@ -211,7 +228,7 @@ class CourseAssignmentsViewModel(
     }
 
     fun consumeSnackbar() {
-        _ui.update { it.copy(snackbarMessage = null) }
+        _ui.update { it.copy(snackbarEvent = null) }
     }
 
     fun dismissError() {

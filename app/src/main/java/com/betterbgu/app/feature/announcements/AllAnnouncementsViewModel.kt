@@ -27,6 +27,7 @@ enum class NotificationsHubTab {
 }
 
 data class AllAnnouncementsUiState(
+    val isInitialLoading: Boolean = true,
     val selectedTab: NotificationsHubTab = NotificationsHubTab.ANNOUNCEMENTS,
     val selectedFilter: AllAnnouncementsFilter = AllAnnouncementsFilter.ALL,
     val searchQuery: String = "",
@@ -113,6 +114,7 @@ class AllAnnouncementsViewModel(
             }
         }
         AllAnnouncementsUiState(
+            isInitialLoading = false,
             selectedTab = ts.tab,
             selectedFilter = ts.filter,
             searchQuery = ts.query,

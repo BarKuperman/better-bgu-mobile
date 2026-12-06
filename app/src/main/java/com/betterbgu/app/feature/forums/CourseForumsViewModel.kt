@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CourseForumsUiState(
+    val isInitialLoading: Boolean = true,
     val forums: List<CourseForumEntity> = emptyList(),
     val singleForum: CourseForumEntity? = null,
     val singleForumDiscussions: List<ForumDiscussionEntity> = emptyList(),
@@ -75,8 +76,9 @@ class CourseForumsViewModel(
     val uiState: StateFlow<CourseForumsUiState> = combine(
         courseForumsFlow,
         singleForumDiscussionsFlow,
+        repository.observeSectionLastSyncedAt(courseId, "forums"),
         interaction,
-    ) { forums, singleDiscussions, ui ->
+    ) { forums, singleDiscussions, sectionSyncedAt, ui ->
         val singleForum = forums.singleOrNull()
         val q = ui.searchQuery.trim()
         val filteredSingle = if (q.isEmpty()) {
@@ -92,17 +94,19 @@ class CourseForumsViewModel(
         val lastUpdated = maxOf(
             forums.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             singleDiscussions.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            sectionSyncedAt,
             ui.lastSessionSyncedAtMs,
         )
 
         CourseForumsUiState(
+            isInitialLoading = false,
             forums = forums,
             singleForum = singleForum,
             singleForumDiscussions = filteredSingle,
             singleForumHasMore = ui.singleForumHasMore && q.isEmpty(),
             isLoadingMore = ui.isLoadingMore,
             searchQuery = ui.searchQuery,
-            hasSyncedBefore = forums.isNotEmpty() || ui.hasAttemptedSyncInSession,
+            hasSyncedBefore = forums.isNotEmpty() || sectionSyncedAt > 0L || ui.hasAttemptedSyncInSession,
             lastUpdatedMs = lastUpdated,
             isRefreshing = ui.isRefreshing,
             activeNotifySheetForum = sheetForum,
