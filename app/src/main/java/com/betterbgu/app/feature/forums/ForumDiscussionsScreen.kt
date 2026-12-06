@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,9 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
+import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
-import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,13 +63,7 @@ fun ForumDiscussionsScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            viewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
+    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     val forum = uiState.forum
 

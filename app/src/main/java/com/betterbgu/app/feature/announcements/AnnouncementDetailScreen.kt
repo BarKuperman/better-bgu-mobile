@@ -42,7 +42,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -73,9 +72,9 @@ import com.betterbgu.app.core.network.HtmlInlineSpan
 import com.betterbgu.app.core.network.MoodleAnnouncementParsers
 import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.core.repository.AnnouncementDiffRules
+import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
-import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,13 +88,7 @@ fun AnnouncementDetailScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            viewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
+    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     val announcement = uiState.announcement
 

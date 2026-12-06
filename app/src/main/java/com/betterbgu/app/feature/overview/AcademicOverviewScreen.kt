@@ -36,7 +36,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -45,9 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.assignments.AssignmentCard
+import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.formatLastUpdated
-import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,13 +58,7 @@ fun AcademicOverviewScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(uiState.snackbarEvent?.id) {
-        val event = uiState.snackbarEvent
-        if (event != null) {
-            viewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(event)
-        }
-    }
+    AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
 
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },

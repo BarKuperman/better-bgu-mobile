@@ -63,10 +63,10 @@ import coil3.compose.AsyncImage
 import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.rememberCourseAccent
-import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,13 +82,7 @@ fun CoursesScreen(
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     var accentPickerCourse by remember { mutableStateOf<CourseEntity?>(null) }
 
-    androidx.compose.runtime.LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            viewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
+    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     androidx.compose.material3.Scaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),

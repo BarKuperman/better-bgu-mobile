@@ -37,7 +37,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,12 +52,12 @@ import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
 import com.betterbgu.app.feature.courses.CourseAccentPickerDialog
+import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.ResolvedCourseAccent
 import com.betterbgu.app.ui.theme.formatLastUpdated
 import com.betterbgu.app.ui.theme.rememberCourseAccent
-import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,13 +73,7 @@ fun CourseHubScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccentPicker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            viewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
+    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     val course = uiState.course
     val courseName = course?.fullname ?: if (uiState.isInitialLoading) "" else "Course"

@@ -38,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,9 +50,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.database.DownloadEntity
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.database.StreamRole
+import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
-import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,13 +64,7 @@ fun DownloadsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            viewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
+    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),

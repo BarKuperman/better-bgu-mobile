@@ -86,9 +86,9 @@ import coil3.compose.AsyncImage
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.database.LectureEntity
 import com.betterbgu.app.core.network.MoodleHttpClient
+import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
-import com.betterbgu.app.ui.theme.showReplacingSnackbar
 
 /**
  * Dedicated full-height Course Section host for all 6 course sections
@@ -143,53 +143,12 @@ fun CourseVideosScreen(
         }
     }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            viewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
-
-    LaunchedEffect(filesState.snackbarMessage) {
-        val msg = filesState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            filesViewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
-
-    LaunchedEffect(assignmentsState.snackbarEvent?.id) {
-        val event = assignmentsState.snackbarEvent
-        if (event != null) {
-            assignmentsViewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(event)
-        }
-    }
-
-    LaunchedEffect(gradesState.snackbarMessage) {
-        val msg = gradesState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            gradesViewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
-
-    LaunchedEffect(announcementsState.snackbarMessage) {
-        val msg = announcementsState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            announcementsViewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
-
-    LaunchedEffect(forumsState.snackbarMessage) {
-        val msg = forumsState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            forumsViewModel.consumeSnackbar()
-            snackbarHostState.showReplacingSnackbar(msg)
-        }
-    }
+    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
+    AppSnackbarEffect(filesState.snackbarMessage, filesViewModel::consumeSnackbar, snackbarHostState)
+    AppSnackbarEffect(assignmentsState.snackbarEvent, assignmentsViewModel::consumeSnackbar, snackbarHostState)
+    AppSnackbarEffect(gradesState.snackbarMessage, gradesViewModel::consumeSnackbar, snackbarHostState)
+    AppSnackbarEffect(announcementsState.snackbarMessage, announcementsViewModel::consumeSnackbar, snackbarHostState)
+    AppSnackbarEffect(forumsState.snackbarMessage, forumsViewModel::consumeSnackbar, snackbarHostState)
 
     val courseName = hubState.course?.fullname
         ?: uiState.course?.fullname
