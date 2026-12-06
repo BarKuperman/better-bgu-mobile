@@ -57,3 +57,9 @@ Tracked improvements and feature requests to tackle next.
 - [x] When opening any course section (`Videos`, `Files`, `Assignments`, `Grades`, `Announcements`, `Forums`), automatically trigger a background refresh if that section's `lastSyncedAtMs` is `0` or older than **5 minutes** (`nowMs - lastSyncedAtMs > 5 * 60 * 1000L`).
 - [x] Avoid duplicate/redundant refreshes on recomposition or rapid section switching (e.g., track per-section refresh attempt or rely on Room's `lastSyncedAtMs` once initial emission arrives).
 - [x] Show cached Room data immediately while the stale refresh runs silently in the background.
+
+---
+
+## 8. Fix "Custom" Interval Chip Wrapping to 2 Rows in Settings
+- [ ] In `SettingsScreen.kt` (`IntervalSelectorBlock`), the `"Custom"` chip label wraps/overflows onto 2 rows next to the 4 preset chips (`15m`, `30m`, `1h`, `3h`) on narrower phone widths.
+- [ ] Switch the interval chip row to a horizontal scrollable row (`horizontalScroll`) or `FlowRow` with `maxLines = 1, softWrap = false` so `"Custom"` stays cleanly on a single line.
