@@ -50,3 +50,10 @@ Tracked improvements and feature requests to tackle next.
 ## 6. Hide Stale Overdue Assignments (> 7 Days) from At-a-Glance
 - [ ] In `CourseHubViewModel` (`CourseAtAGlanceCard` Next Due banner), **exclude assignments that are overdue by more than 7 days** (`nowMs - effectiveDueDateMs > 7 days`) so old/ignored assignments don't permanently occupy the at-a-glance card.
 - [ ] Keep them visible inside the course's `Assignments` section (e.g., under `Overdue` / `All`) unless muted.
+
+---
+
+## 7. Auto-Refresh Course Sections on Open When Stale (> 5 Minutes)
+- [ ] When opening any course section (`Videos`, `Files`, `Assignments`, `Grades`, `Announcements`, `Forums`), automatically trigger a background refresh if that section's `lastSyncedAtMs` is `0` or older than **5 minutes** (`nowMs - lastSyncedAtMs > 5 * 60 * 1000L`).
+- [ ] Avoid duplicate/redundant refreshes on recomposition or rapid section switching (e.g., track per-section refresh attempt or rely on Room's `lastSyncedAtMs` once initial emission arrives).
+- [ ] Show cached Room data immediately while the stale refresh runs silently in the background.
