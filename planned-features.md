@@ -30,3 +30,31 @@ Larger upcoming features planned for Better BGU Mobile.
   - Accessible directly from the `Courses` screen (dedicated search button or expanding the top search bar into Global Search).
   - Type filter chips (`All`, `Courses`, `Videos`, `Files`, `Assignments`, `Announcements`, `Forums`) + grouped results with course accent pills and highlighted match context.
   - 1-tap navigation straight to the matching Course Hub, Video Player, File open/sheet, Assignment Detail, Announcement Detail, or Forum Thread.
+
+---
+
+## 3. 1-Tap Add to Calendar
+- [ ] **Single Deadline Export:** Add an **"Add to Calendar"** action on `AssignmentDetailScreen` (and future Quiz Detail screen) that opens the device's calendar app (`Intent.ACTION_INSERT` on `CalendarContract.Events.CONTENT_URI`) pre-filled with the course name, assignment title, effective due date/time, and Moodle link.
+- [ ] **Batch Export Upcoming Deadlines:** Add a **"Export Upcoming to Calendar"** option on the global `Deadlines` screen generating a standard `.ics` file (shared via `FileProvider`) so all upcoming deadlines can be imported into Google Calendar / Outlook / Apple Calendar in one tap.
+
+---
+
+## 4. Picture-in-Picture (PiP) & Background Audio
+- [ ] **Picture-in-Picture (PiP) Mode:** Enable `android:supportsPictureInPicture="true"` on `PlayerActivity` with play/pause and seek `RemoteAction` controls so students can keep a lecture floating while browsing course PDFs/slides or switching apps.
+- [ ] **Background Audio Playback:** Support continuing lecture audio with the screen locked via a Media3 `MediaSessionService` + lock-screen/notification playback controls (play/pause, ±10s, playback speed), with a toggle in Player / Settings.
+
+---
+
+## 5. Storage Manager (Per-Course Space Breakdown & Cleanup)
+- [ ] **Entry Point in Settings:** Add a **"Storage & Offline Data"** button in `SettingsScreen` opening a dedicated Storage Manager screen/menu.
+- [ ] **Per-Course Breakdown:** List every course currently occupying disk space with exact size (combining downloaded lecture videos, offline course files/PDFs, and cached attachments) plus total app offline usage.
+- [ ] **Cleanup Actions:**
+  - Delete all offline files/videos for a **specific course** (with confirmation showing how much space will be freed).
+  - **"Delete All"** button to clear offline downloads across all courses at once.
+  - Optional quick action to delete downloaded videos already marked as watched.
+
+---
+
+## 6. Moodle Course Text / Pages (`mod_page` & Section Labels)
+- [ ] Surface inline section summaries, `mod_label` notes, and `mod_page` content that lecturers post directly on the Moodle course page (already returned by `core_course_get_contents` + Boost HTML fallback).
+- [ ] **Open Design Question (TBD):** Needs to be determined how best to display this in the UI (e.g., inside the existing `Files` section as a unified Course Outline, as a separate section/tile in `CourseHubScreen`, or an expandable "Course Notes & Pages" view).
