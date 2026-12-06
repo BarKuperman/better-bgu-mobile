@@ -62,6 +62,7 @@ Larger upcoming features planned for Better BGU Mobile.
 ---
 
 ## 7. Tablet & Adaptive Layouts (`WindowSizeClass`)
+- [ ] **Design System (`docs/design.md`):** Create `docs/design.md` as part of planning this update (alongside interactive mockups) to lock in shared Material 3 tokens, Bidi/Hebrew rules, course accent rules, micro-states, and finalized phone + tablet `WindowSizeClass` layout specs.
 - [ ] **Phase 1 — Adaptive Shell, Grids & Readable Widths:**
   - Integrate Jetpack Compose `WindowSizeClass` (`Compact` < 600dp, `Medium` 600–839dp, `Expanded` ≥ 840dp) so layouts adapt cleanly across phones, tablets (portrait/landscape), foldables, and split-screen multitasking.
   - Swap bottom `NavigationBar` to a slim left `NavigationRail` on `Medium` and `Expanded` widths.
