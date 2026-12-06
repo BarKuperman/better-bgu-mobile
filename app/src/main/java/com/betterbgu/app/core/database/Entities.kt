@@ -24,6 +24,7 @@ data class CourseEntity(
     val announcementsForumCmId: Long? = null,
     val announcementsNumDiscussions: Int = 0,
     val announcementsLastModified: Long = 0L,
+    val accentColorHex: String? = null,
 )
 
 @Entity(
@@ -307,6 +308,7 @@ data class AssignmentEntity(
     val statusSyncedAt: Long,
     val lastSyncedAt: Long,
     val lastRemindedDueMs: Long,
+    val isMuted: Boolean = false,
 ) {
     val effectiveDueDateMs: Long
         get() = if (extensionDueDateMs > 0L) extensionDueDateMs else dueDateMs
@@ -355,4 +357,46 @@ data class CourseGradeSummaryEntity(
     val rawGrade: String,
     val rank: Int?,
     val lastSyncedAt: Long,
+)
+
+@Entity(
+    tableName = "video_watchlist",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["addedAtMs"]),
+    ],
+)
+data class WatchlistEntity(
+    @PrimaryKey val lectureId: Long,
+    val courseId: Long,
+    val addedAtMs: Long,
+)
+
+data class WatchlistVideoItem(
+    val lectureId: Long,
+    val courseId: Long,
+    val lectureTitle: String,
+    val courseName: String,
+    val courseAccentColorHex: String?,
+    val lecturer: String,
+    val groupName: String,
+    val durationText: String,
+    val createdDateText: String,
+    val thumbnailUrl: String?,
+    val viewUrl: String,
+    val isDualStream: Boolean,
+    val positionMs: Long,
+    val durationMs: Long,
+    val isWatched: Boolean,
+    val addedAtMs: Long,
+)
+
+@Entity(
+    tableName = "course_section_sync",
+)
+data class CourseSectionSyncEntity(
+    @PrimaryKey val key: String,
+    val courseId: Long,
+    val sectionKey: String,
+    val lastSyncedAtMs: Long,
 )

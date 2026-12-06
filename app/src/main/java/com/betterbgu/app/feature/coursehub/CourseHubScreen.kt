@@ -1,5 +1,6 @@
 package com.betterbgu.app.feature.coursehub
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Grade
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,7 +40,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,8 +53,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
+import com.betterbgu.app.feature.courses.CourseAccentPickerDialog
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.ResolvedCourseAccent
 import com.betterbgu.app.ui.theme.formatLastUpdated
+import com.betterbgu.app.ui.theme.rememberCourseAccent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +71,7 @@ fun CourseHubScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAccentPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -75,6 +83,7 @@ fun CourseHubScreen(
 
     val course = uiState.course
     val courseName = course?.fullname ?: "Course"
+    val courseAccent = rememberCourseAccent(course?.accentColorHex)
     val moodleCourseUrl = course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
 
@@ -108,6 +117,13 @@ fun CourseHubScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showAccentPicker = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Palette,
+                            contentDescription = "Course accent color",
+                            tint = courseAccent?.accent ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     IconButton(
                         onClick = viewModel::refreshEverything,
                         enabled = !uiState.isRefreshingAll,
@@ -173,6 +189,7 @@ fun CourseHubScreen(
                     CourseAtAGlanceCard(
                         courseName = courseName,
                         teachers = course?.teachers.orEmpty(),
+                        courseAccent = courseAccent,
                         gradeSummaryText = uiState.gradeSummaryText,
                         nextDue = uiState.nextDueAssignment,
                         lastSyncedAtMs = uiState.lastSyncedAtMs,
@@ -192,6 +209,7 @@ fun CourseHubScreen(
                                 rowTiles.forEach { tile ->
                                     CourseHubTile(
                                         tile = tile,
+                                        courseAccent = courseAccent,
                                         onClick = { onOpenSection(tile.section) },
                                         modifier = Modifier.weight(1f),
                                     )
@@ -208,12 +226,25 @@ fun CourseHubScreen(
             }
         }
     }
+
+    if (showAccentPicker) {
+        CourseAccentPickerDialog(
+            courseName = courseName,
+            initialHex = course?.accentColorHex,
+            onSave = { hex ->
+                showAccentPicker = false
+                viewModel.setAccentColor(hex)
+            },
+            onDismiss = { showAccentPicker = false },
+        )
+    }
 }
 
 @Composable
 private fun CourseAtAGlanceCard(
     courseName: String,
     teachers: String,
+    courseAccent: ResolvedCourseAccent?,
     gradeSummaryText: String?,
     nextDue: NextDueBannerUi?,
     lastSyncedAtMs: Long,
@@ -225,131 +256,141 @@ private fun CourseAtAGlanceCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (courseAccent != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .background(courseAccent.accent),
+                )
+            }
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    BidiText(
-                        text = courseName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (teachers.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         BidiText(
-                            text = teachers,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            text = courseName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    Text(
-                        text = if (lastSyncedAtMs > 0L) {
-                            "Last synced: ${formatLastUpdated(lastSyncedAtMs)}"
-                        } else {
-                            "Pull down or tap Refresh to sync all sections"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                if (!gradeSummaryText.isNullOrBlank()) {
-                    Surface(
-                        onClick = onOpenGrades,
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Grade,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(
-                                text = gradeSummaryText,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (nextDue != null) {
-                val containerColor = when (nextDue.state) {
-                    AssignmentDisplayState.OVERDUE -> MaterialTheme.colorScheme.errorContainer
-                    AssignmentDisplayState.DUE_SOON -> MaterialTheme.colorScheme.tertiaryContainer
-                    else -> MaterialTheme.colorScheme.secondaryContainer
-                }
-                val contentColor = when (nextDue.state) {
-                    AssignmentDisplayState.OVERDUE -> MaterialTheme.colorScheme.onErrorContainer
-                    AssignmentDisplayState.DUE_SOON -> MaterialTheme.colorScheme.onTertiaryContainer
-                    else -> MaterialTheme.colorScheme.onSecondaryContainer
-                }
-                Surface(
-                    onClick = { onOpenNextDue(nextDue.assignId) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = containerColor,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarToday,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = contentColor,
-                        )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = if (nextDue.state == AssignmentDisplayState.OVERDUE) {
-                                    "Overdue Assignment"
-                                } else {
-                                    "Next Due"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = contentColor.copy(alpha = 0.85f),
-                            )
+                        if (teachers.isNotBlank()) {
                             BidiText(
-                                text = nextDue.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = contentColor,
+                                text = teachers,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = "${nextDue.dueText} · ${nextDue.countdownText}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = contentColor.copy(alpha = 0.9f),
+                        }
+                        Text(
+                            text = if (lastSyncedAtMs > 0L) {
+                                "Last synced: ${formatLastUpdated(lastSyncedAtMs)}"
+                            } else {
+                                "Pull down or tap Refresh to sync all sections"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    if (!gradeSummaryText.isNullOrBlank()) {
+                        Surface(
+                            onClick = onOpenGrades,
+                            shape = RoundedCornerShape(12.dp),
+                            color = courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Grade,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = gradeSummaryText,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (nextDue != null) {
+                    val containerColor = when (nextDue.state) {
+                        AssignmentDisplayState.OVERDUE -> MaterialTheme.colorScheme.errorContainer
+                        AssignmentDisplayState.DUE_SOON -> MaterialTheme.colorScheme.tertiaryContainer
+                        else -> MaterialTheme.colorScheme.secondaryContainer
+                    }
+                    val contentColor = when (nextDue.state) {
+                        AssignmentDisplayState.OVERDUE -> MaterialTheme.colorScheme.onErrorContainer
+                        AssignmentDisplayState.DUE_SOON -> MaterialTheme.colorScheme.onTertiaryContainer
+                        else -> MaterialTheme.colorScheme.onSecondaryContainer
+                    }
+                    Surface(
+                        onClick = { onOpenNextDue(nextDue.assignId) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = containerColor,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarToday,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = contentColor,
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (nextDue.state == AssignmentDisplayState.OVERDUE) {
+                                        "Overdue Assignment"
+                                    } else {
+                                        "Next Due"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = contentColor.copy(alpha = 0.85f),
+                                )
+                                BidiText(
+                                    text = nextDue.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${nextDue.dueText} · ${nextDue.countdownText}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = contentColor.copy(alpha = 0.9f),
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = "Open assignment",
+                                tint = contentColor,
                             )
                         }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                            contentDescription = "Open assignment",
-                            tint = contentColor,
-                        )
                     }
                 }
             }
@@ -360,6 +401,7 @@ private fun CourseAtAGlanceCard(
 @Composable
 private fun CourseHubTile(
     tile: CourseSectionTileMeta,
+    courseAccent: ResolvedCourseAccent?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -382,14 +424,14 @@ private fun CourseHubTile(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    color = courseAccent?.container ?: MaterialTheme.colorScheme.secondaryContainer,
                 ) {
                     Box(modifier = Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = tile.section.icon,
                             contentDescription = null,
                             modifier = Modifier.size(22.dp),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            tint = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
                 }
@@ -400,7 +442,7 @@ private fun CourseHubTile(
                         color = if (tile.isUrgentBadge) {
                             MaterialTheme.colorScheme.errorContainer
                         } else {
-                            MaterialTheme.colorScheme.primaryContainer
+                            courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer
                         },
                     ) {
                         Text(
@@ -410,7 +452,7 @@ private fun CourseHubTile(
                             color = if (tile.isUrgentBadge) {
                                 MaterialTheme.colorScheme.onErrorContainer
                             } else {
-                                MaterialTheme.colorScheme.onPrimaryContainer
+                                courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

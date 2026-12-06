@@ -9,10 +9,13 @@ import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.database.CourseForumEntity
 import com.betterbgu.app.core.database.CourseGradeItemEntity
 import com.betterbgu.app.core.database.CourseGradeSummaryEntity
+import com.betterbgu.app.core.database.CourseSectionSyncEntity
 import com.betterbgu.app.core.database.ForumDiscussionEntity
 import com.betterbgu.app.core.database.ForumNotifyMode
 import com.betterbgu.app.core.database.LectureEntity
 import com.betterbgu.app.core.database.WatchProgressEntity
+import com.betterbgu.app.core.database.WatchlistEntity
+import com.betterbgu.app.core.database.WatchlistVideoItem
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.CourseClassification
@@ -165,6 +168,8 @@ class MoodleRepository(
     private val forumDiscussionDao = database.forumDiscussionDao()
     private val assignmentDao = database.assignmentDao()
     private val courseGradeDao = database.courseGradeDao()
+    private val watchlistDao = database.watchlistDao()
+    private val courseSectionSyncDao = database.courseSectionSyncDao()
     private val json = Json { ignoreUnknownKeys = true }
 
     fun observeAssignmentsForCourse(courseId: Long): Flow<List<AssignmentEntity>> =
@@ -176,6 +181,10 @@ class MoodleRepository(
     fun observeAssignment(assignId: Long): Flow<AssignmentEntity?> =
         assignmentDao.observeById(assignId)
 
+    suspend fun setAssignmentMuted(assignId: Long, muted: Boolean) {
+        assignmentDao.setMuted(assignId, muted)
+    }
+
     fun observeGradeItemsForCourse(courseId: Long): Flow<List<CourseGradeItemEntity>> =
         courseGradeDao.observeItemsByCourse(courseId)
 
@@ -184,6 +193,60 @@ class MoodleRepository(
 
     fun observeAllGradeSummaries(): Flow<List<CourseGradeSummaryEntity>> =
         courseGradeDao.observeAllSummaries()
+
+    fun observeWatchlistItems(): Flow<List<WatchlistVideoItem>> =
+        watchlistDao.observeAllItems()
+
+    fun observeWatchlistCount(): Flow<Int> =
+        watchlistDao.observeTotalCount()
+
+    fun observeCourseWatchlistIds(courseId: Long): Flow<List<Long>> =
+        watchlistDao.observeLectureIdsForCourse(courseId)
+
+    suspend fun toggleWatchlist(lectureId: Long, courseId: Long): Boolean {
+        val currentlyIn = watchlistDao.isInWatchlist(lectureId)
+        if (currentlyIn) {
+            watchlistDao.remove(lectureId)
+            return false
+        }
+        watchlistDao.upsert(
+            WatchlistEntity(
+                lectureId = lectureId,
+                courseId = courseId,
+                addedAtMs = System.currentTimeMillis(),
+            ),
+        )
+        return true
+    }
+
+    suspend fun removeFromWatchlist(lectureId: Long) {
+        watchlistDao.remove(lectureId)
+    }
+
+    suspend fun setCourseAccentColor(courseId: Long, accentColorHex: String?) {
+        courseDao.setAccentColor(courseId, accentColorHex)
+    }
+
+    suspend fun getSectionLastSyncedAt(courseId: Long, sectionKey: String): Long {
+        return courseSectionSyncDao.getLastSyncedAt(
+            CourseSectionSyncRules.syncKey(courseId, sectionKey),
+        ) ?: 0L
+    }
+
+    suspend fun recordSectionSynced(
+        courseId: Long,
+        sectionKey: String,
+        syncedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        courseSectionSyncDao.upsert(
+            CourseSectionSyncEntity(
+                key = CourseSectionSyncRules.syncKey(courseId, sectionKey),
+                courseId = courseId,
+                sectionKey = sectionKey,
+                lastSyncedAtMs = syncedAtMs,
+            ),
+        )
+    }
 
     fun observeCourses(classification: CourseClassification): Flow<List<CourseEntity>> {
         return when (classification) {
@@ -276,6 +339,7 @@ class MoodleRepository(
                         announcementsForumCmId = existing?.announcementsForumCmId,
                         announcementsNumDiscussions = existing?.announcementsNumDiscussions ?: 0,
                         announcementsLastModified = existing?.announcementsLastModified ?: 0L,
+                        accentColorHex = existing?.accentColorHex,
                     ),
                 )
             }
@@ -334,6 +398,7 @@ class MoodleRepository(
                 )
             }
             lectureDao.replaceForCourse(courseId, entities)
+            recordSectionSynced(courseId, "videos", now)
             entities
         }
     }
@@ -361,16 +426,18 @@ class MoodleRepository(
             }
 
             val existing = announcementDao.getForCourseOnce(courseId)
+            val nowMs = System.currentTimeMillis()
             val mergeOutput = AnnouncementDiffRules.merge(
                 existing = existing,
                 fetched = result.announcements,
                 courseName = course?.fullname ?: "Course #$courseId",
-                nowMs = System.currentTimeMillis(),
+                nowMs = nowMs,
                 isBackgroundSync = isBackgroundSync,
             )
             if (mergeOutput.mergedEntities.isNotEmpty()) {
                 announcementDao.upsertAll(mergeOutput.mergedEntities)
             }
+            recordSectionSynced(courseId, "announcements", nowMs)
             mergeOutput.newlyNotifiable
         }
     }
@@ -544,6 +611,9 @@ class MoodleRepository(
                 updatedAt = System.currentTimeMillis(),
             ),
         )
+        if (isWatched) {
+            watchlistDao.remove(lectureId)
+        }
     }
 
     suspend fun setLectureWatched(
@@ -568,6 +638,9 @@ class MoodleRepository(
                 updatedAt = System.currentTimeMillis(),
             ),
         )
+        if (watched) {
+            watchlistDao.remove(lectureId)
+        }
     }
 
     fun observeCourseFiles(courseId: Long): Flow<List<CourseFileEntity>> =
@@ -581,11 +654,12 @@ class MoodleRepository(
             val courseName = courseDao.getCourseById(courseId)?.fullname.orEmpty()
             val fetchResult = apiClient.fetchCourseFiles(courseId)
             val existing = courseFileDao.getByCourseOnce(courseId)
+            val nowMs = System.currentTimeMillis()
             val merge = CourseFileSyncRules.mergeRemoteWithLocal(
                 courseName = courseName,
                 remoteFiles = fetchResult.files,
                 existingLocal = existing,
-                nowMs = System.currentTimeMillis(),
+                nowMs = nowMs,
                 localFileExists = { path -> java.io.File(path).exists() },
             )
             if (merge.mergedEntities.isNotEmpty()) {
@@ -594,6 +668,7 @@ class MoodleRepository(
             if (merge.staleRemoteIdsToDelete.isNotEmpty()) {
                 courseFileDao.deleteByIds(courseId, merge.staleRemoteIdsToDelete)
             }
+            recordSectionSynced(courseId, "files", nowMs)
             CourseFilesRefreshSummary(
                 totalCount = merge.mergedEntities.size,
                 updatedOfflineCount = merge.updatedOfflineCount,
@@ -678,6 +753,7 @@ class MoodleRepository(
                 singleForumHasMore = page0?.hasMore ?: false
             }
 
+            recordSectionSynced(courseId, "forums", nowMs)
             CourseForumsRefreshSummary(
                 forumCount = mergedForums.size,
                 singleForumHasMore = singleForumHasMore,
@@ -1004,6 +1080,7 @@ class MoodleRepository(
             refreshAssignmentStatusesBounded(toRefresh)
         }
 
+        recordSectionSynced(courseId, "assignments", now)
         CourseAssignmentsRefreshSummary(
             totalCount = merged.size,
             usedHtmlFallback = fetched.usedHtmlFallback,
@@ -1062,6 +1139,7 @@ class MoodleRepository(
                 assignmentDao.upsertAll(mergedForCourse)
                 assignmentDao.deleteMissingForCourse(cid, mergedForCourse.map { it.assignId })
             }
+            recordSectionSynced(cid, "assignments", now)
             allMerged += mergedForCourse
         }
 
@@ -1157,6 +1235,7 @@ class MoodleRepository(
             )
         }
 
+        recordSectionSynced(courseId, "grades", now)
         CourseGradesRefreshSummary(
             itemCount = entities.count { it.itemType != "course" && it.itemType != "category" },
             courseTotalFormatted = courseTotalRow?.gradeFormatted.orEmpty(),
@@ -1230,6 +1309,7 @@ class MoodleRepository(
             statusSyncedAt = prev?.statusSyncedAt ?: 0L,
             lastSyncedAt = nowMs,
             lastRemindedDueMs = prev?.lastRemindedDueMs ?: 0L,
+            isMuted = prev?.isMuted ?: false,
         )
     }
 
@@ -1367,6 +1447,8 @@ class MoodleRepository(
         assignmentDao.clearAll()
         courseGradeDao.clearAllItems()
         courseGradeDao.clearAllSummaries()
+        watchlistDao.clearAll()
+        courseSectionSyncDao.clearAll()
     }
 
     companion object {

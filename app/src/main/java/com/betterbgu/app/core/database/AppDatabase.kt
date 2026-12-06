@@ -21,8 +21,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AssignmentEntity::class,
         CourseGradeItemEntity::class,
         CourseGradeSummaryEntity::class,
+        WatchlistEntity::class,
+        CourseSectionSyncEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,6 +39,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun forumDiscussionDao(): ForumDiscussionDao
     abstract fun assignmentDao(): AssignmentDao
     abstract fun courseGradeDao(): CourseGradeDao
+    abstract fun watchlistDao(): WatchlistDao
+    abstract fun courseSectionSyncDao(): CourseSectionSyncDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -288,13 +292,45 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE courses ADD COLUMN accentColorHex TEXT")
+                db.execSQL("ALTER TABLE assignments ADD COLUMN isMuted INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `video_watchlist` (
+                        `lectureId` INTEGER NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `addedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`lectureId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_video_watchlist_courseId` ON `video_watchlist` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_video_watchlist_addedAtMs` ON `video_watchlist` (`addedAtMs`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_section_sync` (
+                        `key` TEXT NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `sectionKey` TEXT NOT NULL,
+                        `lastSyncedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`key`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "better_bgu.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
         }
     }

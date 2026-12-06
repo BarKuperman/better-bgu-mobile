@@ -21,6 +21,7 @@ object AssignmentReminderRules {
     ): List<AssignmentEntity> {
         val windowMs = leadHours.coerceIn(1, 168) * 60L * 60L * 1000L
         return assignments.filter { item ->
+            if (item.isMuted) return@filter false
             if (item.noSubmissions) return@filter false
             if (item.isGraded) return@filter false
             if (item.submissionStatus.equals("submitted", ignoreCase = true)) return@filter false

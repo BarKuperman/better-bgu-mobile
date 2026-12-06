@@ -1,7 +1,8 @@
 package com.betterbgu.app.feature.courses
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -45,6 +47,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +64,7 @@ import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.rememberCourseAccent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,11 +72,13 @@ fun CoursesScreen(
     viewModel: CoursesViewModel,
     onOpenCourse: (Long) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
+    onOpenWatchlist: () -> Unit,
     onOpenAcademicOverview: () -> Unit,
     onOpenAllAnnouncements: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    var accentPickerCourse by remember { mutableStateOf<CourseEntity?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -92,6 +100,24 @@ fun CoursesScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = onOpenWatchlist) {
+                        androidx.compose.material3.BadgedBox(
+                            badge = {
+                                if (uiState.watchlistCount > 0) {
+                                    androidx.compose.material3.Badge {
+                                        Text(
+                                            if (uiState.watchlistCount > 99) "99+" else uiState.watchlistCount.toString(),
+                                        )
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Bookmarks,
+                                contentDescription = "Video watchlist",
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenAcademicOverview) {
                         androidx.compose.material3.BadgedBox(
                             badge = {
@@ -106,7 +132,7 @@ fun CoursesScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.EventNote,
-                                contentDescription = "Deadlines and grades",
+                                contentDescription = "Upcoming deadlines",
                             )
                         }
                     }
@@ -123,7 +149,7 @@ fun CoursesScreen(
                             },
                         ) {
                             Icon(
-                                imageVector = androidx.compose.material.icons.Icons.Outlined.Notifications,
+                                imageVector = Icons.Outlined.Notifications,
                                 contentDescription = "All course announcements",
                             )
                         }
@@ -305,6 +331,7 @@ fun CoursesScreen(
                             course = course,
                             isSyncingAll = course.id in uiState.syncingCourseIds,
                             onClick = { onOpenCourse(course.id) },
+                            onLongClick = { accentPickerCourse = course },
                             onRefreshAll = { viewModel.refreshEverythingForCourse(course) },
                             onTogglePin = { viewModel.togglePin(course.id) },
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -313,6 +340,18 @@ fun CoursesScreen(
                 }
             }
         }
+    }
+
+    accentPickerCourse?.let { target ->
+        CourseAccentPickerDialog(
+            courseName = target.fullname,
+            initialHex = target.accentColorHex,
+            onSave = { hex ->
+                accentPickerCourse = null
+                viewModel.setCourseAccentColor(target.id, hex)
+            },
+            onDismiss = { accentPickerCourse = null },
+        )
     }
 }
 
@@ -347,7 +386,7 @@ private fun ContinueWatchingCard(
                 val cwThumbUrl = item.thumbnailUrl
                 if (!cwThumbUrl.isNullOrBlank()) {
                     val thumbKey = "lecture_thumb_${item.lectureId}"
-                    val request = androidx.compose.runtime.remember(cwThumbUrl, thumbKey) {
+                    val request = remember(cwThumbUrl, thumbKey) {
                         coil3.request.ImageRequest.Builder(cwContext)
                             .data(cwThumbUrl)
                             .diskCacheKey(thumbKey)
@@ -432,17 +471,20 @@ private fun ContinueWatchingCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CourseCard(
     course: CourseEntity,
     isSyncingAll: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onRefreshAll: () -> Unit,
     onTogglePin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val courseAccent = rememberCourseAccent(course.accentColorHex)
+
     Card(
-        onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (course.isPinned) {
@@ -451,51 +493,69 @@ private fun CourseCard(
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
         ),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val courseContext = androidx.compose.ui.platform.LocalContext.current
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.School,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            if (courseAccent != null) {
+                Box(
+                    modifier = Modifier
+                        .width(5.dp)
+                        .height(82.dp)
+                        .background(courseAccent.accent),
                 )
-                val imgUrl = course.courseImage
-                val isRasterUrl = !imgUrl.isNullOrBlank() &&
-                    !imgUrl.endsWith("noimg.jpg", ignoreCase = true) &&
-                    !imgUrl.startsWith("data:", ignoreCase = true)
-                if (isRasterUrl) {
-                    val imgKey = "course_img_${course.id}"
-                    val request = androidx.compose.runtime.remember(imgUrl, imgKey) {
-                        coil3.request.ImageRequest.Builder(courseContext)
-                            .data(imgUrl)
-                            .diskCacheKey(imgKey)
-                            .memoryCacheKey(imgKey)
-                            .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
-                            .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
             }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val courseContext = androidx.compose.ui.platform.LocalContext.current
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.School,
+                        contentDescription = null,
+                        tint = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    val imgUrl = course.courseImage
+                    val isRasterUrl = !imgUrl.isNullOrBlank() &&
+                        !imgUrl.endsWith("noimg.jpg", ignoreCase = true) &&
+                        !imgUrl.startsWith("data:", ignoreCase = true)
+                    if (isRasterUrl) {
+                        val imgKey = "course_img_${course.id}"
+                        val request = remember(imgUrl, imgKey) {
+                            coil3.request.ImageRequest.Builder(courseContext)
+                                .data(imgUrl)
+                                .diskCacheKey(imgKey)
+                                .memoryCacheKey(imgKey)
+                                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = request,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -571,6 +631,7 @@ private fun CourseCard(
                     )
                 }
             }
+        }
         }
     }
 }

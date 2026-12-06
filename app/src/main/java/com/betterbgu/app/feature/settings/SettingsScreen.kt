@@ -18,9 +18,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
@@ -174,10 +176,21 @@ fun SettingsScreen(
             }
 
             item(key = "notifications") {
+                var customIntervalTarget by remember { mutableStateOf<String?>(null) }
+
                 SettingsSectionCard(title = "Notifications & Reminders") {
+                    // 1. Course Announcements
                     ListItem(
                         headlineContent = { Text("Background Announcement Alerts") },
-                        supportingContent = { Text("Periodically check Moodle for new course announcements") },
+                        supportingContent = {
+                            Text(
+                                if (settings.announcementNotificationsEnabled) {
+                                    "Checks every ${com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.formatIntervalLabel(settings.announcementCheckIntervalMinutes)}"
+                                } else {
+                                    "Periodically check Moodle for new course announcements"
+                                },
+                            )
+                        },
                         leadingContent = { Icon(Icons.Outlined.NotificationsActive, contentDescription = null) },
                         trailingContent = {
                             Switch(
@@ -194,28 +207,12 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "Check Interval",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                val intervals = listOf(
-                                    30L to "30 min",
-                                    60L to "1 hr",
-                                    180L to "3 hr",
-                                )
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    intervals.forEachIndexed { index, (mins, label) ->
-                                        SegmentedButton(
-                                            selected = settings.announcementCheckIntervalMinutes == mins,
-                                            onClick = { viewModel.setAnnouncementCheckIntervalMinutes(mins) },
-                                            shape = SegmentedButtonDefaults.itemShape(index, intervals.size),
-                                            label = { Text(label) },
-                                        )
-                                    }
-                                }
-                            }
+                            IntervalSelectorBlock(
+                                title = "Announcement Check Interval",
+                                currentMinutes = settings.announcementCheckIntervalMinutes,
+                                onSelectMinutes = viewModel::setAnnouncementCheckIntervalMinutes,
+                                onOpenCustom = { customIntervalTarget = "announcements" },
+                            )
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
@@ -242,6 +239,59 @@ fun SettingsScreen(
                         }
                     }
 
+                    // 2. Watched Forums (independent toggle & custom interval)
+                    ListItem(
+                        headlineContent = { Text("Background Forum Checks") },
+                        supportingContent = {
+                            Text(
+                                if (settings.forumNotificationsEnabled) {
+                                    "Checks watched forums & threads every ${com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.formatIntervalLabel(settings.forumCheckIntervalMinutes)}"
+                                } else {
+                                    "Paused — watched forums and threads will not check in the background"
+                                },
+                            )
+                        },
+                        leadingContent = { Icon(Icons.Outlined.Forum, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.forumNotificationsEnabled,
+                                onCheckedChange = viewModel::setForumNotificationsEnabled,
+                            )
+                        },
+                    )
+
+                    AnimatedVisibility(visible = settings.forumNotificationsEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            IntervalSelectorBlock(
+                                title = "Forum Check Interval",
+                                currentMinutes = settings.forumCheckIntervalMinutes,
+                                onSelectMinutes = viewModel::setForumCheckIntervalMinutes,
+                                onOpenCustom = { customIntervalTarget = "forums" },
+                            )
+                        }
+                    }
+
+                    // 3. Quiet Hours (Mute at Night 00:00 - 06:00)
+                    ListItem(
+                        headlineContent = { Text("Mute at Night (00:00 – 06:00)") },
+                        supportingContent = {
+                            Text("Skip background Moodle checks and alerts overnight; catches up after 06:00")
+                        },
+                        leadingContent = { Icon(Icons.Outlined.Bedtime, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.quietHoursEnabled,
+                                onCheckedChange = viewModel::setQuietHoursEnabled,
+                            )
+                        },
+                    )
+
+                    // 4. Local Assignment Due Reminders
                     ListItem(
                         headlineContent = { Text("Assignment Due Reminders") },
                         supportingContent = { Text("Local reminders from cached deadlines (0 background Moodle requests)") },
@@ -288,6 +338,27 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+
+                if (customIntervalTarget != null) {
+                    val isForums = customIntervalTarget == "forums"
+                    CustomIntervalDialog(
+                        title = if (isForums) "Custom Forum Interval" else "Custom Announcement Interval",
+                        initialMinutes = if (isForums) {
+                            settings.forumCheckIntervalMinutes
+                        } else {
+                            settings.announcementCheckIntervalMinutes
+                        },
+                        onConfirm = { totalMinutes ->
+                            if (isForums) {
+                                viewModel.setForumCheckIntervalMinutes(totalMinutes)
+                            } else {
+                                viewModel.setAnnouncementCheckIntervalMinutes(totalMinutes)
+                            }
+                            customIntervalTarget = null
+                        },
+                        onDismiss = { customIntervalTarget = null },
+                    )
                 }
             }
 
@@ -460,4 +531,123 @@ private fun SettingsSectionCard(
             }
         }
     }
+}
+
+@Composable
+private fun IntervalSelectorBlock(
+    title: String,
+    currentMinutes: Long,
+    onSelectMinutes: (Long) -> Unit,
+    onOpenCustom: () -> Unit,
+) {
+    val presets = listOf(15L to "15m", 30L to "30m", 60L to "1h", 180L to "3h")
+    val isCustom = presets.none { it.first == currentMinutes }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.formatIntervalLabel(currentMinutes),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            presets.forEach { (mins, label) ->
+                androidx.compose.material3.FilterChip(
+                    selected = currentMinutes == mins,
+                    onClick = { onSelectMinutes(mins) },
+                    label = { Text(label) },
+                )
+            }
+            androidx.compose.material3.FilterChip(
+                selected = isCustom,
+                onClick = onOpenCustom,
+                label = { Text("Custom") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomIntervalDialog(
+    title: String,
+    initialMinutes: Long,
+    onConfirm: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var hoursText by remember(initialMinutes) { mutableStateOf((initialMinutes / 60L).toString()) }
+    var minutesText by remember(initialMinutes) { mutableStateOf((initialMinutes % 60L).toString()) }
+    val parsedHours = hoursText.toLongOrNull() ?: 0L
+    val parsedMinutes = minutesText.toLongOrNull() ?: 0L
+    val totalMinutes = parsedHours * 60L + parsedMinutes
+    val isValid = totalMinutes >= com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.MIN_INTERVAL_MINUTES &&
+        totalMinutes <= com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.MAX_INTERVAL_MINUTES
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Enter any interval from 15 minutes up to 7 days (15 min is Android's minimum for periodic background sync).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = hoursText,
+                        onValueChange = { hoursText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Hours") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = minutesText,
+                        onValueChange = { minutesText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Minutes") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (!isValid) {
+                    Text(
+                        text = "Total interval must be between 15 minutes and 7 days (168 hours).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(totalMinutes) },
+                enabled = isValid,
+            ) {
+                Text("Save", fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
 }

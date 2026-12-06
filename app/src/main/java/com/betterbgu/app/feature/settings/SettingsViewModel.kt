@@ -103,9 +103,8 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.setAnnouncementNotificationsEnabled(enabled)
             val current = settingsRepository.currentSettings()
-            val shouldKeepScheduled = enabled || repository.hasWatchedForumsOrThreads()
-            notificationScheduler.syncSchedule(
-                enabled = shouldKeepScheduled,
+            notificationScheduler.syncAnnouncementsSchedule(
+                enabled = enabled,
                 intervalMinutes = current.announcementCheckIntervalMinutes,
             )
         }
@@ -115,14 +114,46 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.setAnnouncementCheckIntervalMinutes(minutes)
             val current = settingsRepository.currentSettings()
-            if (current.announcementNotificationsEnabled || repository.hasWatchedForumsOrThreads()) {
-                notificationScheduler.syncSchedule(enabled = true, intervalMinutes = minutes)
+            if (current.announcementNotificationsEnabled) {
+                notificationScheduler.syncAnnouncementsSchedule(
+                    enabled = true,
+                    intervalMinutes = current.announcementCheckIntervalMinutes,
+                )
             }
         }
     }
 
     fun setAnnouncementNotificationScope(scope: AnnouncementNotificationScope) {
         viewModelScope.launch { settingsRepository.setAnnouncementNotificationScope(scope) }
+    }
+
+    fun setForumNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setForumNotificationsEnabled(enabled)
+            val current = settingsRepository.currentSettings()
+            val shouldRun = enabled && repository.hasWatchedForumsOrThreads()
+            notificationScheduler.syncForumsSchedule(
+                enabled = shouldRun,
+                intervalMinutes = current.forumCheckIntervalMinutes,
+            )
+        }
+    }
+
+    fun setForumCheckIntervalMinutes(minutes: Long) {
+        viewModelScope.launch {
+            settingsRepository.setForumCheckIntervalMinutes(minutes)
+            val current = settingsRepository.currentSettings()
+            if (current.forumNotificationsEnabled && repository.hasWatchedForumsOrThreads()) {
+                notificationScheduler.syncForumsSchedule(
+                    enabled = true,
+                    intervalMinutes = current.forumCheckIntervalMinutes,
+                )
+            }
+        }
+    }
+
+    fun setQuietHoursEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setQuietHoursEnabled(enabled) }
     }
 
     fun setAssignmentRemindersEnabled(enabled: Boolean) {

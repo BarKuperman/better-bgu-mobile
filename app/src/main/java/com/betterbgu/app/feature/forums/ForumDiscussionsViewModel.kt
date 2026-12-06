@@ -185,10 +185,10 @@ class ForumDiscussionsViewModel(
         viewModelScope.launch {
             repository.setForumNotifyMode(forumId, mode)
             val settings = settingsRepository.currentSettings()
-            val enabled = settings.announcementNotificationsEnabled || repository.hasWatchedForumsOrThreads()
-            notificationScheduler.syncSchedule(
+            val enabled = settings.forumNotificationsEnabled && repository.hasWatchedForumsOrThreads()
+            notificationScheduler.syncForumsSchedule(
                 enabled = enabled,
-                intervalMinutes = settings.announcementCheckIntervalMinutes,
+                intervalMinutes = settings.forumCheckIntervalMinutes,
             )
             val label = when (mode) {
                 ForumNotifyMode.NEW_TOPICS -> "Notifying on new topics"

@@ -101,6 +101,23 @@ class AssignmentDetailViewModel(
         }
     }
 
+    fun toggleMute() {
+        val current = uiState.value.assignment ?: return
+        val nextMuted = !current.isMuted
+        viewModelScope.launch {
+            repository.setAssignmentMuted(current.assignId, nextMuted)
+            _ui.update {
+                it.copy(
+                    snackbarMessage = if (nextMuted) {
+                        "Assignment muted — hidden from deadlines & reminders"
+                    } else {
+                        "Assignment unmuted"
+                    },
+                )
+            }
+        }
+    }
+
     fun consumeSnackbar() {
         _ui.update { it.copy(snackbarMessage = null) }
     }

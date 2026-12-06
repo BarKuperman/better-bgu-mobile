@@ -28,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
@@ -123,12 +125,20 @@ fun CourseVideosScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showSectionSwitcher by remember { mutableStateOf(false) }
 
-    LaunchedEffect(section) {
+    LaunchedEffect(courseId, section) {
         if (section != com.betterbgu.app.feature.coursehub.CourseSection.VIDEOS && uiState.isSelectionMode) {
             viewModel.clearSelection()
         }
         if (section != com.betterbgu.app.feature.coursehub.CourseSection.FILES && filesState.isSelectionMode) {
             filesViewModel.clearSelection()
+        }
+        when (section) {
+            com.betterbgu.app.feature.coursehub.CourseSection.VIDEOS -> viewModel.refreshIfStale()
+            com.betterbgu.app.feature.coursehub.CourseSection.FILES -> filesViewModel.refreshIfStale()
+            com.betterbgu.app.feature.coursehub.CourseSection.ASSIGNMENTS -> assignmentsViewModel.refreshIfStale()
+            com.betterbgu.app.feature.coursehub.CourseSection.GRADES -> gradesViewModel.refreshIfStale()
+            com.betterbgu.app.feature.coursehub.CourseSection.ANNOUNCEMENTS -> announcementsViewModel.refreshIfStale()
+            com.betterbgu.app.feature.coursehub.CourseSection.FORUMS -> forumsViewModel.refreshIfStale()
         }
     }
 
@@ -433,6 +443,7 @@ fun CourseVideosScreen(
                     CourseVideosFilterBar(
                         uiState = uiState,
                         onSearchChange = viewModel::onSearchQueryChange,
+                        onToggleWatchlistOnly = viewModel::toggleWatchlistOnly,
                         onToggleUnwatched = viewModel::toggleUnwatchedOnly,
                         onToggleDownloaded = viewModel::toggleDownloadedOnly,
                         onSelectGroup = viewModel::selectGroup,
@@ -491,6 +502,7 @@ fun CourseVideosScreen(
                             onLongClick = { viewModel.enterSelectionMode(row.lecture.id) },
                             onDownloadClick = { viewModel.requestDownloadSingle(row.lecture) },
                             onToggleWatched = { viewModel.toggleWatched(row) },
+                            onToggleWatchlist = { viewModel.toggleWatchlist(row) },
                             onExportClick = {
                                 row.completedPrimary?.let { viewModel.exportCompletedDownload(it) }
                             },
@@ -527,6 +539,7 @@ fun CourseVideosScreen(
 private fun CourseVideosFilterBar(
     uiState: CourseVideosUiState,
     onSearchChange: (String) -> Unit,
+    onToggleWatchlistOnly: () -> Unit,
     onToggleUnwatched: () -> Unit,
     onToggleDownloaded: () -> Unit,
     onSelectGroup: (String?) -> Unit,
@@ -578,6 +591,11 @@ private fun CourseVideosFilterBar(
                 label = {
                     Text(if (uiState.sortOrder == LectureSortOrder.NEWEST_FIRST) "Newest" else "Oldest")
                 },
+            )
+            FilterChip(
+                selected = uiState.watchlistOnly,
+                onClick = onToggleWatchlistOnly,
+                label = { Text("Watchlist") },
             )
             FilterChip(
                 selected = uiState.unwatchedOnly,
@@ -663,6 +681,7 @@ private fun LectureVideoCard(
     onLongClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onToggleWatched: () -> Unit,
+    onToggleWatchlist: () -> Unit,
     onExportClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -878,39 +897,72 @@ private fun LectureVideoCard(
             }
 
             if (!isSelectionMode) {
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "Lecture actions")
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(
+                        onClick = onToggleWatchlist,
+                        modifier = Modifier.size(34.dp),
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(if (row.isWatched) "Mark unwatched" else "Mark watched") },
-                            leadingIcon = { Icon(Icons.Outlined.CheckCircle, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onToggleWatched()
+                        Icon(
+                            imageVector = if (row.isInWatchlist) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (row.isInWatchlist) "Remove from watchlist" else "Add to watchlist",
+                            tint = if (row.isInWatchlist) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            modifier = Modifier.size(20.dp),
                         )
-                        DropdownMenuItem(
-                            text = { Text(if (row.isDownloaded) "Download again / other stream" else "Download offline") },
-                            leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onDownloadClick()
-                            },
-                        )
-                        if (row.completedPrimary != null) {
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Lecture actions", modifier = Modifier.size(20.dp))
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
                             DropdownMenuItem(
-                                text = { Text("Export MP4 to Movies") },
-                                leadingIcon = { Icon(Icons.Outlined.FileUpload, contentDescription = null) },
+                                text = { Text(if (row.isInWatchlist) "Remove from Watchlist" else "Add to Watchlist") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (row.isInWatchlist) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                        contentDescription = null,
+                                    )
+                                },
                                 onClick = {
                                     menuExpanded = false
-                                    onExportClick()
+                                    onToggleWatchlist()
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text(if (row.isWatched) "Mark unwatched" else "Mark watched") },
+                                leadingIcon = { Icon(Icons.Outlined.CheckCircle, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleWatched()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (row.isDownloaded) "Download again / other stream" else "Download offline") },
+                                leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDownloadClick()
+                                },
+                            )
+                            if (row.completedPrimary != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Export MP4 to Movies") },
+                                    leadingIcon = { Icon(Icons.Outlined.FileUpload, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onExportClick()
+                                    },
+                                )
+                            }
                         }
                     }
                 }

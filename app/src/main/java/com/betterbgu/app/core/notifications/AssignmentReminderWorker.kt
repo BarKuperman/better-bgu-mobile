@@ -32,6 +32,11 @@ class AssignmentReminderWorker(
         if (!settings.assignmentRemindersEnabled) {
             return Result.success()
         }
+        if (settings.quietHoursEnabled &&
+            BackgroundSyncScheduleRules.isWithinQuietHours(java.time.LocalTime.now().hour)
+        ) {
+            return Result.success()
+        }
 
         val nowMs = System.currentTimeMillis()
         val allCached = container.database.assignmentDao().getAllOnce()

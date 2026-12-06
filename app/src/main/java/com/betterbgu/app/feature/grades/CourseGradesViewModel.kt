@@ -221,7 +221,25 @@ class CourseGradesViewModel(
         }
     }
 
+    private var lastAutoRefreshAttemptMs: Long = 0L
+
+    fun refreshIfStale() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoRefreshAttemptMs < 30_000L) return
+        lastAutoRefreshAttemptMs = now
+        viewModelScope.launch {
+            val lastSynced = repository.getSectionLastSyncedAt(courseId, "grades")
+            if (com.betterbgu.app.core.repository.CourseSectionSyncRules.isStale(lastSynced, System.currentTimeMillis())) {
+                performRefresh(silent = true)
+            }
+        }
+    }
+
     fun refresh() {
+        performRefresh(silent = false)
+    }
+
+    private fun performRefresh(silent: Boolean) {
         if (_ui.value.isRefreshing) return
         viewModelScope.launch {
             _ui.update { it.copy(isRefreshing = true, errorMessage = null) }
@@ -231,7 +249,7 @@ class CourseGradesViewModel(
                     _ui.update {
                         it.copy(
                             isRefreshing = false,
-                            snackbarMessage = "Synced ${summary.itemCount} grade item(s)$suffix",
+                            snackbarMessage = if (silent) it.snackbarMessage else "Synced ${summary.itemCount} grade item(s)$suffix",
                         )
                     }
                 }

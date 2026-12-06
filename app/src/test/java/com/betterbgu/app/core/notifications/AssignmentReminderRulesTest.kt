@@ -17,6 +17,7 @@ class AssignmentReminderRulesTest {
         isGraded: Boolean = false,
         noSubmissions: Boolean = false,
         lastRemindedDueMs: Long = 0L,
+        isMuted: Boolean = false,
     ) = AssignmentEntity(
         assignId = assignId,
         cmId = assignId + 1000,
@@ -48,6 +49,7 @@ class AssignmentReminderRulesTest {
         statusSyncedAt = nowMs,
         lastSyncedAt = nowMs,
         lastRemindedDueMs = lastRemindedDueMs,
+        isMuted = isMuted,
     )
 
     @Test
@@ -71,6 +73,8 @@ class AssignmentReminderRulesTest {
             sampleAssignment(assignId = 8, dueDateMs = nowMs + 6 * hourMs, noSubmissions = true),
             // Skipped: no due date
             sampleAssignment(assignId = 9, dueDateMs = 0L),
+            // Skipped: muted assignment
+            sampleAssignment(assignId = 10, dueDateMs = nowMs + 3 * hourMs, isMuted = true),
         )
 
         val selected = AssignmentReminderRules.selectDueSoonToRemind(

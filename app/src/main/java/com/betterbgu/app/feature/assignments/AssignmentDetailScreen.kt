@@ -18,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Button
@@ -107,6 +109,18 @@ fun AssignmentDetailScreen(
                     }
                 },
                 actions = {
+                    if (assignment != null) {
+                        IconButton(onClick = viewModel::toggleMute) {
+                            Icon(
+                                imageVector = if (assignment.isMuted) {
+                                    androidx.compose.material.icons.Icons.Outlined.NotificationsActive
+                                } else {
+                                    androidx.compose.material.icons.Icons.Outlined.NotificationsOff
+                                },
+                                contentDescription = if (assignment.isMuted) "Unmute assignment" else "Mute assignment",
+                            )
+                        }
+                    }
                     IconButton(onClick = viewModel::refresh) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Refresh status")
                     }

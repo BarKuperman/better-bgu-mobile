@@ -42,6 +42,9 @@ interface CourseDao {
     @Query("UPDATE courses SET isPinned = :pinned WHERE id = :courseId")
     suspend fun setPinned(courseId: Long, pinned: Boolean)
 
+    @Query("UPDATE courses SET accentColorHex = :accentColorHex WHERE id = :courseId")
+    suspend fun setAccentColor(courseId: Long, accentColorHex: String?)
+
     @Query(
         """
         UPDATE courses
@@ -552,6 +555,9 @@ interface AssignmentDao {
     @Query("UPDATE assignments SET lastRemindedDueMs = :dueMs WHERE assignId = :assignId")
     suspend fun markReminded(assignId: Long, dueMs: Long)
 
+    @Query("UPDATE assignments SET isMuted = :muted WHERE assignId = :assignId")
+    suspend fun setMuted(assignId: Long, muted: Boolean)
+
     @Query("DELETE FROM assignments WHERE courseId = :courseId AND assignId NOT IN (:keepIds)")
     suspend fun deleteMissingForCourse(courseId: Long, keepIds: List<Long>)
 
@@ -599,4 +605,74 @@ interface CourseGradeDao {
 
     @Query("DELETE FROM course_grade_summaries")
     suspend fun clearAllSummaries()
+}
+
+@Dao
+interface WatchlistDao {
+    @Query(
+        """
+        SELECT
+            l.id AS lectureId,
+            l.courseId AS courseId,
+            l.title AS lectureTitle,
+            COALESCE(c.fullname, '') AS courseName,
+            c.accentColorHex AS courseAccentColorHex,
+            l.lecturer AS lecturer,
+            l.groupName AS groupName,
+            l.durationText AS durationText,
+            l.createdDateText AS createdDateText,
+            l.thumbnailUrl AS thumbnailUrl,
+            l.viewUrl AS viewUrl,
+            l.isDualStream AS isDualStream,
+            COALESCE(wp.positionMs, 0) AS positionMs,
+            COALESCE(wp.durationMs, 0) AS durationMs,
+            COALESCE(wp.isWatched, 0) AS isWatched,
+            w.addedAtMs AS addedAtMs
+        FROM video_watchlist w
+        INNER JOIN lectures l ON l.id = w.lectureId
+        LEFT JOIN courses c ON c.id = l.courseId
+        LEFT JOIN watch_progress wp ON wp.lectureId = l.id
+        ORDER BY w.addedAtMs DESC
+        """,
+    )
+    fun observeAllItems(): Flow<List<WatchlistVideoItem>>
+
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM video_watchlist w
+        INNER JOIN lectures l ON l.id = w.lectureId
+        """,
+    )
+    fun observeTotalCount(): Flow<Int>
+
+    @Query("SELECT lectureId FROM video_watchlist WHERE courseId = :courseId")
+    fun observeLectureIdsForCourse(courseId: Long): Flow<List<Long>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM video_watchlist WHERE lectureId = :lectureId)")
+    suspend fun isInWatchlist(lectureId: Long): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: WatchlistEntity)
+
+    @Query("DELETE FROM video_watchlist WHERE lectureId = :lectureId")
+    suspend fun remove(lectureId: Long)
+
+    @Query("DELETE FROM video_watchlist")
+    suspend fun clearAll()
+}
+
+@Dao
+interface CourseSectionSyncDao {
+    @Query("SELECT lastSyncedAtMs FROM course_section_sync WHERE `key` = :key LIMIT 1")
+    suspend fun getLastSyncedAt(key: String): Long?
+
+    @Query("SELECT * FROM course_section_sync WHERE courseId = :courseId")
+    fun observeByCourse(courseId: Long): Flow<List<CourseSectionSyncEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: CourseSectionSyncEntity)
+
+    @Query("DELETE FROM course_section_sync")
+    suspend fun clearAll()
 }

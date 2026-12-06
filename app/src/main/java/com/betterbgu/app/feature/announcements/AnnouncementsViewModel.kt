@@ -80,11 +80,22 @@ class AnnouncementsViewModel(
         initialValue = CourseAnnouncementsUiState(),
     )
 
-    init {
-        refresh()
+    private var lastAutoRefreshAttemptMs: Long = 0L
+
+    fun refreshIfStale() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoRefreshAttemptMs < 30_000L) return
+        lastAutoRefreshAttemptMs = now
+        viewModelScope.launch {
+            val lastSynced = repository.getSectionLastSyncedAt(courseId, "announcements")
+            if (com.betterbgu.app.core.repository.CourseSectionSyncRules.isStale(lastSynced, System.currentTimeMillis())) {
+                refresh()
+            }
+        }
     }
 
     fun refresh() {
+        if (isRefreshing.value) return
         viewModelScope.launch {
             isRefreshing.value = true
             errorMessage.value = null

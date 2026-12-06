@@ -39,6 +39,9 @@ data class AppSettings(
     val announcementNotificationsEnabled: Boolean = false,
     val announcementCheckIntervalMinutes: Long = 60L,
     val announcementNotificationScope: AnnouncementNotificationScope = AnnouncementNotificationScope.STARRED,
+    val forumNotificationsEnabled: Boolean = true,
+    val forumCheckIntervalMinutes: Long = 60L,
+    val quietHoursEnabled: Boolean = false,
     val assignmentRemindersEnabled: Boolean = false,
     val assignmentReminderHoursBefore: Int = 24,
 )
@@ -65,10 +68,17 @@ class SettingsRepository(
             captionsDefault = prefs[KEY_CAPTIONS_DEFAULT] ?: true,
             defaultAudioBoostPercent = (prefs[KEY_AUDIO_BOOST] ?: 100).coerceIn(100, 300),
             announcementNotificationsEnabled = prefs[KEY_ANNOUNCEMENT_NOTIFS_ENABLED] ?: false,
-            announcementCheckIntervalMinutes = (prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L).coerceIn(15L, 720L),
+            announcementCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
+                prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L,
+            ),
             announcementNotificationScope = prefs[KEY_ANNOUNCEMENT_SCOPE]
                 ?.let { runCatching { AnnouncementNotificationScope.valueOf(it) }.getOrNull() }
                 ?: AnnouncementNotificationScope.STARRED,
+            forumNotificationsEnabled = prefs[KEY_FORUM_NOTIFS_ENABLED] ?: true,
+            forumCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
+                prefs[KEY_FORUM_INTERVAL_MIN] ?: (prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L),
+            ),
+            quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: false,
             assignmentRemindersEnabled = prefs[KEY_ASSIGNMENT_REMINDERS_ENABLED] ?: false,
             assignmentReminderHoursBefore = (prefs[KEY_ASSIGNMENT_REMINDER_HOURS] ?: 24).coerceIn(3, 72),
         )
@@ -117,11 +127,29 @@ class SettingsRepository(
     }
 
     suspend fun setAnnouncementCheckIntervalMinutes(minutes: Long) {
-        context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_INTERVAL_MIN] = minutes.coerceIn(15L, 720L) }
+        context.settingsDataStore.edit {
+            it[KEY_ANNOUNCEMENT_INTERVAL_MIN] =
+                com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(minutes)
+        }
     }
 
     suspend fun setAnnouncementNotificationScope(scope: AnnouncementNotificationScope) {
         context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_SCOPE] = scope.name }
+    }
+
+    suspend fun setForumNotificationsEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[KEY_FORUM_NOTIFS_ENABLED] = enabled }
+    }
+
+    suspend fun setForumCheckIntervalMinutes(minutes: Long) {
+        context.settingsDataStore.edit {
+            it[KEY_FORUM_INTERVAL_MIN] =
+                com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(minutes)
+        }
+    }
+
+    suspend fun setQuietHoursEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[KEY_QUIET_HOURS_ENABLED] = enabled }
     }
 
     suspend fun setAssignmentRemindersEnabled(enabled: Boolean) {
@@ -144,6 +172,9 @@ class SettingsRepository(
         private val KEY_ANNOUNCEMENT_NOTIFS_ENABLED = booleanPreferencesKey("announcement_notifs_enabled")
         private val KEY_ANNOUNCEMENT_INTERVAL_MIN = longPreferencesKey("announcement_interval_min")
         private val KEY_ANNOUNCEMENT_SCOPE = stringPreferencesKey("announcement_scope")
+        private val KEY_FORUM_NOTIFS_ENABLED = booleanPreferencesKey("forum_notifs_enabled")
+        private val KEY_FORUM_INTERVAL_MIN = longPreferencesKey("forum_interval_min")
+        private val KEY_QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
         private val KEY_ASSIGNMENT_REMINDERS_ENABLED = booleanPreferencesKey("assignment_reminders_enabled")
         private val KEY_ASSIGNMENT_REMINDER_HOURS = intPreferencesKey("assignment_reminder_hours")
     }

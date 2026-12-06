@@ -83,10 +83,10 @@ class ForumDiscussionDetailViewModel(
         viewModelScope.launch {
             repository.setThreadWatchReplies(discussionId, nextWatch)
             val settings = settingsRepository.currentSettings()
-            val enabled = settings.announcementNotificationsEnabled || repository.hasWatchedForumsOrThreads()
-            notificationScheduler.syncSchedule(
+            val enabled = settings.forumNotificationsEnabled && repository.hasWatchedForumsOrThreads()
+            notificationScheduler.syncForumsSchedule(
                 enabled = enabled,
-                intervalMinutes = settings.announcementCheckIntervalMinutes,
+                intervalMinutes = settings.forumCheckIntervalMinutes,
             )
             snackbarMessage.value = if (nextWatch) {
                 "Watching this thread for new replies"

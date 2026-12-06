@@ -172,26 +172,48 @@ class CourseFilesViewModel(
         initialValue = CourseFilesUiState(),
     )
 
+    private var lastAutoRefreshAttemptMs: Long = 0L
+
+    fun refreshIfStale() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoRefreshAttemptMs < 30_000L) return
+        lastAutoRefreshAttemptMs = now
+        viewModelScope.launch {
+            val lastSynced = repository.getSectionLastSyncedAt(courseId, "files")
+            if (com.betterbgu.app.core.repository.CourseSectionSyncRules.isStale(lastSynced, System.currentTimeMillis())) {
+                performRefresh(silent = true)
+            }
+        }
+    }
+
     fun refresh() {
+        performRefresh(silent = false)
+    }
+
+    private fun performRefresh(silent: Boolean) {
         if (interaction.value.isRefreshing) return
         viewModelScope.launch {
             interaction.update { it.copy(isRefreshing = true, errorMessage = null) }
             repository.refreshCourseFiles(courseId).fold(
                 onSuccess = { summary ->
-                    val msg = when {
-                        summary.totalCount == 0 -> "No files, folders, or links found in this course"
-                        summary.updatedOfflineCount > 0 ->
-                            "Synced ${summary.totalCount} items · ${summary.updatedOfflineCount} offline file(s) updated on Moodle"
-                        summary.usedHtmlFallback ->
-                            "Synced ${summary.totalCount} items (via web fallback)"
-                        else -> "Synced ${summary.totalCount} course items"
+                    val msg = if (silent) {
+                        null
+                    } else {
+                        when {
+                            summary.totalCount == 0 -> "No files, folders, or links found in this course"
+                            summary.updatedOfflineCount > 0 ->
+                                "Synced ${summary.totalCount} items · ${summary.updatedOfflineCount} offline file(s) updated on Moodle"
+                            summary.usedHtmlFallback ->
+                                "Synced ${summary.totalCount} items (via web fallback)"
+                            else -> "Synced ${summary.totalCount} course items"
+                        }
                     }
                     interaction.update {
                         it.copy(
                             isRefreshing = false,
                             hasAttemptedSyncInSession = true,
                             lastSessionSyncedAtMs = System.currentTimeMillis(),
-                            snackbarMessage = msg,
+                            snackbarMessage = msg ?: it.snackbarMessage,
                         )
                     }
                 },

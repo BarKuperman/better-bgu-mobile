@@ -6,6 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 
 class AnnouncementNotificationScheduler(
@@ -13,16 +14,19 @@ class AnnouncementNotificationScheduler(
 ) {
     private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
 
-    fun syncSchedule(enabled: Boolean, intervalMinutes: Long) {
+    fun syncAnnouncementsSchedule(enabled: Boolean, intervalMinutes: Long) {
         if (!enabled) {
-            cancel()
+            workManager.cancelUniqueWork(AnnouncementSyncWorker.WORK_NAME)
             return
         }
-        val clampedMinutes = intervalMinutes.coerceIn(15L, 720L)
+        val clampedMinutes = BackgroundSyncScheduleRules.clampIntervalMinutes(intervalMinutes)
         val request = PeriodicWorkRequestBuilder<AnnouncementSyncWorker>(
             clampedMinutes,
             TimeUnit.MINUTES,
         )
+            .setInputData(
+                workDataOf(AnnouncementSyncWorker.KEY_SYNC_KIND to AnnouncementSyncWorker.KIND_ANNOUNCEMENTS),
+            )
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -37,7 +41,35 @@ class AnnouncementNotificationScheduler(
         )
     }
 
+    fun syncForumsSchedule(enabled: Boolean, intervalMinutes: Long) {
+        if (!enabled) {
+            workManager.cancelUniqueWork(AnnouncementSyncWorker.FORUM_WORK_NAME)
+            return
+        }
+        val clampedMinutes = BackgroundSyncScheduleRules.clampIntervalMinutes(intervalMinutes)
+        val request = PeriodicWorkRequestBuilder<AnnouncementSyncWorker>(
+            clampedMinutes,
+            TimeUnit.MINUTES,
+        )
+            .setInputData(
+                workDataOf(AnnouncementSyncWorker.KEY_SYNC_KIND to AnnouncementSyncWorker.KIND_FORUMS),
+            )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build(),
+            )
+            .build()
+
+        workManager.enqueueUniquePeriodicWork(
+            AnnouncementSyncWorker.FORUM_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request,
+        )
+    }
+
     fun cancel() {
         workManager.cancelUniqueWork(AnnouncementSyncWorker.WORK_NAME)
+        workManager.cancelUniqueWork(AnnouncementSyncWorker.FORUM_WORK_NAME)
     }
 }

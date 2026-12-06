@@ -29,22 +29,35 @@ class AnnouncementSyncWorker(
         }
 
         val settings = appContainer.settingsRepository.currentSettings()
-        val hasWatchedForums = appContainer.repository.hasWatchedForumsOrThreads()
-        if (!settings.announcementNotificationsEnabled && !hasWatchedForums) {
+        if (settings.quietHoursEnabled &&
+            BackgroundSyncScheduleRules.isWithinQuietHours(java.time.LocalTime.now().hour)
+        ) {
+            // Skip Moodle checks completely during Mute at Night (00:00-06:00); next run after 06:00 catches up.
             return Result.success()
         }
 
-        // Single shared mod_forum_get_forums_by_courses batch call across announcements + watched forums
+        val syncKind = inputData.getString(KEY_SYNC_KIND) ?: KIND_BOTH
+        val runAnnouncements = (syncKind == KIND_ANNOUNCEMENTS || syncKind == KIND_BOTH) &&
+            settings.announcementNotificationsEnabled
+        val hasWatchedForums = appContainer.repository.hasWatchedForumsOrThreads()
+        val runForums = (syncKind == KIND_FORUMS || syncKind == KIND_BOTH) &&
+            settings.forumNotificationsEnabled &&
+            hasWatchedForums
+
+        if (!runAnnouncements && !runForums) {
+            return Result.success()
+        }
+
         val sharedBatchForums = appContainer.repository.fetchSharedForumsBatch(
-            includeAnnouncementsScope = if (settings.announcementNotificationsEnabled) {
+            includeAnnouncementsScope = if (runAnnouncements) {
                 settings.announcementNotificationScope
             } else {
                 null
             },
-            includeWatchedForums = hasWatchedForums,
+            includeWatchedForums = runForums,
         )
 
-        if (settings.announcementNotificationsEnabled) {
+        if (runAnnouncements) {
             val result = appContainer.repository.refreshMultipleCoursesAnnouncements(
                 scope = settings.announcementNotificationScope,
                 isBackgroundSync = true,
@@ -59,7 +72,7 @@ class AnnouncementSyncWorker(
             }
         }
 
-        if (hasWatchedForums) {
+        if (runForums) {
             val forumEvents = appContainer.repository.refreshWatchedForumsAndThreads(
                 preFetchedAllForums = sharedBatchForums,
                 isBackgroundSync = true,
@@ -256,6 +269,11 @@ class AnnouncementSyncWorker(
         const val ANNOUNCEMENTS_CHANNEL_ID = "better_bgu_announcements"
         const val FORUMS_CHANNEL_ID = "better_bgu_forums"
         const val WORK_NAME = "better_bgu_announcement_sync"
+        const val FORUM_WORK_NAME = "better_bgu_forum_sync"
+        const val KEY_SYNC_KIND = "sync_kind"
+        const val KIND_ANNOUNCEMENTS = "announcements"
+        const val KIND_FORUMS = "forums"
+        const val KIND_BOTH = "both"
         private const val NOTIFICATION_BASE_ID = 5200
         private const val SUMMARY_NOTIFICATION_ID = 5199
         private const val FORUM_NOTIFICATION_BASE_ID = 6200

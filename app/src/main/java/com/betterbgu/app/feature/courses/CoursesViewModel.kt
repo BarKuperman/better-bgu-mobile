@@ -26,6 +26,7 @@ data class CoursesUiState(
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
     val totalUnreadAnnouncements: Int = 0,
     val urgentDeadlinesCount: Int = 0,
+    val watchlistCount: Int = 0,
     val syncingCourseIds: Set<Long> = emptySet(),
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
@@ -53,6 +54,7 @@ class CoursesViewModel(
     private data class CoursesMeta(
         val unreadAnnouncements: Int,
         val urgentDeadlinesCount: Int,
+        val watchlistCount: Int,
         val isRefreshing: Boolean,
         val errorMessage: String?,
         val syncingCourseIds: Set<Long>,
@@ -63,9 +65,11 @@ class CoursesViewModel(
         repository.observeTotalUnreadAnnouncements(),
         repository.observeUnreadWatchedForumCount(),
         repository.observeAllAssignments(),
-    ) { annUnread, forumUnread, assignments ->
+        repository.observeWatchlistCount(),
+    ) { annUnread, forumUnread, assignments, watchlistCount ->
         val now = System.currentTimeMillis()
         val urgentDeadlines = assignments.count { entity ->
+            if (entity.isMuted) return@count false
             val state = com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers.classifyAssignmentState(
                 submissionStatus = entity.submissionStatus,
                 isGraded = entity.isGraded,
@@ -77,7 +81,7 @@ class CoursesViewModel(
             state == com.betterbgu.app.core.network.AssignmentDisplayState.OVERDUE ||
                 state == com.betterbgu.app.core.network.AssignmentDisplayState.DUE_SOON
         }
-        (annUnread + forumUnread) to urgentDeadlines
+        Triple(annUnread + forumUnread, urgentDeadlines, watchlistCount)
     }
 
     private val metaFlow = combine(
@@ -86,8 +90,8 @@ class CoursesViewModel(
         errorMessage,
         syncingCourseIds,
         snackbarMessage,
-    ) { (unread, urgentDeadlines), refreshing, err, syncing, snack ->
-        CoursesMeta(unread, urgentDeadlines, refreshing, err, syncing, snack)
+    ) { (unread, urgentDeadlines, watchlistCount), refreshing, err, syncing, snack ->
+        CoursesMeta(unread, urgentDeadlines, watchlistCount, refreshing, err, syncing, snack)
     }
 
     val uiState: StateFlow<CoursesUiState> = combine(
@@ -115,6 +119,7 @@ class CoursesViewModel(
             continueWatching = continueWatching,
             totalUnreadAnnouncements = meta.unreadAnnouncements,
             urgentDeadlinesCount = meta.urgentDeadlinesCount,
+            watchlistCount = meta.watchlistCount,
             syncingCourseIds = meta.syncingCourseIds,
             isRefreshing = meta.isRefreshing,
             errorMessage = meta.errorMessage,
@@ -207,6 +212,13 @@ class CoursesViewModel(
     fun togglePin(courseId: Long) {
         viewModelScope.launch {
             repository.togglePinCourse(courseId)
+        }
+    }
+
+    fun setCourseAccentColor(courseId: Long, hex: String?) {
+        viewModelScope.launch {
+            repository.setCourseAccentColor(courseId, hex)
+            snackbarMessage.value = if (hex == null) "Course accent reset to default" else "Course accent updated"
         }
     }
 

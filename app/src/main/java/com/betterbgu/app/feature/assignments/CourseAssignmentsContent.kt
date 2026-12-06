@@ -21,6 +21,8 @@ import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
@@ -120,10 +122,14 @@ fun CourseAssignmentsContent(
                 }
             }
 
-            if ((uiState.counts[AssignmentFilter.ALL] ?: 0) > 0) {
+            val totalAll = (uiState.counts[AssignmentFilter.ALL] ?: 0) + (uiState.counts[AssignmentFilter.MUTED] ?: 0)
+            if (totalAll > 0) {
                 item(key = "filters") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AssignmentFilter.entries) { filter ->
+                        val visibleFilters = AssignmentFilter.entries.filter { f ->
+                            f != AssignmentFilter.MUTED || (uiState.counts[AssignmentFilter.MUTED] ?: 0) > 0 || uiState.filter == AssignmentFilter.MUTED
+                        }
+                        items(visibleFilters) { filter ->
                             val count = uiState.counts[filter] ?: 0
                             FilterChip(
                                 selected = uiState.filter == filter,
@@ -159,7 +165,7 @@ fun CourseAssignmentsContent(
                                 } else if (uiState.filter != AssignmentFilter.ALL) {
                                     "No assignments match \"${uiState.filter.label}\""
                                 } else {
-                                    "No assignments found in this course"
+                                    "No active assignments found in this course"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -178,6 +184,7 @@ fun CourseAssignmentsContent(
                         row = row,
                         showCourseName = false,
                         onClick = { onOpenAssignment(row.entity.assignId) },
+                        onToggleMute = { viewModel.toggleMute(row.entity) },
                     )
                 }
             }
@@ -192,10 +199,20 @@ internal fun AssignmentCard(
     row: AssignmentRowUi,
     showCourseName: Boolean,
     onClick: () -> Unit,
+    onToggleMute: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val entity = row.entity
-    val (statusLabel, badgeBg, badgeFg) = assignmentBadgeColors(row.state)
+    val (statusLabel, badgeBg, badgeFg) = if (entity.isMuted) {
+        Triple(
+            "Muted",
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        assignmentBadgeColors(row.state)
+    }
+    val courseAccent = com.betterbgu.app.ui.theme.rememberCourseAccent(row.courseAccentColorHex)
 
     Card(
         onClick = onClick,
@@ -208,14 +225,20 @@ internal fun AssignmentCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (showCourseName && entity.courseName.isNotBlank()) {
-                BidiText(
-                    text = entity.courseName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                ) {
+                    BidiText(
+                        text = entity.courseName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
             }
 
             Row(
@@ -242,6 +265,23 @@ internal fun AssignmentCard(
                         color = badgeFg,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
+                }
+                if (onToggleMute != null) {
+                    androidx.compose.material3.IconButton(
+                        onClick = onToggleMute,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (entity.isMuted) {
+                                androidx.compose.material.icons.Icons.Outlined.NotificationsActive
+                            } else {
+                                androidx.compose.material.icons.Icons.Outlined.NotificationsOff
+                            },
+                            contentDescription = if (entity.isMuted) "Unmute assignment" else "Mute assignment",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
             }
 

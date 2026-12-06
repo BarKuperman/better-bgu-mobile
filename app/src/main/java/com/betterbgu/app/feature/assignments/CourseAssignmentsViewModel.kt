@@ -23,6 +23,7 @@ enum class AssignmentFilter(val label: String) {
     SUBMITTED("Submitted"),
     GRADED("Graded"),
     OVERDUE("Overdue"),
+    MUTED("Muted"),
 }
 
 data class AssignmentRowUi(
@@ -32,6 +33,7 @@ data class AssignmentRowUi(
     val countdownText: String,
     val extensionText: String?,
     val hasIntroAttachments: Boolean,
+    val courseAccentColorHex: String? = null,
 )
 
 data class CourseAssignmentsUiState(
@@ -59,11 +61,13 @@ class CourseAssignmentsViewModel(
     )
 
     private val _ui = MutableStateFlow(MutableUi())
+    private var lastAutoRefreshAttemptMs: Long = 0L
 
     val uiState: StateFlow<CourseAssignmentsUiState> = combine(
         repository.observeAssignmentsForCourse(courseId),
+        repository.observeCourse(courseId),
         _ui,
-    ) { entities, ui ->
+    ) { entities, course, ui ->
         val now = System.currentTimeMillis()
         val mapped = entities.map { entity ->
             val displayState = MoodleAssignmentsGradesParsers.classifyAssignmentState(
@@ -91,31 +95,37 @@ class CourseAssignmentsViewModel(
                 },
                 hasIntroAttachments = !entity.introAttachmentsJson.isNullOrBlank() &&
                     entity.introAttachmentsJson != "[]",
+                courseAccentColorHex = course?.accentColorHex,
             )
         }
 
+        val active = mapped.filterNot { it.entity.isMuted }
+        val muted = mapped.filter { it.entity.isMuted }
+
         val counts = mapOf(
-            AssignmentFilter.ALL to mapped.size,
-            AssignmentFilter.UPCOMING to mapped.count {
+            AssignmentFilter.ALL to active.size,
+            AssignmentFilter.UPCOMING to active.count {
                 it.state == AssignmentDisplayState.DUE_SOON ||
                     it.state == AssignmentDisplayState.UPCOMING ||
                     it.state == AssignmentDisplayState.DRAFT
             },
-            AssignmentFilter.SUBMITTED to mapped.count { it.state == AssignmentDisplayState.SUBMITTED },
-            AssignmentFilter.GRADED to mapped.count { it.state == AssignmentDisplayState.GRADED },
-            AssignmentFilter.OVERDUE to mapped.count { it.state == AssignmentDisplayState.OVERDUE },
+            AssignmentFilter.SUBMITTED to active.count { it.state == AssignmentDisplayState.SUBMITTED },
+            AssignmentFilter.GRADED to active.count { it.state == AssignmentDisplayState.GRADED },
+            AssignmentFilter.OVERDUE to active.count { it.state == AssignmentDisplayState.OVERDUE },
+            AssignmentFilter.MUTED to muted.size,
         )
 
         val filtered = when (ui.filter) {
-            AssignmentFilter.ALL -> mapped
-            AssignmentFilter.UPCOMING -> mapped.filter {
+            AssignmentFilter.ALL -> active
+            AssignmentFilter.UPCOMING -> active.filter {
                 it.state == AssignmentDisplayState.DUE_SOON ||
                     it.state == AssignmentDisplayState.UPCOMING ||
                     it.state == AssignmentDisplayState.DRAFT
             }
-            AssignmentFilter.SUBMITTED -> mapped.filter { it.state == AssignmentDisplayState.SUBMITTED }
-            AssignmentFilter.GRADED -> mapped.filter { it.state == AssignmentDisplayState.GRADED }
-            AssignmentFilter.OVERDUE -> mapped.filter { it.state == AssignmentDisplayState.OVERDUE }
+            AssignmentFilter.SUBMITTED -> active.filter { it.state == AssignmentDisplayState.SUBMITTED }
+            AssignmentFilter.GRADED -> active.filter { it.state == AssignmentDisplayState.GRADED }
+            AssignmentFilter.OVERDUE -> active.filter { it.state == AssignmentDisplayState.OVERDUE }
+            AssignmentFilter.MUTED -> muted
         }
 
         CourseAssignmentsUiState(
@@ -137,14 +147,46 @@ class CourseAssignmentsViewModel(
         _ui.update { it.copy(filter = filter) }
     }
 
+    fun toggleMute(entity: AssignmentEntity) {
+        val nextMuted = !entity.isMuted
+        viewModelScope.launch {
+            repository.setAssignmentMuted(entity.assignId, nextMuted)
+            _ui.update {
+                it.copy(
+                    snackbarMessage = if (nextMuted) {
+                        "Muted \"${entity.name}\" — hidden from deadlines & reminders"
+                    } else {
+                        "Unmuted \"${entity.name}\""
+                    },
+                )
+            }
+        }
+    }
+
+    fun refreshIfStale() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoRefreshAttemptMs < 30_000L) return
+        lastAutoRefreshAttemptMs = now
+        viewModelScope.launch {
+            val lastSynced = repository.getSectionLastSyncedAt(courseId, "assignments")
+            if (com.betterbgu.app.core.repository.CourseSectionSyncRules.isStale(lastSynced, System.currentTimeMillis())) {
+                performRefresh(silent = true)
+            }
+        }
+    }
+
     fun refresh() {
+        performRefresh(silent = false)
+    }
+
+    private fun performRefresh(silent: Boolean) {
         if (_ui.value.isRefreshing) return
         viewModelScope.launch {
             _ui.update { it.copy(isRefreshing = true, errorMessage = null) }
             val result = repository.refreshCourseAssignments(
                 courseId = courseId,
                 refreshStatuses = true,
-                forceAllStatuses = true,
+                forceAllStatuses = !silent,
             )
             result.onSuccess { summary ->
                 if (settingsRepository.currentSettings().assignmentRemindersEnabled) {
@@ -154,7 +196,7 @@ class CourseAssignmentsViewModel(
                 _ui.update {
                     it.copy(
                         isRefreshing = false,
-                        snackbarMessage = "Synced ${summary.totalCount} assignment(s)$suffix",
+                        snackbarMessage = if (silent) it.snackbarMessage else "Synced ${summary.totalCount} assignment(s)$suffix",
                     )
                 }
             }.onFailure { err ->

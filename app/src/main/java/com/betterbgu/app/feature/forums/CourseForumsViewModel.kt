@@ -115,16 +115,38 @@ class CourseForumsViewModel(
         initialValue = CourseForumsUiState(),
     )
 
+    private var lastAutoRefreshAttemptMs: Long = 0L
+
+    fun refreshIfStale() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoRefreshAttemptMs < 30_000L) return
+        lastAutoRefreshAttemptMs = now
+        viewModelScope.launch {
+            val lastSynced = repository.getSectionLastSyncedAt(courseId, "forums")
+            if (com.betterbgu.app.core.repository.CourseSectionSyncRules.isStale(lastSynced, System.currentTimeMillis())) {
+                performRefresh(silent = true)
+            }
+        }
+    }
+
     fun refresh() {
+        performRefresh(silent = false)
+    }
+
+    private fun performRefresh(silent: Boolean) {
         if (interaction.value.isRefreshing) return
         viewModelScope.launch {
             interaction.update { it.copy(isRefreshing = true, errorMessage = null) }
             repository.refreshCourseForums(courseId).fold(
                 onSuccess = { summary ->
-                    val msg = when {
-                        summary.forumCount == 0 -> "No discussion forums found in this course"
-                        summary.usedHtmlFallback -> "Synced ${summary.forumCount} forum(s) (via web fallback)"
-                        else -> "Synced ${summary.forumCount} forum(s)"
+                    val msg = if (silent) {
+                        null
+                    } else {
+                        when {
+                            summary.forumCount == 0 -> "No discussion forums found in this course"
+                            summary.usedHtmlFallback -> "Synced ${summary.forumCount} forum(s) (via web fallback)"
+                            else -> "Synced ${summary.forumCount} forum(s)"
+                        }
                     }
                     interaction.update {
                         it.copy(
@@ -133,7 +155,7 @@ class CourseForumsViewModel(
                             lastSessionSyncedAtMs = System.currentTimeMillis(),
                             singleForumPage = 0,
                             singleForumHasMore = summary.singleForumHasMore,
-                            snackbarMessage = msg,
+                            snackbarMessage = msg ?: it.snackbarMessage,
                         )
                     }
                 },
@@ -218,10 +240,10 @@ class CourseForumsViewModel(
 
     private suspend fun syncWorkerSchedule() {
         val settings = settingsRepository.currentSettings()
-        val enabled = settings.announcementNotificationsEnabled || repository.hasWatchedForumsOrThreads()
-        notificationScheduler.syncSchedule(
+        val enabled = settings.forumNotificationsEnabled && repository.hasWatchedForumsOrThreads()
+        notificationScheduler.syncForumsSchedule(
             enabled = enabled,
-            intervalMinutes = settings.announcementCheckIntervalMinutes,
+            intervalMinutes = settings.forumCheckIntervalMinutes,
         )
     }
 

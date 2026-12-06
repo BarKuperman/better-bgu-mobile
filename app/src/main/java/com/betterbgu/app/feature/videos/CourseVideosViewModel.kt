@@ -28,6 +28,7 @@ data class LectureRowItem(
     val lecture: LectureEntity,
     val progress: WatchProgressEntity?,
     val downloads: List<DownloadEntity>,
+    val isInWatchlist: Boolean = false,
 ) {
     val isWatched: Boolean get() = progress?.isWatched == true
     val isDownloaded: Boolean get() = downloads.any { it.status == DownloadStatus.COMPLETED }
@@ -60,6 +61,7 @@ data class CourseVideosUiState(
     val availableLecturers: List<String> = emptyList(),
     val searchQuery: String = "",
     val unwatchedOnly: Boolean = false,
+    val watchlistOnly: Boolean = false,
     val downloadedOnly: Boolean = false,
     val selectedGroup: String? = null,
     val selectedLecturer: String? = null,
@@ -81,6 +83,7 @@ class CourseVideosViewModel(
 
     private val searchQuery = MutableStateFlow("")
     private val unwatchedOnly = MutableStateFlow(false)
+    private val watchlistOnly = MutableStateFlow(false)
     private val downloadedOnly = MutableStateFlow(false)
     private val selectedGroup = MutableStateFlow<String?>(null)
     private val selectedLecturer = MutableStateFlow<String?>(null)
@@ -91,10 +94,12 @@ class CourseVideosViewModel(
     private val errorMessage = MutableStateFlow<String?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
     private val pendingPrompt = MutableStateFlow<PendingDownloadPrompt?>(null)
+    private var lastAutoRefreshAttemptMs: Long = 0L
 
     private data class FilterState(
         val query: String,
         val unwatchedOnly: Boolean,
+        val watchlistOnly: Boolean,
         val downloadedOnly: Boolean,
         val group: String?,
         val lecturer: String?,
@@ -104,11 +109,13 @@ class CourseVideosViewModel(
     private val filterFlow = combine(
         searchQuery,
         unwatchedOnly,
+        watchlistOnly,
         downloadedOnly,
         selectedGroup,
-        selectedLecturer,
-    ) { query, unwatched, downloaded, group, lecturer ->
-        FilterState(query, unwatched, downloaded, group, lecturer, LectureSortOrder.NEWEST_FIRST)
+    ) { query, unwatched, watchlist, downloaded, group ->
+        FilterState(query, unwatched, watchlist, downloaded, group, null, LectureSortOrder.NEWEST_FIRST)
+    }.combine(selectedLecturer) { state, lecturer ->
+        state.copy(lecturer = lecturer)
     }.combine(sortOrder) { state, sort ->
         state.copy(sort = sort)
     }
@@ -130,14 +137,17 @@ class CourseVideosViewModel(
         repository.observeLecturesForCourse(courseId),
         repository.observeWatchProgressForCourse(courseId),
         downloadCoordinator.observeDownloadsForCourse(courseId),
-    ) { course, lectures, progressList, downloads ->
+        repository.observeCourseWatchlistIds(courseId),
+    ) { course, lectures, progressList, downloads, watchlistIds ->
         val progressByLecture = progressList.associateBy { it.lectureId }
         val downloadsByLecture = downloads.groupBy { it.lectureId }
+        val watchlistSet = watchlistIds.toSet()
         val rows = lectures.map { lecture ->
             LectureRowItem(
                 lecture = lecture,
                 progress = progressByLecture[lecture.id],
                 downloads = downloadsByLecture[lecture.id].orEmpty(),
+                isInWatchlist = lecture.id in watchlistSet,
             )
         }
         course to rows
@@ -156,6 +166,7 @@ class CourseVideosViewModel(
             rows = allRows,
             query = filters.query,
             unwatchedOnly = filters.unwatchedOnly,
+            watchlistOnly = filters.watchlistOnly,
             downloadedOnly = filters.downloadedOnly,
             selectedGroup = filters.group,
             selectedLecturer = filters.lecturer,
@@ -169,6 +180,7 @@ class CourseVideosViewModel(
             availableLecturers = lecturers,
             searchQuery = filters.query,
             unwatchedOnly = filters.unwatchedOnly,
+            watchlistOnly = filters.watchlistOnly,
             downloadedOnly = filters.downloadedOnly,
             selectedGroup = filters.group,
             selectedLecturer = filters.lecturer,
@@ -186,11 +198,20 @@ class CourseVideosViewModel(
         initialValue = CourseVideosUiState(),
     )
 
-    init {
-        refresh()
+    fun refreshIfStale() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoRefreshAttemptMs < 30_000L) return
+        lastAutoRefreshAttemptMs = now
+        viewModelScope.launch {
+            val lastSynced = repository.getSectionLastSyncedAt(courseId, "videos")
+            if (com.betterbgu.app.core.repository.CourseSectionSyncRules.isStale(lastSynced, System.currentTimeMillis())) {
+                refresh()
+            }
+        }
     }
 
     fun refresh() {
+        if (isRefreshing.value) return
         viewModelScope.launch {
             isRefreshing.value = true
             errorMessage.value = null
@@ -207,6 +228,10 @@ class CourseVideosViewModel(
 
     fun toggleUnwatchedOnly() {
         unwatchedOnly.value = !unwatchedOnly.value
+    }
+
+    fun toggleWatchlistOnly() {
+        watchlistOnly.value = !watchlistOnly.value
     }
 
     fun toggleDownloadedOnly() {
@@ -273,6 +298,20 @@ class CourseVideosViewModel(
                 courseId = row.lecture.courseId,
                 watched = !row.isWatched,
             )
+        }
+    }
+
+    fun toggleWatchlist(row: LectureRowItem) {
+        viewModelScope.launch {
+            val added = repository.toggleWatchlist(
+                lectureId = row.lecture.id,
+                courseId = row.lecture.courseId,
+            )
+            snackbarMessage.value = if (added) {
+                "Added to Watchlist"
+            } else {
+                "Removed from Watchlist"
+            }
         }
     }
 
@@ -397,6 +436,7 @@ object LectureListFilter {
         rows: List<LectureRowItem>,
         query: String = "",
         unwatchedOnly: Boolean = false,
+        watchlistOnly: Boolean = false,
         downloadedOnly: Boolean = false,
         selectedGroup: String? = null,
         selectedLecturer: String? = null,
@@ -405,6 +445,7 @@ object LectureListFilter {
         val q = query.trim()
         val filtered = rows.filter { row ->
             if (unwatchedOnly && row.isWatched) return@filter false
+            if (watchlistOnly && !row.isInWatchlist) return@filter false
             if (downloadedOnly && !row.isDownloaded) return@filter false
             if (selectedGroup != null && row.lecture.groupName != selectedGroup) return@filter false
             if (selectedLecturer != null && row.lecture.lecturer != selectedLecturer) return@filter false

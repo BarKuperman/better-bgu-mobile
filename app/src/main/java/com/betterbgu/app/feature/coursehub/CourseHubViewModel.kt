@@ -61,7 +61,7 @@ class CourseHubViewModel(
 
     private data class VideosFilesMeta(
         val totalVideos: Int,
-        val unwatchedVideos: Int,
+        val watchlistVideos: Int,
         val totalFiles: Int,
         val offlineFiles: Int,
         val lastSyncedMs: Long,
@@ -86,11 +86,11 @@ class CourseHubViewModel(
 
     private val videosFilesFlow = combine(
         repository.observeLecturesForCourse(courseId),
-        repository.observeWatchProgressForCourse(courseId),
+        repository.observeCourseWatchlistIds(courseId),
         repository.observeCourseFiles(courseId),
-    ) { lectures, progressList, files ->
-        val completedIds = progressList.filter { it.isWatched }.map { it.lectureId }.toSet()
-        val unwatched = lectures.count { it.id !in completedIds }
+    ) { lectures, watchlistIds, files ->
+        val lectureIdSet = lectures.map { it.id }.toSet()
+        val watchlistCount = watchlistIds.count { it in lectureIdSet }
         val offline = files.count { !it.localPath.isNullOrBlank() }
         val synced = maxOf(
             lectures.maxOfOrNull { it.lastSyncedAt } ?: 0L,
@@ -98,7 +98,7 @@ class CourseHubViewModel(
         )
         VideosFilesMeta(
             totalVideos = lectures.size,
-            unwatchedVideos = unwatched,
+            watchlistVideos = watchlistCount,
             totalFiles = files.size,
             offlineFiles = offline,
             lastSyncedMs = synced,
@@ -158,7 +158,8 @@ class CourseHubViewModel(
         _ui,
     ) { course, vf, ag, comms, ui ->
         val now = System.currentTimeMillis()
-        val classifiedAssignments = ag.assignments.map { entity ->
+        val activeAssignments = ag.assignments.filterNot { it.isMuted }
+        val classifiedAssignments = activeAssignments.map { entity ->
             entity to MoodleAssignmentsGradesParsers.classifyAssignmentState(
                 submissionStatus = entity.submissionStatus,
                 isGraded = entity.isGraded,
@@ -178,21 +179,8 @@ class CourseHubViewModel(
                 it.second == AssignmentDisplayState.DRAFT
         }
 
-        // Next due banner: prioritize earliest upcoming/due-soon unsubmitted assignment, else most recent overdue
-        val nextDuePair = classifiedAssignments
-            .filter { (entity, state) ->
-                entity.effectiveDueDateMs > 0L &&
-                    (state == AssignmentDisplayState.DUE_SOON ||
-                        state == AssignmentDisplayState.UPCOMING ||
-                        state == AssignmentDisplayState.DRAFT)
-            }
-            .minByOrNull { it.first.effectiveDueDateMs }
-            ?: classifiedAssignments
-                .filter { (entity, state) ->
-                    entity.effectiveDueDateMs > 0L && state == AssignmentDisplayState.OVERDUE
-                }
-                .maxByOrNull { it.first.effectiveDueDateMs }
-
+        // Next due banner: excludes muted assignments AND assignments overdue by > 7 days
+        val nextDuePair = CourseHubRules.selectAtAGlanceNextDue(ag.assignments, now)
         val nextDueBanner = nextDuePair?.let { (entity, state) ->
             NextDueBannerUi(
                 assignId = entity.assignId,
@@ -209,8 +197,8 @@ class CourseHubViewModel(
 
         val videosSubtitle = when {
             vf.totalVideos == 0 -> "Tap to browse"
-            vf.unwatchedVideos > 0 -> "${vf.unwatchedVideos} unwatched · ${vf.totalVideos} total"
-            else -> "${vf.totalVideos} watched"
+            vf.watchlistVideos > 0 -> "${vf.watchlistVideos} in watchlist · ${vf.totalVideos} videos"
+            else -> "${vf.totalVideos} videos"
         }
 
         val filesSubtitle = when {
@@ -220,9 +208,10 @@ class CourseHubViewModel(
         }
 
         val assignSubtitle = when {
-            ag.assignments.isEmpty() -> "Tap to sync"
-            openCount > 0 -> "$openCount open · ${ag.assignments.size} total"
-            else -> "${ag.assignments.size} completed"
+            activeAssignments.isEmpty() && ag.assignments.isEmpty() -> "Tap to sync"
+            activeAssignments.isEmpty() -> "All muted"
+            openCount > 0 -> "$openCount open · ${activeAssignments.size} total"
+            else -> "${activeAssignments.size} completed"
         }
         val assignBadge = when {
             overdueCount > 0 -> "$overdueCount overdue"
@@ -252,7 +241,7 @@ class CourseHubViewModel(
             CourseSectionTileMeta(
                 section = CourseSection.VIDEOS,
                 subtitle = videosSubtitle,
-                badgeText = vf.unwatchedVideos.takeIf { it > 0 }?.let { if (it > 99) "99+" else "$it" },
+                badgeText = vf.watchlistVideos.takeIf { it > 0 }?.let { if (it > 99) "99+" else "$it" },
             ),
             CourseSectionTileMeta(
                 section = CourseSection.FILES,
@@ -296,6 +285,17 @@ class CourseHubViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = CourseHubUiState(),
     )
+
+    fun setAccentColor(hex: String?) {
+        viewModelScope.launch {
+            repository.setCourseAccentColor(courseId, hex)
+            _ui.update {
+                it.copy(
+                    snackbarMessage = if (hex == null) "Course accent reset to default" else "Course accent updated",
+                )
+            }
+        }
+    }
 
     fun refreshEverything() {
         if (_ui.value.isRefreshingAll) return

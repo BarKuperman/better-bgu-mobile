@@ -66,7 +66,6 @@ import com.betterbgu.app.feature.downloads.DownloadsScreen
 import com.betterbgu.app.feature.downloads.DownloadsViewModel
 import com.betterbgu.app.feature.grades.CourseGradesViewModel
 import com.betterbgu.app.feature.overview.AcademicOverviewScreen
-import com.betterbgu.app.feature.overview.AcademicOverviewTab
 import com.betterbgu.app.feature.overview.AcademicOverviewViewModel
 import com.betterbgu.app.feature.player.PlayerActivity
 import com.betterbgu.app.feature.settings.ApiErrorLogsScreen
@@ -74,6 +73,8 @@ import com.betterbgu.app.feature.settings.SettingsScreen
 import com.betterbgu.app.feature.settings.SettingsViewModel
 import com.betterbgu.app.feature.videos.CourseVideosScreen
 import com.betterbgu.app.feature.videos.CourseVideosViewModel
+import com.betterbgu.app.feature.watchlist.WatchlistScreen
+import com.betterbgu.app.feature.watchlist.WatchlistViewModel
 
 sealed interface DeepLinkRequest {
     data object OpenAllAnnouncements : DeepLinkRequest
@@ -90,8 +91,9 @@ private object Routes {
     const val COURSES = "courses"
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
+    const val WATCHLIST = "watchlist"
     const val ALL_ANNOUNCEMENTS = "all_announcements?tab={tab}"
-    const val ACADEMIC_OVERVIEW = "academic_overview?tab={tab}"
+    const val ACADEMIC_OVERVIEW = "academic_overview"
     const val API_ERROR_LOGS = "api_error_logs"
     const val COURSE_HUB = "course/{courseId}"
     const val COURSE_SECTION = "course/{courseId}/section/{section}"
@@ -101,8 +103,6 @@ private object Routes {
     const val FORUM_DISCUSSION_DETAIL = "forum_discussion/{discussionId}?showCourseJump={showCourseJump}"
 
     fun allAnnouncements(tab: Int = 0): String = "all_announcements?tab=$tab"
-
-    fun academicOverview(tab: Int = 0): String = "academic_overview?tab=$tab"
 
     fun courseHub(courseId: Long): String = "course/$courseId"
 
@@ -321,8 +321,11 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    onOpenWatchlist = {
+                        navController.navigate(Routes.WATCHLIST)
+                    },
                     onOpenAcademicOverview = {
-                        navController.navigate(Routes.academicOverview(tab = 0))
+                        navController.navigate(Routes.ACADEMIC_OVERVIEW)
                     },
                     onOpenAllAnnouncements = {
                         navController.navigate(Routes.allAnnouncements(tab = 0))
@@ -330,28 +333,37 @@ fun AppNavHost(
                 )
             }
 
-            composable(
-                route = Routes.ACADEMIC_OVERVIEW,
-                arguments = listOf(
-                    navArgument("tab") {
-                        type = NavType.IntType
-                        defaultValue = 0
+            composable(Routes.WATCHLIST) {
+                val watchlistVm: WatchlistViewModel = viewModel(
+                    factory = WatchlistViewModel.Factory(
+                        repository = appContainer.repository,
+                    ),
+                )
+                WatchlistScreen(
+                    viewModel = watchlistVm,
+                    onNavigateBack = { navController.popBackStack() },
+                    onPlayVideo = { item ->
+                        context.startActivity(
+                            PlayerActivity.createIntent(
+                                context = context,
+                                lectureId = item.lectureId,
+                                courseId = item.courseId,
+                                title = item.lectureTitle,
+                                courseName = item.courseName,
+                                isDualStream = item.isDualStream,
+                                viewUrl = item.viewUrl,
+                            ),
+                        )
                     },
-                ),
-            ) { backStackEntry ->
-                val tabArg = backStackEntry.arguments?.getInt("tab") ?: 0
-                val initialTab = if (tabArg == 1) {
-                    AcademicOverviewTab.GRADES
-                } else {
-                    AcademicOverviewTab.DEADLINES
-                }
+                )
+            }
+
+            composable(Routes.ACADEMIC_OVERVIEW) {
                 val overviewVm: AcademicOverviewViewModel = viewModel(
-                    key = "academic_overview_$tabArg",
                     factory = AcademicOverviewViewModel.Factory(
                         repository = appContainer.repository,
                         settingsRepository = appContainer.settingsRepository,
                         reminderScheduler = appContainer.assignmentReminderScheduler,
-                        initialTab = initialTab,
                     ),
                 )
                 AcademicOverviewScreen(
@@ -364,9 +376,6 @@ fun AppNavHost(
                                 showCourseJump = true,
                             ),
                         )
-                    },
-                    onOpenCourseGrades = { courseId ->
-                        navController.navigate(Routes.courseSection(courseId, CourseSection.GRADES))
                     },
                 )
             }
