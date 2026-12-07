@@ -8,9 +8,13 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadForOffline
@@ -21,13 +25,18 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -180,10 +191,21 @@ fun AppNavHost(
 
     val navController = rememberNavController()
     val context = LocalContext.current
+    val layoutInfo = LocalWindowLayoutInfo.current
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val showBottomBar = MainTab.entries.any { tab ->
+    val showMainNav = MainTab.entries.any { tab ->
         currentDestination?.hierarchy?.any { it.route == tab.route } == true
+    }
+    val useRail = layoutInfo.useNavigationRail && showMainNav
+    val showBottomBar = showMainNav && !layoutInfo.useNavigationRail
+
+    fun openCourse(courseId: Long) {
+        if (layoutInfo.useCourseWorkspace) {
+            navController.navigate(Routes.courseSection(courseId, CourseSection.VIDEOS))
+        } else {
+            navController.navigate(Routes.courseHub(courseId))
+        }
     }
 
     LaunchedEffect(pendingDeepLink, isAuthenticated) {
@@ -261,54 +283,93 @@ fun AppNavHost(
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.COURSES,
-            // Material 3 Predictive Back animations (scrubbed live with back gesture on Android 14+)
-            enterTransition = {
-                val isTabSwitch = initialState.destination.route in MAIN_TAB_ROUTES &&
-                    targetState.destination.route in MAIN_TAB_ROUTES
-                if (isTabSwitch) {
-                    fadeIn(tween(180))
-                } else {
-                    slideInHorizontally(tween(260)) { fullWidth -> fullWidth / 6 } + fadeIn(tween(220))
-                }
-            },
-            exitTransition = {
-                val isTabSwitch = initialState.destination.route in MAIN_TAB_ROUTES &&
-                    targetState.destination.route in MAIN_TAB_ROUTES
-                if (isTabSwitch) {
-                    fadeOut(tween(160))
-                } else {
-                    scaleOut(targetScale = 0.96f, animationSpec = tween(240)) + fadeOut(tween(200))
-                }
-            },
-            popEnterTransition = {
-                scaleIn(initialScale = 0.94f, animationSpec = tween(240)) + fadeIn(tween(220))
-            },
-            popExitTransition = {
-                scaleOut(
-                    targetScale = 0.88f,
-                    transformOrigin = TransformOrigin(0.5f, 0.5f),
-                    animationSpec = tween(240),
-                ) + slideOutHorizontally(tween(240)) { fullWidth -> fullWidth / 8 } + fadeOut(tween(200))
-            },
+        Row(
             modifier = Modifier
+                .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            composable(Routes.COURSES) {
-                val coursesVm: CoursesViewModel = viewModel(
-                    factory = CoursesViewModel.Factory(
-                        repository = appContainer.repository,
-                        settingsRepository = appContainer.settingsRepository,
-                    ),
+            if (useRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxHeight(),
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MainTab.entries.forEach { tab ->
+                        val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                )
+                            },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+                VerticalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
-                CoursesScreen(
-                    viewModel = coursesVm,
-                    onOpenCourse = { courseId ->
-                        navController.navigate(Routes.courseHub(courseId))
-                    },
+            }
+
+            NavHost(
+                navController = navController,
+                startDestination = Routes.COURSES,
+                // Material 3 Predictive Back animations (scrubbed live with back gesture on Android 14+)
+                enterTransition = {
+                    val isTabSwitch = initialState.destination.route in MAIN_TAB_ROUTES &&
+                        targetState.destination.route in MAIN_TAB_ROUTES
+                    if (isTabSwitch) {
+                        fadeIn(tween(180))
+                    } else {
+                        slideInHorizontally(tween(260)) { fullWidth -> fullWidth / 6 } + fadeIn(tween(220))
+                    }
+                },
+                exitTransition = {
+                    val isTabSwitch = initialState.destination.route in MAIN_TAB_ROUTES &&
+                        targetState.destination.route in MAIN_TAB_ROUTES
+                    if (isTabSwitch) {
+                        fadeOut(tween(160))
+                    } else {
+                        scaleOut(targetScale = 0.96f, animationSpec = tween(240)) + fadeOut(tween(200))
+                    }
+                },
+                popEnterTransition = {
+                    scaleIn(initialScale = 0.94f, animationSpec = tween(240)) + fadeIn(tween(220))
+                },
+                popExitTransition = {
+                    scaleOut(
+                        targetScale = 0.88f,
+                        transformOrigin = TransformOrigin(0.5f, 0.5f),
+                        animationSpec = tween(240),
+                    ) + slideOutHorizontally(tween(240)) { fullWidth -> fullWidth / 8 } + fadeOut(tween(200))
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                composable(Routes.COURSES) {
+                    val coursesVm: CoursesViewModel = viewModel(
+                        factory = CoursesViewModel.Factory(
+                            repository = appContainer.repository,
+                            settingsRepository = appContainer.settingsRepository,
+                        ),
+                    )
+                    CoursesScreen(
+                        viewModel = coursesVm,
+                        onOpenCourse = { courseId -> openCourse(courseId) },
                     onContinueWatchingClick = { item ->
                         context.startActivity(
                             PlayerActivity.createIntent(
@@ -378,6 +439,14 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    assignmentDetailPane = { assignId ->
+                        EmbeddedAssignmentDetail(
+                            assignId = assignId,
+                            showCourseJump = true,
+                            appContainer = appContainer,
+                            onOpenCourse = { courseId -> openCourse(courseId) },
+                        )
+                    },
                 )
             }
 
@@ -405,9 +474,7 @@ fun AppNavHost(
                     viewModel = detailVm,
                     showCourseJump = showCourseJump,
                     onNavigateBack = { navController.popBackStack() },
-                    onOpenCourse = { courseId ->
-                        navController.navigate(Routes.courseHub(courseId))
-                    },
+                    onOpenCourse = { courseId -> openCourse(courseId) },
                 )
             }
 
@@ -452,6 +519,24 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    announcementDetailPane = { discussionId ->
+                        EmbeddedAnnouncementDetail(
+                            discussionId = discussionId,
+                            showCourseJump = true,
+                            appContainer = appContainer,
+                            onOpenCourse = { courseId -> openCourse(courseId) },
+                        )
+                    },
+                    forumDiscussionDetailPane = { discussionId ->
+                        EmbeddedForumDiscussionDetail(
+                            discussionId = discussionId,
+                            showCourseJump = true,
+                            appContainer = appContainer,
+                            onOpenCourse = { courseId ->
+                                navController.navigate(Routes.courseSection(courseId, CourseSection.FORUMS))
+                            },
+                        )
+                    },
                 )
             }
 
@@ -479,9 +564,7 @@ fun AppNavHost(
                     viewModel = detailVm,
                     showCourseJumpButton = showCourseJump,
                     onNavigateBack = { navController.popBackStack() },
-                    onOpenCourse = { courseId ->
-                        navController.navigate(Routes.courseHub(courseId))
-                    },
+                    onOpenCourse = { courseId -> openCourse(courseId) },
                 )
             }
 
@@ -510,6 +593,16 @@ fun AppNavHost(
                                 discussionId = discussionId,
                                 showCourseJump = false,
                             ),
+                        )
+                    },
+                    forumDiscussionDetailPane = { discussionId ->
+                        EmbeddedForumDiscussionDetail(
+                            discussionId = discussionId,
+                            showCourseJump = false,
+                            appContainer = appContainer,
+                            onOpenCourse = { courseId ->
+                                navController.navigate(Routes.courseSection(courseId, CourseSection.FORUMS))
+                            },
                         )
                     },
                 )
@@ -720,6 +813,32 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    assignmentDetailPane = { assignId ->
+                        EmbeddedAssignmentDetail(
+                            assignId = assignId,
+                            showCourseJump = false,
+                            appContainer = appContainer,
+                            onOpenCourse = { cid -> openCourse(cid) },
+                        )
+                    },
+                    announcementDetailPane = { discussionId ->
+                        EmbeddedAnnouncementDetail(
+                            discussionId = discussionId,
+                            showCourseJump = false,
+                            appContainer = appContainer,
+                            onOpenCourse = { cid -> openCourse(cid) },
+                        )
+                    },
+                    forumDiscussionDetailPane = { discussionId ->
+                        EmbeddedForumDiscussionDetail(
+                            discussionId = discussionId,
+                            showCourseJump = false,
+                            appContainer = appContainer,
+                            onOpenCourse = { cid ->
+                                navController.navigate(Routes.courseSection(cid, CourseSection.FORUMS))
+                            },
+                        )
+                    },
                 )
             }
 
@@ -811,5 +930,86 @@ fun AppNavHost(
                 )
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun EmbeddedAssignmentDetail(
+    assignId: Long,
+    showCourseJump: Boolean,
+    appContainer: AppContainer,
+    onOpenCourse: (Long) -> Unit,
+) {
+    key(assignId) {
+        val detailVm: AssignmentDetailViewModel = viewModel(
+            key = "embedded_assignment_$assignId",
+            factory = AssignmentDetailViewModel.Factory(
+                assignId = assignId,
+                repository = appContainer.repository,
+                attachmentOpener = appContainer.attachmentOpener,
+            ),
+        )
+        AssignmentDetailScreen(
+            viewModel = detailVm,
+            showCourseJump = showCourseJump,
+            onNavigateBack = {},
+            onOpenCourse = onOpenCourse,
+            isEmbedded = true,
+        )
+    }
+}
+
+@Composable
+private fun EmbeddedAnnouncementDetail(
+    discussionId: Long,
+    showCourseJump: Boolean,
+    appContainer: AppContainer,
+    onOpenCourse: (Long) -> Unit,
+) {
+    key(discussionId) {
+        val detailVm: AnnouncementDetailViewModel = viewModel(
+            key = "embedded_announcement_$discussionId",
+            factory = AnnouncementDetailViewModel.Factory(
+                discussionId = discussionId,
+                repository = appContainer.repository,
+                attachmentOpener = appContainer.attachmentOpener,
+            ),
+        )
+        AnnouncementDetailScreen(
+            viewModel = detailVm,
+            showCourseJumpButton = showCourseJump,
+            onNavigateBack = {},
+            onOpenCourse = onOpenCourse,
+            isEmbedded = true,
+        )
+    }
+}
+
+@Composable
+private fun EmbeddedForumDiscussionDetail(
+    discussionId: Long,
+    showCourseJump: Boolean,
+    appContainer: AppContainer,
+    onOpenCourse: (Long) -> Unit,
+) {
+    key(discussionId) {
+        val detailVm: com.betterbgu.app.feature.forums.ForumDiscussionDetailViewModel = viewModel(
+            key = "embedded_forum_discussion_$discussionId",
+            factory = com.betterbgu.app.feature.forums.ForumDiscussionDetailViewModel.Factory(
+                discussionId = discussionId,
+                repository = appContainer.repository,
+                attachmentOpener = appContainer.attachmentOpener,
+                settingsRepository = appContainer.settingsRepository,
+                notificationScheduler = appContainer.announcementNotificationScheduler,
+            ),
+        )
+        com.betterbgu.app.feature.forums.ForumDiscussionDetailScreen(
+            viewModel = detailVm,
+            showCourseJumpButton = showCourseJump,
+            onNavigateBack = {},
+            onOpenCourse = onOpenCourse,
+            isEmbedded = true,
+        )
     }
 }

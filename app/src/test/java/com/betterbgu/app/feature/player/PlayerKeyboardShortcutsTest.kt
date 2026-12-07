@@ -1,0 +1,85 @@
+package com.betterbgu.app.feature.player
+
+import android.view.KeyEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class PlayerKeyboardShortcutsTest {
+
+    @Test
+    fun playPauseKeys_mapToTogglePlayPause() {
+        assertEquals(
+            PlayerShortcutAction.TogglePlayPause,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_SPACE),
+        )
+        assertEquals(
+            PlayerShortcutAction.TogglePlayPause,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_K),
+        )
+        assertEquals(
+            PlayerShortcutAction.TogglePlayPause,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE),
+        )
+    }
+
+    @Test
+    fun seekKeys_mapToTenSecondSteps() {
+        assertEquals(
+            PlayerShortcutAction.SeekSeconds(-10),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_DPAD_LEFT),
+        )
+        assertEquals(
+            PlayerShortcutAction.SeekSeconds(-10),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_J),
+        )
+        assertEquals(
+            PlayerShortcutAction.SeekSeconds(10),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT),
+        )
+        assertEquals(
+            PlayerShortcutAction.SeekSeconds(10),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_L),
+        )
+    }
+
+    @Test
+    fun speedCaptionsDualAndNavigationKeys_mapCorrectly() {
+        assertEquals(
+            PlayerShortcutAction.StepSpeed(-0.25f),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_LEFT_BRACKET),
+        )
+        assertEquals(
+            PlayerShortcutAction.StepSpeed(0.25f),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_RIGHT_BRACKET),
+        )
+        assertEquals(
+            PlayerShortcutAction.ToggleCaptions,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_C),
+        )
+        assertEquals(
+            PlayerShortcutAction.SwapDualCamera,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_S),
+        )
+        assertEquals(
+            PlayerShortcutAction.ToggleDualLayout,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_V),
+        )
+        assertEquals(
+            PlayerShortcutAction.ToggleOrientation,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_F),
+        )
+        assertEquals(
+            PlayerShortcutAction.ExitPlayer,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_ESCAPE),
+        )
+    }
+
+    @Test
+    fun modifierKeysAndUnknownKeys_areIgnored() {
+        assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_SPACE, isCtrlPressed = true))
+        assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_C, isAltPressed = true))
+        assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_K, isMetaPressed = true))
+        assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_Z))
+    }
+}

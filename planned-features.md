@@ -62,15 +62,15 @@ Larger upcoming features planned for Better BGU Mobile.
 ---
 
 ## 7. Tablet & Adaptive Layouts (`WindowSizeClass`)
-- [ ] **Design System (`docs/design.md`):** Create `docs/design.md` as part of planning this update (alongside interactive mockups) to lock in shared Material 3 tokens, Bidi/Hebrew rules, course accent rules, micro-states, and finalized phone + tablet `WindowSizeClass` layout specs.
-- [ ] **Phase 1 — Adaptive Shell, Grids & Readable Widths:**
+- [x] **Design System (`docs/design.md`):** Create `docs/design.md` as part of planning this update (alongside interactive mockups) to lock in shared Material 3 tokens, Bidi/Hebrew rules, course accent rules, micro-states, and finalized phone + tablet `WindowSizeClass` layout specs.
+- [x] **Phase 1 — Adaptive Shell, Grids & Readable Widths:**
   - Integrate Jetpack Compose `WindowSizeClass` (`Compact` < 600dp, `Medium` 600–839dp, `Expanded` ≥ 840dp) so layouts adapt cleanly across phones, tablets (portrait/landscape), foldables, and split-screen multitasking.
   - Swap bottom `NavigationBar` to a slim left `NavigationRail` on `Medium` and `Expanded` widths.
   - Use adaptive 2–3 column grids on `CoursesScreen`, `WatchlistScreen`, `CourseVideosScreen`, and a 3×2 tile grid on `CourseHubScreen` (`Medium`).
   - Cap reading/settings screens (`SettingsScreen`, `CourseGradesContent`, `AssignmentDetailScreen`, `AnnouncementDetailScreen`) at a centered `760dp` max width for comfortable line lengths.
-- [ ] **Phase 2 — Two-Pane Master–Detail & Persistent Course Sidebar:**
+- [x] **Phase 2 — Two-Pane Master–Detail & Persistent Course Sidebar:**
   - On `Expanded` screens inside a course, show a persistent left Course Sidebar (course accent header, grade pill, Next Due banner, and all 6 sections with live badges) beside the active section content on the right.
   - Add 2-pane List–Detail layouts for `Assignments`, `Deadlines`, `Announcements`, and `Forums` (list on the left, live detail/thread on the right).
-- [ ] **Phase 3 — Tablet Video Player Power Mode:**
+- [x] **Phase 3 — Tablet Video Player Power Mode:**
   - Add a **Side-by-Side Split** layout option for dual-stream BGU recordings (e.g., 70% slides/board + 30% lecturer with a draggable divider instead of a floating overlay).
   - Add hardware keyboard shortcuts in `PlayerActivity` (`Space` play/pause, `←/→` seek, `[`/`]` speed, `C` captions, `F` fullscreen).

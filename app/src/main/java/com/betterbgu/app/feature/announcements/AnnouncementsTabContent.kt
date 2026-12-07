@@ -1,5 +1,6 @@
 package com.betterbgu.app.feature.announcements
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,7 @@ fun AnnouncementsTabContent(
     onOpenAnnouncement: (Long) -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedDiscussionId: Long? = null,
 ) {
     PullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
@@ -201,6 +203,7 @@ fun AnnouncementsTabContent(
                         showCourseBadge = false,
                         onClick = { onOpenAnnouncement(item.discussionId) },
                         modifier = Modifier.padding(horizontal = 16.dp),
+                        isSelected = selectedDiscussionId == item.discussionId,
                     )
                 }
             }
@@ -214,6 +217,7 @@ fun AnnouncementCard(
     showCourseBadge: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
 ) {
     val attachmentCount = remember(announcement.attachmentsJson) {
         AnnouncementDiffRules.parseAttachments(announcement.attachmentsJson).size
@@ -223,11 +227,16 @@ fun AnnouncementCard(
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
+        border = if (isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
         colors = CardDefaults.cardColors(
-            containerColor = if (unread) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = when {
+                isSelected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                unread -> MaterialTheme.colorScheme.surfaceContainer
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
             },
         ),
         modifier = modifier.fillMaxWidth(),

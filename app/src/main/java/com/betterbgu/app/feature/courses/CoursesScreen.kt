@@ -81,6 +81,8 @@ fun CoursesScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     var accentPickerCourse by remember { mutableStateOf<CourseEntity?>(null) }
+    val layoutInfo = com.betterbgu.app.ui.theme.LocalWindowLayoutInfo.current
+    val courseColumns = com.betterbgu.app.ui.theme.AdaptiveLayoutRules.courseGridColumns(layoutInfo.widthDp)
 
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
@@ -319,19 +321,50 @@ fun CoursesScreen(
                         }
                     }
                 } else {
-                    items(
-                        items = uiState.courses,
-                        key = { it.id },
-                    ) { course ->
-                        CourseCard(
-                            course = course,
-                            isSyncingAll = course.id in uiState.syncingCourseIds,
-                            onClick = { onOpenCourse(course.id) },
-                            onLongClick = { accentPickerCourse = course },
-                            onRefreshAll = { viewModel.refreshEverythingForCourse(course) },
-                            onTogglePin = { viewModel.togglePin(course.id) },
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
+                    val columns = courseColumns
+                    if (columns == 1) {
+                        items(
+                            items = uiState.courses,
+                            key = { it.id },
+                        ) { course ->
+                            CourseCard(
+                                course = course,
+                                isSyncingAll = course.id in uiState.syncingCourseIds,
+                                onClick = { onOpenCourse(course.id) },
+                                onLongClick = { accentPickerCourse = course },
+                                onRefreshAll = { viewModel.refreshEverythingForCourse(course) },
+                                onTogglePin = { viewModel.togglePin(course.id) },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    } else {
+                        val rows = uiState.courses.chunked(columns)
+                        items(
+                            items = rows,
+                            key = { row -> "course_row_${row.first().id}" },
+                        ) { rowCourses ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                rowCourses.forEach { course ->
+                                    CourseCard(
+                                        course = course,
+                                        isSyncingAll = course.id in uiState.syncingCourseIds,
+                                        onClick = { onOpenCourse(course.id) },
+                                        onLongClick = { accentPickerCourse = course },
+                                        onRefreshAll = { viewModel.refreshEverythingForCourse(course) },
+                                        onTogglePin = { viewModel.togglePin(course.id) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(columns - rowCourses.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
             }

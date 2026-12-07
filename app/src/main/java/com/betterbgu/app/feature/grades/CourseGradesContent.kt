@@ -51,6 +51,7 @@ import com.betterbgu.app.core.database.CourseGradeItemEntity
 import com.betterbgu.app.feature.announcements.HtmlBlocksRenderer
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.formatLastUpdated
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,105 +71,110 @@ fun CourseGradesContent(
         if (uiState.isInitialLoading) {
             Box(modifier = Modifier.fillMaxSize())
         } else {
-            LazyColumn(
+            ReadableWidthContainer(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                maxWidth = 760.dp,
             ) {
-                if (!uiState.errorMessage.isNullOrBlank()) {
-                    item(key = "error") {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!uiState.errorMessage.isNullOrBlank()) {
+                        item(key = "error") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(
-                                    text = uiState.errorMessage.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = viewModel::dismissError) {
-                                    Text("Dismiss")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = uiState.errorMessage.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = viewModel::dismissError) {
+                                        Text("Dismiss")
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                item(key = "last_updated") {
-                    Text(
-                        text = if (uiState.lastSyncedAtMs > 0L) {
-                            "Last updated: ${formatLastUpdated(uiState.lastSyncedAtMs)}"
-                        } else {
-                            "Pull down or tap Refresh to load grades"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                if (!uiState.hasAnyData && !uiState.isRefreshing) {
-                    item(key = "empty") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Grade,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = if (uiState.lastSyncedAtMs == 0L) {
-                                        "Grades haven't been synced yet"
-                                    } else {
-                                        "No grade items are published for this course"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Button(onClick = viewModel::refresh) {
-                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Refresh grades")
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    uiState.courseTotal?.let { hero ->
-                        item(key = "hero") {
-                            CourseTotalHeroCard(hero = hero)
-                        }
-                    }
-
-                    items(uiState.categories, key = { it.key }) { group ->
-                        GradeCategoryCard(
-                            group = group,
-                            expandedFeedbackIds = uiState.expandedFeedbackIds,
-                            onToggleCategory = { viewModel.toggleCategory(group.key) },
-                            onToggleFeedback = viewModel::toggleFeedback,
-                            onOpenLink = { url -> openAnnouncementLink(context, url) },
+                    item(key = "last_updated") {
+                        Text(
+                            text = if (uiState.lastSyncedAtMs > 0L) {
+                                "Last updated: ${formatLastUpdated(uiState.lastSyncedAtMs)}"
+                            } else {
+                                "Pull down or tap Refresh to load grades"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
 
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                    if (!uiState.hasAnyData && !uiState.isRefreshing) {
+                        item(key = "empty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 48.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Grade,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(44.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = if (uiState.lastSyncedAtMs == 0L) {
+                                            "Grades haven't been synced yet"
+                                        } else {
+                                            "No grade items are published for this course"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Button(onClick = viewModel::refresh) {
+                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Refresh grades")
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        uiState.courseTotal?.let { hero ->
+                            item(key = "hero") {
+                                CourseTotalHeroCard(hero = hero)
+                            }
+                        }
+
+                        items(uiState.categories, key = { it.key }) { group ->
+                            GradeCategoryCard(
+                                group = group,
+                                expandedFeedbackIds = uiState.expandedFeedbackIds,
+                                onToggleCategory = { viewModel.toggleCategory(group.key) },
+                                onToggleFeedback = viewModel::toggleFeedback,
+                                onOpenLink = { url -> openAnnouncementLink(context, url) },
+                            )
+                        }
+                    }
+
+                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                }
             }
         }
     }

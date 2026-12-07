@@ -38,7 +38,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,8 +49,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.assignments.AssignmentCard
+import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
+import com.betterbgu.app.ui.theme.DetailEmptyPlaceholder
+import com.betterbgu.app.ui.theme.ListDetailPane
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
+import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.formatLastUpdated
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,15 +64,27 @@ fun AcademicOverviewScreen(
     viewModel: AcademicOverviewViewModel,
     onNavigateBack: () -> Unit,
     onOpenAssignment: (Long) -> Unit,
+    assignmentDetailPane: (@Composable (Long) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val layoutInfo = LocalWindowLayoutInfo.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val useTwoPane = layoutInfo.useTwoPane && assignmentDetailPane != null
+    var selectedAssignId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
 
     val hasExportableUpcoming = remember(uiState.dueSoon, uiState.upcoming) {
         (uiState.dueSoon + uiState.upcoming).any { it.entity.effectiveDueDateMs > 0L }
+    }
+
+    val handleSelectAssignment: (Long) -> Unit = { assignId ->
+        if (useTwoPane) {
+            selectedAssignId = assignId
+        } else {
+            onOpenAssignment(assignId)
+        }
     }
 
     Scaffold(
@@ -93,186 +113,221 @@ fun AcademicOverviewScreen(
             )
         },
     ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = uiState.isRefreshingDeadlines,
-            onRefresh = viewModel::refreshDeadlines,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            if (uiState.isInitialLoading) {
-                Box(modifier = Modifier.fillMaxSize())
-                return@PullToRefreshBox
-            }
-            LazyColumn(
+        val listContent: @Composable () -> Unit = {
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshingDeadlines,
+                onRefresh = viewModel::refreshDeadlines,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (!uiState.errorMessage.isNullOrBlank()) {
-                    item(key = "error") {
-                        ErrorBanner(message = uiState.errorMessage!!, onDismiss = viewModel::dismissError)
-                    }
+                if (uiState.isInitialLoading) {
+                    Box(modifier = Modifier.fillMaxSize())
+                    return@PullToRefreshBox
                 }
-
-                item(key = "meta_filter") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = if (uiState.deadlinesLastSyncedMs > 0L) {
-                                "Updated ${formatLastUpdated(uiState.deadlinesLastSyncedMs)}"
-                            } else {
-                                "Pull to sync all active courses"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FilterChip(
-                            selected = uiState.onlyActiveCourses,
-                            onClick = viewModel::toggleOnlyActiveCourses,
-                            label = { Text("Active courses") },
-                        )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (!uiState.errorMessage.isNullOrBlank()) {
+                        item(key = "error") {
+                            ErrorBanner(message = uiState.errorMessage!!, onDismiss = viewModel::dismissError)
+                        }
                     }
-                }
 
-                if (uiState.totalDeadlinesCount == 0 && !uiState.isRefreshingDeadlines) {
-                    item(key = "empty_deadlines") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center,
+                    item(key = "meta_filter") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.Assignment,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = if (uiState.deadlinesLastSyncedMs == 0L) {
-                                        "Sync to see upcoming deadlines across your courses"
-                                    } else {
-                                        "No active deadlines found"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Button(onClick = viewModel::refreshDeadlines) {
-                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Sync deadlines")
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    if (uiState.overdue.isNotEmpty()) {
-                        item(key = "header_overdue") {
-                            DeadlineSectionHeader(
-                                title = "Overdue (${uiState.overdue.size})",
-                                isError = true,
+                            Text(
+                                text = if (uiState.deadlinesLastSyncedMs > 0L) {
+                                    "Updated ${formatLastUpdated(uiState.deadlinesLastSyncedMs)}"
+                                } else {
+                                    "Pull to sync all active courses"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                        items(uiState.overdue, key = { "overdue_${it.entity.assignId}" }) { row ->
-                            AssignmentCard(
-                                row = row,
-                                showCourseName = true,
-                                onClick = { onOpenAssignment(row.entity.assignId) },
-                                onToggleMute = { viewModel.muteAssignment(row.entity) },
+                            FilterChip(
+                                selected = uiState.onlyActiveCourses,
+                                onClick = viewModel::toggleOnlyActiveCourses,
+                                label = { Text("Active courses") },
                             )
                         }
                     }
 
-                    if (uiState.dueSoon.isNotEmpty()) {
-                        item(key = "header_due_soon") {
-                            DeadlineSectionHeader(
-                                title = "Due Soon (${uiState.dueSoon.size})",
-                                isError = false,
-                            )
-                        }
-                        items(uiState.dueSoon, key = { "duesoon_${it.entity.assignId}" }) { row ->
-                            AssignmentCard(
-                                row = row,
-                                showCourseName = true,
-                                onClick = { onOpenAssignment(row.entity.assignId) },
-                                onToggleMute = { viewModel.muteAssignment(row.entity) },
-                            )
-                        }
-                    }
-
-                    if (uiState.upcoming.isNotEmpty()) {
-                        item(key = "header_upcoming") {
-                            DeadlineSectionHeader(
-                                title = "Upcoming (${uiState.upcoming.size})",
-                                isError = false,
-                            )
-                        }
-                        items(uiState.upcoming, key = { "upcoming_${it.entity.assignId}" }) { row ->
-                            AssignmentCard(
-                                row = row,
-                                showCourseName = true,
-                                onClick = { onOpenAssignment(row.entity.assignId) },
-                                onToggleMute = { viewModel.muteAssignment(row.entity) },
-                            )
-                        }
-                    }
-
-                    if (uiState.completed.isNotEmpty()) {
-                        item(key = "header_completed") {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    if (uiState.totalDeadlinesCount == 0 && !uiState.isRefreshingDeadlines) {
+                        item(key = "empty_deadlines") {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(onClick = viewModel::toggleShowCompleted),
+                                    .padding(vertical = 48.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Text(
-                                        text = "Submitted & Graded (${uiState.completed.size})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
                                     Icon(
-                                        imageVector = if (uiState.showCompleted) {
-                                            Icons.Outlined.ExpandLess
-                                        } else {
-                                            Icons.Outlined.ExpandMore
-                                        },
-                                        contentDescription = "Toggle completed assignments",
+                                        imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(44.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    Text(
+                                        text = if (uiState.deadlinesLastSyncedMs == 0L) {
+                                            "Sync to see upcoming deadlines across your courses"
+                                        } else {
+                                            "No active deadlines found"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Button(onClick = viewModel::refreshDeadlines) {
+                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Sync deadlines")
+                                    }
                                 }
                             }
                         }
-
-                        if (uiState.showCompleted) {
-                            items(uiState.completed, key = { "done_${it.entity.assignId}" }) { row ->
+                    } else {
+                        if (uiState.overdue.isNotEmpty()) {
+                            item(key = "header_overdue") {
+                                DeadlineSectionHeader(
+                                    title = "Overdue (${uiState.overdue.size})",
+                                    isError = true,
+                                )
+                            }
+                            items(uiState.overdue, key = { "overdue_${it.entity.assignId}" }) { row ->
                                 AssignmentCard(
                                     row = row,
                                     showCourseName = true,
-                                    onClick = { onOpenAssignment(row.entity.assignId) },
+                                    onClick = { handleSelectAssignment(row.entity.assignId) },
+                                    onToggleMute = { viewModel.muteAssignment(row.entity) },
+                                    isSelected = useTwoPane && selectedAssignId == row.entity.assignId,
                                 )
                             }
                         }
-                    }
-                }
 
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                        if (uiState.dueSoon.isNotEmpty()) {
+                            item(key = "header_due_soon") {
+                                DeadlineSectionHeader(
+                                    title = "Due Soon (${uiState.dueSoon.size})",
+                                    isError = false,
+                                )
+                            }
+                            items(uiState.dueSoon, key = { "duesoon_${it.entity.assignId}" }) { row ->
+                                AssignmentCard(
+                                    row = row,
+                                    showCourseName = true,
+                                    onClick = { handleSelectAssignment(row.entity.assignId) },
+                                    onToggleMute = { viewModel.muteAssignment(row.entity) },
+                                    isSelected = useTwoPane && selectedAssignId == row.entity.assignId,
+                                )
+                            }
+                        }
+
+                        if (uiState.upcoming.isNotEmpty()) {
+                            item(key = "header_upcoming") {
+                                DeadlineSectionHeader(
+                                    title = "Upcoming (${uiState.upcoming.size})",
+                                    isError = false,
+                                )
+                            }
+                            items(uiState.upcoming, key = { "upcoming_${it.entity.assignId}" }) { row ->
+                                AssignmentCard(
+                                    row = row,
+                                    showCourseName = true,
+                                    onClick = { handleSelectAssignment(row.entity.assignId) },
+                                    onToggleMute = { viewModel.muteAssignment(row.entity) },
+                                    isSelected = useTwoPane && selectedAssignId == row.entity.assignId,
+                                )
+                            }
+                        }
+
+                        if (uiState.completed.isNotEmpty()) {
+                            item(key = "header_completed") {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(onClick = viewModel::toggleShowCompleted),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "Submitted & Graded (${uiState.completed.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Icon(
+                                            imageVector = if (uiState.showCompleted) {
+                                                Icons.Outlined.ExpandLess
+                                            } else {
+                                                Icons.Outlined.ExpandMore
+                                            },
+                                            contentDescription = "Toggle completed assignments",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (uiState.showCompleted) {
+                                items(uiState.completed, key = { "done_${it.entity.assignId}" }) { row ->
+                                    AssignmentCard(
+                                        row = row,
+                                        showCourseName = true,
+                                        onClick = { handleSelectAssignment(row.entity.assignId) },
+                                        isSelected = useTwoPane && selectedAssignId == row.entity.assignId,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                }
+            }
+        }
+
+        if (useTwoPane) {
+            ListDetailPane(
+                listWidth = AdaptiveLayoutRules.listPaneWidthDp(layoutInfo.widthDp).dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                listPane = listContent,
+                detailPane = {
+                    val activeId = selectedAssignId
+                    if (activeId != null) {
+                        assignmentDetailPane!!(activeId)
+                    } else {
+                        DetailEmptyPlaceholder(
+                            icon = Icons.AutoMirrored.Outlined.Assignment,
+                            title = "Select an assignment",
+                            subtitle = "Choose a deadline from the list to view instructions, files, and submission details.",
+                        )
+                    }
+                },
+            )
+        } else {
+            ReadableWidthContainer(
+                maxWidth = 760.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                listContent()
             }
         }
     }

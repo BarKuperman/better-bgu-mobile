@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -50,9 +52,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.database.DownloadEntity
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.database.StreamRole
+import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +67,8 @@ fun DownloadsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val layoutInfo = LocalWindowLayoutInfo.current
+    val gridColumns = AdaptiveLayoutRules.downloadsGridColumns(layoutInfo.widthDp)
 
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
@@ -149,15 +155,20 @@ fun DownloadsScreen(
                     }
                 }
             } else {
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridColumns),
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     uiState.offlineFilesByCourse.forEach { (courseName, files) ->
-                        item(key = "offline_file_course_$courseName") {
+                        item(
+                            key = "offline_file_course_$courseName",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
                             BidiText(
                                 text = courseName,
                                 style = MaterialTheme.typography.labelLarge,
@@ -219,15 +230,20 @@ fun DownloadsScreen(
                     }
                 }
             } else {
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridColumns),
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (uiState.activeQueue.isNotEmpty()) {
-                        item(key = "active_queue_header") {
+                        item(
+                            key = "active_queue_header",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
                             Text(
                                 text = "Active Queue (${uiState.activeQueue.size})",
                                 style = MaterialTheme.typography.titleMedium,
@@ -238,6 +254,7 @@ fun DownloadsScreen(
                         items(
                             items = uiState.activeQueue,
                             key = { "active_${it.downloadKey}" },
+                            span = { GridItemSpan(maxLineSpan) },
                         ) { item ->
                             ActiveDownloadCard(
                                 download = item,
@@ -249,18 +266,26 @@ fun DownloadsScreen(
                     }
 
                     if (uiState.completedByCourse.isNotEmpty()) {
-                        item(key = "offline_library_header") {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Offline Library",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(vertical = 4.dp),
-                            )
+                        item(
+                            key = "offline_library_header",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Offline Library",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                )
+                            }
                         }
 
                         uiState.completedByCourse.forEach { (courseName, items) ->
-                            item(key = "course_group_$courseName") {
+                            item(
+                                key = "course_group_$courseName",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
                                 BidiText(
                                     text = courseName,
                                     style = MaterialTheme.typography.labelLarge,

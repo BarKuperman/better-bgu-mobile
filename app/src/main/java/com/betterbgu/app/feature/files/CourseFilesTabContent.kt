@@ -75,6 +75,7 @@ import com.betterbgu.app.core.network.CourseFileDownloadStatus
 import com.betterbgu.app.core.network.CourseFileItemType
 import com.betterbgu.app.core.network.MoodleCourseFilesParsers
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -156,6 +157,10 @@ fun CourseFilesTabContent(
                 }
             }
         } else {
+            ReadableWidthContainer(
+                modifier = Modifier.fillMaxSize(),
+                maxWidth = 760.dp,
+            ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 12.dp, bottom = 92.dp),
@@ -428,6 +433,7 @@ fun CourseFilesTabContent(
                         }
                     }
                 }
+            }
             }
         }
     }

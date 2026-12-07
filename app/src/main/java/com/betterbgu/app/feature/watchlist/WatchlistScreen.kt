@@ -67,6 +67,8 @@ fun WatchlistScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val layoutInfo = com.betterbgu.app.ui.theme.LocalWindowLayoutInfo.current
+    val videoColumns = com.betterbgu.app.ui.theme.AdaptiveLayoutRules.videoGridColumns(layoutInfo.widthDp)
 
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
 
@@ -160,13 +162,38 @@ fun WatchlistScreen(
                     }
                 }
             } else {
-                items(uiState.items, key = { it.lectureId }) { item ->
-                    WatchlistLectureCard(
-                        item = item,
-                        onPlay = { onPlayVideo(item) },
-                        onMarkWatched = { viewModel.markWatched(item) },
-                        onRemove = { viewModel.removeFromWatchlist(item) },
-                    )
+                val columns = videoColumns
+                if (columns == 1) {
+                    items(uiState.items, key = { it.lectureId }) { item ->
+                        WatchlistLectureCard(
+                            item = item,
+                            onPlay = { onPlayVideo(item) },
+                            onMarkWatched = { viewModel.markWatched(item) },
+                            onRemove = { viewModel.removeFromWatchlist(item) },
+                        )
+                    }
+                } else {
+                    val rows = uiState.items.chunked(columns)
+                    items(rows, key = { row -> "wl_row_${row.first().lectureId}" }) { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            rowItems.forEach { item ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    WatchlistLectureCard(
+                                        item = item,
+                                        onPlay = { onPlayVideo(item) },
+                                        onMarkWatched = { viewModel.markWatched(item) },
+                                        onRemove = { viewModel.removeFromWatchlist(item) },
+                                    )
+                                }
+                            }
+                            repeat(columns - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
 

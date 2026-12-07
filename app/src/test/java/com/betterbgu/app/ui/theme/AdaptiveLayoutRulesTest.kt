@@ -1,0 +1,82 @@
+package com.betterbgu.app.ui.theme
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AdaptiveLayoutRulesTest {
+
+    @Test
+    fun widthClass_matchesMaterial3Breakpoints() {
+        assertEquals(AppWidthClass.COMPACT, AdaptiveLayoutRules.widthClassFor(360))
+        assertEquals(AppWidthClass.COMPACT, AdaptiveLayoutRules.widthClassFor(599))
+        assertEquals(AppWidthClass.MEDIUM, AdaptiveLayoutRules.widthClassFor(600))
+        assertEquals(AppWidthClass.MEDIUM, AdaptiveLayoutRules.widthClassFor(839))
+        assertEquals(AppWidthClass.EXPANDED, AdaptiveLayoutRules.widthClassFor(840))
+        assertEquals(AppWidthClass.EXPANDED, AdaptiveLayoutRules.widthClassFor(1280))
+    }
+
+    @Test
+    fun navigationRailAndTwoPaneRules_followBreakpoints() {
+        assertFalse(AdaptiveLayoutRules.supportsNavigationRail(599))
+        assertTrue(AdaptiveLayoutRules.supportsNavigationRail(600))
+        assertTrue(AdaptiveLayoutRules.supportsNavigationRail(900))
+
+        assertFalse(AdaptiveLayoutRules.supportsTwoPane(839))
+        assertTrue(AdaptiveLayoutRules.supportsTwoPane(840))
+        assertFalse(AdaptiveLayoutRules.supportsCourseWorkspace(839))
+        assertTrue(AdaptiveLayoutRules.supportsCourseWorkspace(840))
+    }
+
+    @Test
+    fun courseSidebarAutoCollapse_appliesOnlyToMidTabletsOnTwoPaneSections() {
+        // 840-1099dp + 2-pane section -> auto-collapse to 72dp rail
+        assertTrue(AdaptiveLayoutRules.shouldAutoCollapseCourseSidebar(840, isTwoPaneSection = true))
+        assertTrue(AdaptiveLayoutRules.shouldAutoCollapseCourseSidebar(1099, isTwoPaneSection = true))
+
+        // 840-1099dp + single-pane section (Videos/Files/Grades) -> keep full 260dp sidebar
+        assertFalse(AdaptiveLayoutRules.shouldAutoCollapseCourseSidebar(960, isTwoPaneSection = false))
+
+        // Wide tablets (>= 1100dp) -> keep full 260dp sidebar even on 2-pane sections
+        assertFalse(AdaptiveLayoutRules.shouldAutoCollapseCourseSidebar(1100, isTwoPaneSection = true))
+        assertFalse(AdaptiveLayoutRules.shouldAutoCollapseCourseSidebar(1280, isTwoPaneSection = true))
+
+        // Below Expanded -> false
+        assertFalse(AdaptiveLayoutRules.shouldAutoCollapseCourseSidebar(720, isTwoPaneSection = true))
+    }
+
+    @Test
+    fun gridColumnCounts_scaleAcrossPhoneMediumAndExpanded() {
+        assertEquals(1, AdaptiveLayoutRules.courseGridColumns(412))
+        assertEquals(2, AdaptiveLayoutRules.courseGridColumns(600))
+        assertEquals(2, AdaptiveLayoutRules.courseGridColumns(999))
+        assertEquals(3, AdaptiveLayoutRules.courseGridColumns(1000))
+
+        assertEquals(1, AdaptiveLayoutRules.videoGridColumns(599))
+        assertEquals(2, AdaptiveLayoutRules.videoGridColumns(600))
+        assertEquals(2, AdaptiveLayoutRules.videoGridColumns(1099))
+        assertEquals(3, AdaptiveLayoutRules.videoGridColumns(1100))
+
+        assertEquals(2, AdaptiveLayoutRules.courseHubTileColumns(412))
+        assertEquals(3, AdaptiveLayoutRules.courseHubTileColumns(600))
+
+        assertEquals(1, AdaptiveLayoutRules.downloadsGridColumns(599))
+        assertEquals(2, AdaptiveLayoutRules.downloadsGridColumns(600))
+    }
+
+    @Test
+    fun splitVideoPlayerDefault_requiresLandscapeTabletWidth() {
+        assertFalse(AdaptiveLayoutRules.shouldDefaultSplitVideoPlayer(widthDp = 640, isLandscape = true))
+        assertFalse(AdaptiveLayoutRules.shouldDefaultSplitVideoPlayer(widthDp = 800, isLandscape = false))
+        assertTrue(AdaptiveLayoutRules.shouldDefaultSplitVideoPlayer(widthDp = 700, isLandscape = true))
+        assertTrue(AdaptiveLayoutRules.shouldDefaultSplitVideoPlayer(widthDp = 1120, isLandscape = true))
+    }
+
+    @Test
+    fun listPaneWidth_isClampedBetween330And410Dp() {
+        assertEquals(330, AdaptiveLayoutRules.listPaneWidthDp(700))
+        assertEquals(360, AdaptiveLayoutRules.listPaneWidthDp(900))
+        assertEquals(410, AdaptiveLayoutRules.listPaneWidthDp(1300))
+    }
+}

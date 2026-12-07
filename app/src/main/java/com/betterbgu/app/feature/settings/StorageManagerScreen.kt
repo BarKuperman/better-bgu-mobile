@@ -101,13 +101,16 @@ fun StorageManagerScreen(
             return@Scaffold
         }
 
-        LazyColumn(
+        com.betterbgu.app.ui.theme.ReadableWidthContainer(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
             item(key = "summary_hero") {
                 StorageSummaryHeroCard(
                     overview = overview,
@@ -193,6 +196,7 @@ fun StorageManagerScreen(
             }
 
             item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
         }
     }
 

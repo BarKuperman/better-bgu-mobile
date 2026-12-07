@@ -134,21 +134,25 @@ fun ApiErrorLogsScreen(
                 }
             }
         } else {
-            LazyColumn(
+            com.betterbgu.app.ui.theme.ReadableWidthContainer(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(items = logs, key = { it.id }) { log ->
-                    ApiErrorLogCard(
-                        log = log,
-                        onCopy = {
-                            copyToClipboard(context, "API Error Log", formatLogForClipboard(log))
-                            scope.launch { snackbarHostState.showReplacingSnackbar("Copied log entry") }
-                        },
-                    )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(items = logs, key = { it.id }) { log ->
+                        ApiErrorLogCard(
+                            log = log,
+                            onCopy = {
+                                copyToClipboard(context, "API Error Log", formatLogForClipboard(log))
+                                scope.launch { snackbarHostState.showReplacingSnackbar("Copied log entry") }
+                            },
+                        )
+                    }
                 }
             }
         }

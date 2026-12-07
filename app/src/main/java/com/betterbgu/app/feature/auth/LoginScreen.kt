@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 
 @Composable
 fun LoginScreen(
@@ -63,6 +64,7 @@ fun LoginScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     var passwordVisible by remember { mutableStateOf(false) }
+    val isTablet = !LocalWindowLayoutInfo.current.isCompact
 
     LaunchedEffect(uiState.loginSucceeded) {
         if (uiState.loginSucceeded) {
@@ -80,13 +82,26 @@ fun LoginScreen(
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
+            Surface(
+                shape = RoundedCornerShape(if (isTablet) 24.dp else 0.dp),
+                color = if (isTablet) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    MaterialTheme.colorScheme.background
+                },
+                tonalElevation = if (isTablet) 2.dp else 0.dp,
+                shadowElevation = if (isTablet) 2.dp else 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 420.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .widthIn(max = if (isTablet) 460.dp else 420.dp),
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(if (isTablet) 28.dp else 0.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
                 Box(
                     modifier = Modifier
                         .size(72.dp)
@@ -240,6 +255,7 @@ fun LoginScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
                 }
             }
         }

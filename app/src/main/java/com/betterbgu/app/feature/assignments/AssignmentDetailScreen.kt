@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,10 +27,12 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +59,7 @@ import com.betterbgu.app.feature.announcements.openAnnouncementLink
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.formatLastUpdated
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +69,7 @@ fun AssignmentDetailScreen(
     showCourseJump: Boolean,
     onNavigateBack: () -> Unit,
     onOpenCourse: (Long) -> Unit,
+    isEmbedded: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -75,57 +80,109 @@ fun AssignmentDetailScreen(
     val assignment = uiState.assignment
 
     Scaffold(
+        contentWindowInsets = if (isEmbedded) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        BidiText(
-                            text = assignment?.name ?: "Assignment",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (!assignment?.courseName.isNullOrBlank()) {
+            if (isEmbedded) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             BidiText(
-                                text = assignment!!.courseName,
+                                text = assignment?.name ?: "Assignment",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
+                            if (!assignment?.courseName.isNullOrBlank()) {
+                                BidiText(
+                                    text = assignment!!.courseName,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (assignment != null) {
+                            IconButton(onClick = viewModel::toggleMute) {
+                                Icon(
+                                    imageVector = if (assignment.isMuted) {
+                                        Icons.Outlined.NotificationsActive
+                                    } else {
+                                        Icons.Outlined.NotificationsOff
+                                    },
+                                    contentDescription = if (assignment.isMuted) "Unmute assignment" else "Mute assignment",
+                                )
+                            }
+                        }
+                        IconButton(onClick = viewModel::refresh) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh status")
+                        }
+                        if (!assignment?.assignUrl.isNullOrBlank()) {
+                            IconButton(onClick = { openAnnouncementLink(context, assignment!!.assignUrl) }) {
+                                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
+                            }
                         }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (assignment != null) {
-                        IconButton(onClick = viewModel::toggleMute) {
-                            Icon(
-                                imageVector = if (assignment.isMuted) {
-                                    androidx.compose.material.icons.Icons.Outlined.NotificationsActive
-                                } else {
-                                    androidx.compose.material.icons.Icons.Outlined.NotificationsOff
-                                },
-                                contentDescription = if (assignment.isMuted) "Unmute assignment" else "Mute assignment",
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+            } else {
+                TopAppBar(
+                    title = {
+                        Column {
+                            BidiText(
+                                text = assignment?.name ?: "Assignment",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
+                            if (!assignment?.courseName.isNullOrBlank()) {
+                                BidiText(
+                                    text = assignment!!.courseName,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                    }
-                    IconButton(onClick = viewModel::refresh) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh status")
-                    }
-                    if (!assignment?.assignUrl.isNullOrBlank()) {
-                        IconButton(onClick = { openAnnouncementLink(context, assignment!!.assignUrl) }) {
-                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        if (assignment != null) {
+                            IconButton(onClick = viewModel::toggleMute) {
+                                Icon(
+                                    imageVector = if (assignment.isMuted) {
+                                        Icons.Outlined.NotificationsActive
+                                    } else {
+                                        Icons.Outlined.NotificationsOff
+                                    },
+                                    contentDescription = if (assignment.isMuted) "Unmute assignment" else "Mute assignment",
+                                )
+                            }
+                        }
+                        IconButton(onClick = viewModel::refresh) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh status")
+                        }
+                        if (!assignment?.assignUrl.isNullOrBlank()) {
+                            IconButton(onClick = { openAnnouncementLink(context, assignment!!.assignUrl) }) {
+                                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
+                            }
+                        }
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         if (assignment == null) {
@@ -181,6 +238,10 @@ fun AssignmentDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            ReadableWidthContainer(
+                modifier = Modifier.fillMaxSize(),
+                maxWidth = 760.dp,
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -460,6 +521,7 @@ fun AssignmentDetailScreen(
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
+            }
             }
         }
     }

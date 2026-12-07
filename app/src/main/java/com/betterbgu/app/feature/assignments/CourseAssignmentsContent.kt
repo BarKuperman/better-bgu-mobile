@@ -1,5 +1,6 @@
 package com.betterbgu.app.feature.assignments
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ fun CourseAssignmentsContent(
     viewModel: CourseAssignmentsViewModel,
     onOpenAssignment: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    selectedAssignId: Long? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -188,6 +190,7 @@ fun CourseAssignmentsContent(
                             showCourseName = false,
                             onClick = { onOpenAssignment(row.entity.assignId) },
                             onToggleMute = { viewModel.toggleMute(row.entity) },
+                            isSelected = selectedAssignId == row.entity.assignId,
                         )
                     }
                 }
@@ -205,6 +208,7 @@ internal fun AssignmentCard(
     onClick: () -> Unit,
     onToggleMute: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
 ) {
     val entity = row.entity
     val (statusLabel, badgeBg, badgeFg) = if (entity.isMuted) {
@@ -221,7 +225,18 @@ internal fun AssignmentCard(
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = if (isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        ),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(

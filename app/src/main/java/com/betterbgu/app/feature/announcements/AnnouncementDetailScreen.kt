@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +77,7 @@ import com.betterbgu.app.core.repository.AnnouncementDiffRules
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.ReadableWidthContainer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +86,7 @@ fun AnnouncementDetailScreen(
     showCourseJumpButton: Boolean,
     onNavigateBack: () -> Unit,
     onOpenCourse: (Long) -> Unit,
+    isEmbedded: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -93,45 +97,87 @@ fun AnnouncementDetailScreen(
     val announcement = uiState.announcement
 
     Scaffold(
+        contentWindowInsets = if (isEmbedded) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    BidiText(
-                        text = announcement?.courseName?.ifBlank { "Announcement" } ?: "Announcement",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (showCourseJumpButton && announcement != null) {
-                        TextButton(onClick = { onOpenCourse(announcement.courseId) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.School,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Course")
+            if (isEmbedded) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BidiText(
+                            text = announcement?.courseName?.ifBlank { "Announcement" } ?: "Announcement",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (showCourseJumpButton && announcement != null) {
+                            TextButton(onClick = { onOpenCourse(announcement.courseId) }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.School,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Course")
+                            }
+                        }
+                        val moodleUrl = announcement?.discussionUrl?.takeIf { it.isNotBlank() }
+                        if (moodleUrl != null) {
+                            IconButton(onClick = { openAnnouncementLink(context, moodleUrl) }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = "Open in Moodle",
+                                )
+                            }
                         }
                     }
-                    val moodleUrl = announcement?.discussionUrl?.takeIf { it.isNotBlank() }
-                    if (moodleUrl != null) {
-                        IconButton(onClick = { openAnnouncementLink(context, moodleUrl) }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                contentDescription = "Open in Moodle",
-                            )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+            } else {
+                TopAppBar(
+                    title = {
+                        BidiText(
+                            text = announcement?.courseName?.ifBlank { "Announcement" } ?: "Announcement",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        if (showCourseJumpButton && announcement != null) {
+                            TextButton(onClick = { onOpenCourse(announcement.courseId) }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.School,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Course")
+                            }
+                        }
+                        val moodleUrl = announcement?.discussionUrl?.takeIf { it.isNotBlank() }
+                        if (moodleUrl != null) {
+                            IconButton(onClick = { openAnnouncementLink(context, moodleUrl) }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = "Open in Moodle",
+                                )
+                            }
+                        }
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         if (announcement == null) {
@@ -174,6 +220,10 @@ fun AnnouncementDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            ReadableWidthContainer(
+                modifier = Modifier.fillMaxSize(),
+                maxWidth = 760.dp,
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -306,6 +356,7 @@ fun AnnouncementDetailScreen(
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
+            }
             }
         }
     }

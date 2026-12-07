@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -144,6 +145,8 @@ fun PlayerControlsOverlay(
     onOverlayModalVisibilityChange: (Boolean) -> Unit,
     onAnyInteraction: () -> Unit,
     modifier: Modifier = Modifier,
+    canUseSideBySide: Boolean = false,
+    onToggleDualLayout: () -> Unit = {},
 ) {
     var activePanel by remember { mutableStateOf<PlayerOverlayPanel?>(null) }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -218,6 +221,9 @@ fun PlayerControlsOverlay(
                     }
 
                     if (snapshot.hasDualStream) {
+                        val isSideBySide = canUseSideBySide &&
+                            snapshot.dualLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE
+
                         Surface(
                             onClick = {
                                 onAnyInteraction()
@@ -250,19 +256,59 @@ fun PlayerControlsOverlay(
                             }
                         }
 
-                        IconButton(onClick = {
-                            onAnyInteraction()
-                            onToggleMiniOverlay()
-                        }) {
-                            Icon(
-                                imageVector = Icons.Outlined.ViewInAr,
-                                contentDescription = "Toggle mini camera overlay",
-                                tint = if (snapshot.isMiniOverlayVisible) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    Color.White
+                        if (canUseSideBySide) {
+                            Surface(
+                                onClick = {
+                                    onAnyInteraction()
+                                    onToggleDualLayout()
                                 },
-                            )
+                                color = if (isSideBySide) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    Color.White.copy(alpha = 0.18f)
+                                },
+                                shape = RoundedCornerShape(18.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ViewColumn,
+                                        contentDescription = if (isSideBySide) {
+                                            "Switch to floating overlay"
+                                        } else {
+                                            "Switch to side-by-side split"
+                                        },
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = if (isSideBySide) "Split" else "Overlay",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!isSideBySide) {
+                            IconButton(onClick = {
+                                onAnyInteraction()
+                                onToggleMiniOverlay()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ViewInAr,
+                                    contentDescription = "Toggle mini camera overlay",
+                                    tint = if (snapshot.isMiniOverlayVisible) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.White
+                                    },
+                                )
+                            }
                         }
                     }
 

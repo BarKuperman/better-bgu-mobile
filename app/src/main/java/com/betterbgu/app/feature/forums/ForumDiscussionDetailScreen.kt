@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,6 +67,7 @@ import com.betterbgu.app.feature.announcements.openAnnouncementLink
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.ReadableWidthContainer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +76,7 @@ fun ForumDiscussionDetailScreen(
     showCourseJumpButton: Boolean,
     onNavigateBack: () -> Unit,
     onOpenCourse: (Long) -> Unit,
+    isEmbedded: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -83,77 +87,150 @@ fun ForumDiscussionDetailScreen(
     val discussion = uiState.discussion
 
     Scaffold(
+        contentWindowInsets = if (isEmbedded) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        BidiText(
-                            text = discussion?.forumName?.ifBlank { "Discussion" } ?: "Discussion",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (!discussion?.courseName.isNullOrBlank()) {
+            if (isEmbedded) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             BidiText(
-                                text = discussion!!.courseName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = discussion?.forumName?.ifBlank { "Discussion" } ?: "Discussion",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
+                            if (!discussion?.courseName.isNullOrBlank()) {
+                                BidiText(
+                                    text = discussion!!.courseName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (discussion != null) {
+                            IconButton(onClick = viewModel::toggleWatchThread) {
+                                Icon(
+                                    imageVector = if (discussion.watchReplies) {
+                                        Icons.Filled.NotificationsActive
+                                    } else {
+                                        Icons.Outlined.NotificationsNone
+                                    },
+                                    contentDescription = if (discussion.watchReplies) {
+                                        "Stop watching thread"
+                                    } else {
+                                        "Watch thread for replies"
+                                    },
+                                    tint = if (discussion.watchReplies) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                        if (showCourseJumpButton && discussion != null) {
+                            TextButton(onClick = { onOpenCourse(discussion.courseId) }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.School,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Course")
+                            }
+                        }
+                        val moodleUrl = discussion?.discussionUrl?.takeIf { it.isNotBlank() }
+                        if (moodleUrl != null) {
+                            IconButton(onClick = { openAnnouncementLink(context, moodleUrl) }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = "Open in Moodle to reply",
+                                )
+                            }
                         }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (discussion != null) {
-                        IconButton(onClick = viewModel::toggleWatchThread) {
-                            Icon(
-                                imageVector = if (discussion.watchReplies) {
-                                    Icons.Filled.NotificationsActive
-                                } else {
-                                    Icons.Outlined.NotificationsNone
-                                },
-                                contentDescription = if (discussion.watchReplies) {
-                                    "Stop watching thread"
-                                } else {
-                                    "Watch thread for replies"
-                                },
-                                tint = if (discussion.watchReplies) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+            } else {
+                TopAppBar(
+                    title = {
+                        Column {
+                            BidiText(
+                                text = discussion?.forumName?.ifBlank { "Discussion" } ?: "Discussion",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold,
                             )
+                            if (!discussion?.courseName.isNullOrBlank()) {
+                                BidiText(
+                                    text = discussion!!.courseName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                    }
-                    if (showCourseJumpButton && discussion != null) {
-                        TextButton(onClick = { onOpenCourse(discussion.courseId) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.School,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Course")
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
-                    }
-                    val moodleUrl = discussion?.discussionUrl?.takeIf { it.isNotBlank() }
-                    if (moodleUrl != null) {
-                        IconButton(onClick = { openAnnouncementLink(context, moodleUrl) }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                contentDescription = "Open in Moodle to reply",
-                            )
+                    },
+                    actions = {
+                        if (discussion != null) {
+                            IconButton(onClick = viewModel::toggleWatchThread) {
+                                Icon(
+                                    imageVector = if (discussion.watchReplies) {
+                                        Icons.Filled.NotificationsActive
+                                    } else {
+                                        Icons.Outlined.NotificationsNone
+                                    },
+                                    contentDescription = if (discussion.watchReplies) {
+                                        "Stop watching thread"
+                                    } else {
+                                        "Watch thread for replies"
+                                    },
+                                    tint = if (discussion.watchReplies) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
                         }
-                    }
-                },
-            )
+                        if (showCourseJumpButton && discussion != null) {
+                            TextButton(onClick = { onOpenCourse(discussion.courseId) }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.School,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Course")
+                            }
+                        }
+                        val moodleUrl = discussion?.discussionUrl?.takeIf { it.isNotBlank() }
+                        if (moodleUrl != null) {
+                            IconButton(onClick = { openAnnouncementLink(context, moodleUrl) }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = "Open in Moodle to reply",
+                                )
+                            }
+                        }
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         if (discussion == null) {
@@ -202,6 +279,10 @@ fun ForumDiscussionDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            ReadableWidthContainer(
+                modifier = Modifier.fillMaxSize(),
+                maxWidth = 760.dp,
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -399,6 +480,7 @@ fun ForumDiscussionDetailScreen(
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
+            }
             }
         }
     }

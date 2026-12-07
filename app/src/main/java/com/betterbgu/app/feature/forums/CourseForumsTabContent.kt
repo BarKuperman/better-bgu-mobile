@@ -1,5 +1,6 @@
 package com.betterbgu.app.feature.forums
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +77,7 @@ fun CourseForumsTabContent(
     onSetNotifyMode: (forumId: Long, mode: String) -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedDiscussionId: Long? = null,
 ) {
     PullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
@@ -314,6 +316,7 @@ fun CourseForumsTabContent(
                                     showCourseAndForumBadges = false,
                                     onClick = { onOpenDiscussion(discussion.discussionId) },
                                     modifier = Modifier.padding(horizontal = 16.dp),
+                                    isSelected = selectedDiscussionId == discussion.discussionId,
                                 )
                             }
 
@@ -470,6 +473,7 @@ fun ForumDiscussionCard(
     showCourseAndForumBadges: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
 ) {
     val attachmentCount = remember(discussion.attachmentsJson) {
         AnnouncementDiffRules.parseAttachments(discussion.attachmentsJson).size
@@ -479,11 +483,16 @@ fun ForumDiscussionCard(
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
+        border = if (isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
         colors = CardDefaults.cardColors(
-            containerColor = if (unread) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = when {
+                isSelected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                unread -> MaterialTheme.colorScheme.surfaceContainer
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
             },
         ),
         modifier = modifier.fillMaxWidth(),

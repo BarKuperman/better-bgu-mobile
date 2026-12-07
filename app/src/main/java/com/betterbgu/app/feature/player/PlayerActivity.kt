@@ -14,33 +14,53 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -52,8 +72,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.ui.PlayerView
 import com.betterbgu.app.BetterBguApplication
 import com.betterbgu.app.R
+import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.BetterBguTheme
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.roundToInt
 
 class PlayerActivity : ComponentActivity() {
@@ -62,6 +84,9 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var audioManager: AudioManager
     private var isInPipModeState by mutableStateOf(false)
     private var preparedMediaKey: String? = null
+    private var keyboardOsdText by mutableStateOf<String?>(null)
+    private var keyboardOsdToken by mutableLongStateOf(0L)
+    private var currentCanUseSideBySide: Boolean = false
 
     private val viewModel: PlayerViewModel by viewModels {
         val appContainer = (application as BetterBguApplication).appContainer
@@ -119,57 +144,155 @@ class PlayerActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val playbackState by dualStreamController.state.collectAsStateWithLifecycle()
 
-            LaunchedEffect(uiState.mediaSource) {
-                val source = uiState.mediaSource ?: return@LaunchedEffect
-                val key = "${source.primaryUri}|${source.dualUri}"
-                if (preparedMediaKey != key) {
-                    preparedMediaKey = key
-                    dualStreamController.prepare(
-                        mediaSource = source,
-                        initialSeekMs = uiState.initialSeekPositionMs,
-                        defaultSpeed = uiState.defaultSpeed,
-                        captionsDefault = uiState.captionsDefault,
-                        audioBoostPercent = uiState.audioBoostPercent,
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val widthDp = maxWidth.value.toInt()
+                val heightDp = maxHeight.value.toInt()
+                val isLandscape = widthDp > heightDp
+                val canUseSideBySide = AdaptiveLayoutRules.shouldDefaultSplitVideoPlayer(
+                    widthDp = widthDp,
+                    isLandscape = isLandscape,
+                )
+                currentCanUseSideBySide = canUseSideBySide
+
+                LaunchedEffect(uiState.mediaSource) {
+                    val source = uiState.mediaSource ?: return@LaunchedEffect
+                    val key = "${source.primaryUri}|${source.dualUri}"
+                    if (preparedMediaKey != key) {
+                        preparedMediaKey = key
+                        dualStreamController.prepare(
+                            mediaSource = source,
+                            initialSeekMs = uiState.initialSeekPositionMs,
+                            defaultSpeed = uiState.defaultSpeed,
+                            captionsDefault = uiState.captionsDefault,
+                            audioBoostPercent = uiState.audioBoostPercent,
+                            defaultSideBySide = canUseSideBySide,
+                        )
+                    }
+                }
+
+                LaunchedEffect(playbackState.isPlaying, playbackState.videoAspectRatio) {
+                    updatePipParams(
+                        isPlaying = playbackState.isPlaying,
+                        aspectRatio = playbackState.videoAspectRatio,
+                    )
+                }
+
+                BetterBguTheme(forceDark = true) {
+                    PlayerScreenContent(
+                        uiState = uiState,
+                        snapshot = playbackState,
+                        isInPipMode = isInPipModeState,
+                        canUseSideBySide = canUseSideBySide,
+                        keyboardOsdText = keyboardOsdText,
+                        keyboardOsdToken = keyboardOsdToken,
+                        onClearKeyboardOsd = { keyboardOsdText = null },
+                        dualStreamController = dualStreamController,
+                        onRetry = viewModel::retry,
+                        onBack = { finish() },
+                        onRestartFromZero = {
+                            dualStreamController.seekTo(0L)
+                            viewModel.dismissResumedBanner()
+                        },
+                        onDismissResumedBanner = viewModel::dismissResumedBanner,
+                        onAudioBoostChange = { boost ->
+                            dualStreamController.setAudioBoost(boost)
+                            viewModel.updateAudioBoostSetting(boost)
+                        },
+                        onSaveDefaultSpeed = { speed ->
+                            viewModel.saveDefaultSpeed(speed)
+                        },
+                        onEnterPip = { enterPipIfSupported() },
+                        onToggleOrientation = { toggleScreenOrientation() },
+                        getBrightness = { currentWindowBrightness() },
+                        setBrightness = { value -> setWindowBrightness(value) },
+                        getVolumeFraction = { currentVolumeFraction() },
+                        setVolumeFraction = { fraction -> setMusicVolumeFraction(fraction) },
                     )
                 }
             }
+        }
+    }
 
-            LaunchedEffect(playbackState.isPlaying, playbackState.videoAspectRatio) {
-                updatePipParams(
-                    isPlaying = playbackState.isPlaying,
-                    aspectRatio = playbackState.videoAspectRatio,
-                )
-            }
-
-            BetterBguTheme(forceDark = true) {
-                PlayerScreenContent(
-                    uiState = uiState,
-                    snapshot = playbackState,
-                    isInPipMode = isInPipModeState,
-                    dualStreamController = dualStreamController,
-                    onRetry = viewModel::retry,
-                    onBack = { finish() },
-                    onRestartFromZero = {
-                        dualStreamController.seekTo(0L)
-                        viewModel.dismissResumedBanner()
-                    },
-                    onDismissResumedBanner = viewModel::dismissResumedBanner,
-                    onAudioBoostChange = { boost ->
-                        dualStreamController.setAudioBoost(boost)
-                        viewModel.updateAudioBoostSetting(boost)
-                    },
-                    onSaveDefaultSpeed = { speed ->
-                        viewModel.saveDefaultSpeed(speed)
-                    },
-                    onEnterPip = { enterPipIfSupported() },
-                    onToggleOrientation = { toggleScreenOrientation() },
-                    getBrightness = { currentWindowBrightness() },
-                    setBrightness = { value -> setWindowBrightness(value) },
-                    getVolumeFraction = { currentVolumeFraction() },
-                    setVolumeFraction = { fraction -> setMusicVolumeFraction(fraction) },
-                )
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !isInPipModeState) {
+            val action = PlayerKeyboardShortcuts.mapKeyCode(
+                keyCode = event.keyCode,
+                isCtrlPressed = event.isCtrlPressed,
+                isAltPressed = event.isAltPressed,
+                isMetaPressed = event.isMetaPressed,
+            )
+            if (action != null && handleKeyboardShortcut(action)) {
+                return true
             }
         }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun handleKeyboardShortcut(action: PlayerShortcutAction): Boolean {
+        if (viewModel.uiState.value.mediaSource == null) return false
+        val snap = dualStreamController.state.value
+        when (action) {
+            PlayerShortcutAction.TogglePlayPause -> {
+                val willPlay = !snap.isPlaying
+                dualStreamController.togglePlayPause()
+                showKeyboardOsd(if (willPlay) "Playing" else "Paused")
+            }
+
+            is PlayerShortcutAction.SeekSeconds -> {
+                dualStreamController.seekBy(action.deltaSeconds * 1000L)
+                val prefix = if (action.deltaSeconds > 0) "+" else ""
+                showKeyboardOsd("${prefix}${action.deltaSeconds}s")
+            }
+
+            is PlayerShortcutAction.StepSpeed -> {
+                val next = PlayerSpeedPresets.stepSpeed(snap.playbackSpeed, action.deltaSpeed)
+                dualStreamController.setPlaybackSpeed(next)
+                showKeyboardOsd(String.format(Locale.US, "%.2gx", next))
+            }
+
+            PlayerShortcutAction.ToggleCaptions -> {
+                val langs = viewModel.uiState.value.mediaSource?.subtitles?.map { it.srclang }.orEmpty()
+                if (langs.isEmpty()) {
+                    showKeyboardOsd("No captions available")
+                } else {
+                    val enabled = dualStreamController.toggleCaptions(langs)
+                    showKeyboardOsd(if (enabled) "Captions: ON" else "Captions: OFF")
+                }
+            }
+
+            PlayerShortcutAction.SwapDualCamera -> {
+                if (!snap.hasDualStream) return false
+                dualStreamController.toggleCameraSwap()
+                showKeyboardOsd(if (!snap.isDualActiveInMain) "Main: Cam 2" else "Main: Cam 1")
+            }
+
+            PlayerShortcutAction.ToggleDualLayout -> {
+                if (!snap.hasDualStream) return false
+                if (currentCanUseSideBySide) {
+                    val nextSplit = snap.dualLayoutMode != DualStreamLayoutMode.SIDE_BY_SIDE
+                    dualStreamController.toggleDualLayoutMode()
+                    showKeyboardOsd(if (nextSplit) "Split View" else "Floating Overlay")
+                } else {
+                    dualStreamController.toggleMiniOverlay()
+                    showKeyboardOsd(if (!snap.isMiniOverlayVisible) "Overlay: ON" else "Overlay: OFF")
+                }
+            }
+
+            PlayerShortcutAction.ToggleOrientation -> {
+                toggleScreenOrientation()
+                showKeyboardOsd("Rotated screen")
+            }
+
+            PlayerShortcutAction.ExitPlayer -> {
+                finish()
+            }
+        }
+        return true
+    }
+
+    private fun showKeyboardOsd(label: String) {
+        keyboardOsdText = label
+        keyboardOsdToken++
     }
 
     override fun onUserLeaveHint() {
@@ -363,6 +486,10 @@ private fun PlayerScreenContent(
     uiState: PlayerUiState,
     snapshot: PlaybackSnapshot,
     isInPipMode: Boolean,
+    canUseSideBySide: Boolean,
+    keyboardOsdText: String?,
+    keyboardOsdToken: Long,
+    onClearKeyboardOsd: () -> Unit,
     dualStreamController: DualStreamController,
     onRetry: () -> Unit,
     onBack: () -> Unit,
@@ -390,6 +517,14 @@ private fun PlayerScreenContent(
         }
     }
 
+    // Auto-clear keyboard OSD feedback pill after ~1.2s
+    LaunchedEffect(keyboardOsdToken) {
+        if (keyboardOsdText != null) {
+            delay(1_200L)
+            onClearKeyboardOsd()
+        }
+    }
+
     // Transient "Resumed from MM:SS · Restart" snackbar
     LaunchedEffect(uiState.resumedBannerMs) {
         val resumedMs = uiState.resumedBannerMs ?: return@LaunchedEffect
@@ -405,11 +540,13 @@ private fun PlayerScreenContent(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black),
     ) {
+        val totalWidthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
+
         when {
             uiState.isLoading -> {
                 Column(
@@ -456,23 +593,73 @@ private fun PlayerScreenContent(
                 } else {
                     dualStreamController.secondaryPlayer
                 }
+                val isSideBySideActive = snapshot.hasDualStream &&
+                    canUseSideBySide &&
+                    snapshot.dualLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE &&
+                    !isInPipMode &&
+                    overlayPlayer != null
 
-                // Fullscreen video surface
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            keepScreenOn = true
-                            player = mainPlayer
-                        }
-                    },
-                    update = { view ->
-                        if (view.player !== mainPlayer) {
-                            view.player = mainPlayer
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (isSideBySideActive) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    useController = false
+                                    keepScreenOn = true
+                                    player = mainPlayer
+                                }
+                            },
+                            update = { view ->
+                                if (view.player !== mainPlayer) {
+                                    view.player = mainPlayer
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(snapshot.splitRatio)
+                                .fillMaxHeight(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .fillMaxHeight()
+                                .background(Color.White.copy(alpha = 0.22f)),
+                        )
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    useController = false
+                                    keepScreenOn = true
+                                    player = overlayPlayer
+                                }
+                            },
+                            update = { view ->
+                                if (view.player !== overlayPlayer) {
+                                    view.player = overlayPlayer
+                                }
+                            },
+                            modifier = Modifier
+                                .weight((1f - snapshot.splitRatio).coerceAtLeast(0.15f))
+                                .fillMaxHeight(),
+                        )
+                    }
+                } else {
+                    // Fullscreen video surface
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = false
+                                keepScreenOn = true
+                                player = mainPlayer
+                            }
+                        },
+                        update = { view ->
+                            if (view.player !== mainPlayer) {
+                                view.player = mainPlayer
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
 
                 if (!isInPipMode) {
                     PlayerGestureLayer(
@@ -500,6 +687,47 @@ private fun PlayerScreenContent(
                         onVolumeChange = setVolumeFraction,
                     )
 
+                    // Draggable split divider handle overlaid on top of the seam
+                    if (isSideBySideActive) {
+                        val handleWidthDp = 24.dp
+                        val handleWidthPx = with(LocalDensity.current) { handleWidthDp.toPx() }
+                        val seamX = (totalWidthPx * snapshot.splitRatio - handleWidthPx / 2f).roundToInt()
+
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(seamX, 0) }
+                                .width(handleWidthDp)
+                                .fillMaxHeight()
+                                .pointerInput(totalWidthPx) {
+                                    detectHorizontalDragGestures { change, dragAmount ->
+                                        change.consume()
+                                        val currentRatio = dualStreamController.state.value.splitRatio
+                                        dualStreamController.setSplitRatio(currentRatio + dragAmount / totalWidthPx)
+                                    }
+                                }
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onDoubleTap = { dualStreamController.resetSplitRatio() },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(5.dp)
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (controlsVisible) {
+                                            Color.White.copy(alpha = 0.85f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.30f)
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+
                     PlayerControlsOverlay(
                         visible = controlsVisible,
                         title = uiState.mediaSource.title,
@@ -521,14 +749,39 @@ private fun PlayerScreenContent(
                         onToggleOrientationClick = onToggleOrientation,
                         onOverlayModalVisibilityChange = { open -> isOverlayModalOpen = open },
                         onAnyInteraction = { interactionToken++ },
+                        canUseSideBySide = canUseSideBySide,
+                        onToggleDualLayout = { dualStreamController.toggleDualLayoutMode() },
                     )
 
-                    if (snapshot.isMiniOverlayVisible && overlayPlayer != null) {
+                    if (!isSideBySideActive && snapshot.isMiniOverlayVisible && overlayPlayer != null) {
                         DraggableDualOverlay(
                             player = overlayPlayer,
                             onSwapClick = { dualStreamController.toggleCameraSwap() },
                             onCloseClick = { dualStreamController.hideMiniOverlay() },
                         )
+                    }
+
+                    // Transient keyboard shortcut OSD pill
+                    AnimatedVisibility(
+                        visible = !keyboardOsdText.isNullOrBlank(),
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 64.dp),
+                    ) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.78f),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = keyboardOsdText.orEmpty(),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                     }
 
                     com.betterbgu.app.ui.theme.AppSnackbarHost(

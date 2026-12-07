@@ -1,0 +1,90 @@
+# Better BGU Mobile — Design System & Adaptive Layout Specification
+
+Single source of truth for visual design tokens, Hebrew/English Bidi rules, interaction patterns, and responsive phone + tablet layouts across Better BGU Mobile.
+
+---
+
+## 1. Visual Tokens & Theme (`ui/theme/`)
+
+### Color System ([`Color.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/Color.kt) & [`Theme.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/Theme.kt))
+- **Brand Palette (Fallback when Dynamic Color is off or API < 31):**
+  - Primary: **BGU Indigo** (`#3949AB` light / `#9FA8DA` dark)
+  - Secondary: **Slate** (`#4F5D75` light / `#B7C4DC` dark)
+  - Tertiary: **Amber** (`#D97706` light / `#FBBF24` dark)
+- **Theme Modes:** `System`, `Light`, `Dark`, plus optional **Pure Black AMOLED** (`background = #000000`, `surface = #000000`, lifted container steps `#0A0A0D → #20232E`) and **Dynamic Color (Material You)** on Android 12+.
+- **Surface Hierarchy (Material 3 Tonal Ladder):**
+  - Page canvas: `background` / `surface`
+  - Standard cards & panels: `surfaceContainerLow`
+  - Nested cards / active sections / rail: `surfaceContainer`
+  - Highlighted controls / placeholders / progress tracks: `surfaceContainerHighest`
+  - Subtle hairline separators: `outlineVariant.copy(alpha = 0.5f)`
+
+### Course Accent Colors ([`CourseAccentColors.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/CourseAccentColors.kt))
+- Persisted per course on `CourseEntity.accentColorHex` (`#RRGGBB` or `null`).
+- Always resolved through `rememberCourseAccent(hex)` to derive accessible `accent`, `container`, and `onContainer` colors for both Light and Dark themes.
+- Applied consistently to:
+  - Top accent strip (`4–5dp`) on course cards (`CoursesScreen`), At-a-Glance card (`CourseHubScreen`), and `CourseSidebar`
+  - Left accent bar (`4dp`) on `StorageManagerScreen` rows
+  - Course name pills on cross-course cards (`AcademicOverviewScreen`, `WatchlistScreen`)
+  - Icon containers / total grade chips inside a course
+
+### Shape & Spacing Scale
+- **Spacing grid:** `4dp` / `8dp` / `10dp` / `12dp` / `16dp` / `24dp`
+- **Corner radii:**
+  - Compact badges / tags: `6dp – 8dp`
+  - Buttons / search fields / snackbars / nested rows: `12dp – 14dp`
+  - Standard cards (`CourseCard`, `AssignmentCard`, `ForumDiscussionCard`, `AnnouncementCard`): `16dp`
+  - Hero / summary cards (`CourseAtAGlanceCard`, `CourseTotalHeroCard`, `StorageSummaryHeroCard`): `18dp`
+  - Status pills & progress tracks: `999dp` (full capsule)
+- **Readable Measure:** Prose, settings, forms, and gradebooks cap at **`760dp`** centered on `Medium` and `Expanded` screens so line lengths stay comfortable.
+
+---
+
+## 2. Hebrew / English Bidi Rules ([`BidiText.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/BidiText.kt))
+
+- The app chrome (`LocalLayoutDirection`) is intentionally locked to **`LayoutDirection.Ltr`** (English UI navigation, icons, and back gestures).
+- **Mandatory Rule:** Every Moodle-sourced text field (course names, teachers, lecture titles, filenames, section headers, assignment titles, announcement/forum subjects & bodies) MUST render via `BidiText` (`TextDirection.Content` + `unicode-bidi` plaintext semantics) so Hebrew strings align naturally right-to-left without scrambling punctuation or mixed numbers (e.g., `"מבני נתונים (202.1.1031)"`).
+
+---
+
+## 3. Micro-Interactions & State Contracts
+
+1. **Zero Initial Empty-State Flash (`isInitialLoading`):**
+   - Every Room-backed `*UiState` MUST include `val isInitialLoading: Boolean = true` (set to `false` on the first real Room `combine` emission).
+   - Screens MUST suppress empty-state placeholders and `"Not synced yet"` labels while `isInitialLoading == true`.
+2. **Upgraded Snackbars ([`AppSnackbarHost.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/AppSnackbarHost.kt)):**
+   - Every `Scaffold` uses `AppSnackbarHost(snackbarHostState)` and `AppSnackbarEffect(...)` (composition-scoped coroutine so immediate state consumption never cancels the active snackbar).
+   - New snackbars immediately replace active ones (never queue), support horizontal swipe-to-dismiss, auto-dismiss info messages in ~2.2s, and provide **1-tap Undo** (~4s) for reversible destructive/hiding actions (Mute Assignment, Watchlist Remove / Mark Watched).
+3. **Pull-to-Refresh & Stale Auto-Sync:**
+   - Course sections silently refresh when opened if `lastSyncedAt` is older than 5 minutes (`CourseSectionSyncRules`), showing cached Room content immediately.
+
+---
+
+## 4. Adaptive Breakpoints (`WindowSizeClass`)
+
+All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo` in [`AdaptiveLayout.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/AdaptiveLayout.kt)), automatically responding to rotation, split-screen, foldables, and Samsung DeX:
+
+| Class | Window Width | Top-Level Chrome | Layout Behavior |
+| :--- | :--- | :--- | :--- |
+| **`Compact`** | `< 600dp` | Bottom `NavigationBar` | Single-column lists, full-screen detail pushes, floating dual-stream video overlay |
+| **`Medium`** | `600dp – 839dp` | Left `NavigationRail` (`80dp`) | 2-col grids (`Courses`, `Watchlist`, `Videos`, `Downloads`), **3×2** `CourseHub` tile grid, centered `760dp` reading/settings |
+| **`Expanded`** | `≥ 840dp` | Left `NavigationRail` (`80dp`) | 2–3 col grids, **Persistent `CourseSidebar`**, **2-pane Master–Detail**, **Split-Screen Dual Video Player** |
+
+### Per-Screen Adaptive Matrix
+
+| Screen | `Compact (< 600dp)` | `Medium (600–839dp)` | `Expanded (≥ 840dp)` |
+| :--- | :--- | :--- | :--- |
+| **Courses** | 1-col list + Bottom bar | 2-col grid + `NavigationRail` | 2-col (`<1000dp`) / 3-col (`≥1000dp`) grid + `NavigationRail` |
+| **Course Entry** | `CourseHub` (2×3 tiles) → `CourseSection` | `CourseHub` (3×2 tiles, centered) → `CourseSection` | **Direct to Course Workspace**: Persistent `CourseSidebar` + Videos (skip hub hop) |
+| **Course Videos** | 1-col list | 2-col grid | `CourseSidebar` (`260dp`) + 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid |
+| **Course Files / Grades** | Full-width 1-col | Centered `760dp` | `CourseSidebar` (`260dp`) + centered `760dp` content |
+| **Course Assignments / Announcements / Single-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | `CourseSidebar` (**auto-collapsed to `72dp` rail on `840–1099dp`**, full `260dp` on `≥1100dp`, toggleable) + **2-Pane `ListDetailPane`** |
+| **Global Deadlines / Notifications / Multi-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | **2-Pane `ListDetailPane`** (`360–400dp` list + live detail pane right) |
+| **Watchlist / Downloads** | 1-col list | 2-col grid | 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid |
+| **Settings / Storage Manager / API Logs** | Full-width 1-col | Centered `760dp` + `NavigationRail` | Centered `760dp` + `NavigationRail` |
+| **Login** | Full-width form | Centered `460dp` elevated card | Centered `460dp` elevated card |
+| **Video Player (Dual-Stream)** | Fullscreen + draggable floating PiP overlay | Split View available in landscape (`≥700dp`) | **Default Side-by-Side Split** (`68%` main / `32%` secondary, draggable `35–80%`, 1-tap toggle to Overlay) + hardware keyboard shortcuts |
+
+### Minimum Pane Width Guardrails
+- No content list or detail pane may ever be narrower than **`320dp`**.
+- When inside a course on `840–1099dp` with a 2-pane section active, the `CourseSidebar` defaults to its slim **`72dp` icon rail** (user can expand/collapse via `«` / `»`), guaranteeing `340dp+` for the list and `420dp+` for the detail pane.

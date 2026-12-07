@@ -82,13 +82,16 @@ fun SettingsScreen(
             )
         },
     ) { innerPadding ->
-        LazyColumn(
+        com.betterbgu.app.ui.theme.ReadableWidthContainer(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
             item(key = "appearance") {
                 SettingsSectionCard(title = "Appearance") {
                     Column(
@@ -500,6 +503,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                 )
             }
+        }
         }
     }
 

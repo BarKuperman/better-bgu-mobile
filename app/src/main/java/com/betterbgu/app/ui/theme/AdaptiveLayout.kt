@@ -1,0 +1,113 @@
+package com.betterbgu.app.ui.theme
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+enum class AppWidthClass {
+    COMPACT,
+    MEDIUM,
+    EXPANDED,
+}
+
+data class AppWindowLayoutInfo(
+    val widthClass: AppWidthClass = AppWidthClass.COMPACT,
+    val widthDp: Int = 400,
+    val heightDp: Int = 800,
+) {
+    val isCompact: Boolean get() = widthClass == AppWidthClass.COMPACT
+    val isMedium: Boolean get() = widthClass == AppWidthClass.MEDIUM
+    val isExpanded: Boolean get() = widthClass == AppWidthClass.EXPANDED
+    val isLandscape: Boolean get() = widthDp > heightDp
+    val useNavigationRail: Boolean get() = AdaptiveLayoutRules.supportsNavigationRail(widthDp)
+    val useTwoPane: Boolean get() = AdaptiveLayoutRules.supportsTwoPane(widthDp)
+    val useCourseWorkspace: Boolean get() = AdaptiveLayoutRules.supportsCourseWorkspace(widthDp)
+}
+
+val LocalWindowLayoutInfo = staticCompositionLocalOf { AppWindowLayoutInfo() }
+
+/**
+ * Pure Kotlin adaptive layout rules (unit-testable, zero Android dependencies).
+ * Breakpoints match Material 3 WindowSizeClass + Better BGU `docs/design.md`.
+ */
+object AdaptiveLayoutRules {
+    const val MEDIUM_MIN_WIDTH_DP = 600
+    const val EXPANDED_MIN_WIDTH_DP = 840
+    const val WIDE_EXPANDED_MIN_WIDTH_DP = 1100
+    const val SPLIT_PLAYER_MIN_WIDTH_DP = 700
+
+    fun widthClassFor(widthDp: Int): AppWidthClass = when {
+        widthDp >= EXPANDED_MIN_WIDTH_DP -> AppWidthClass.EXPANDED
+        widthDp >= MEDIUM_MIN_WIDTH_DP -> AppWidthClass.MEDIUM
+        else -> AppWidthClass.COMPACT
+    }
+
+    fun supportsNavigationRail(widthDp: Int): Boolean = widthDp >= MEDIUM_MIN_WIDTH_DP
+
+    fun supportsTwoPane(widthDp: Int): Boolean = widthDp >= EXPANDED_MIN_WIDTH_DP
+
+    fun supportsCourseWorkspace(widthDp: Int): Boolean = widthDp >= EXPANDED_MIN_WIDTH_DP
+
+    /**
+     * Inside a course on 840-1099dp screens, auto-collapse the Course Sidebar to a 72dp rail
+     * whenever a 2-pane section (Assignments / Announcements / single-forum) is active so
+     * list and detail panes never squeeze below 320dp.
+     */
+    fun shouldAutoCollapseCourseSidebar(widthDp: Int, isTwoPaneSection: Boolean): Boolean {
+        return widthDp in EXPANDED_MIN_WIDTH_DP until WIDE_EXPANDED_MIN_WIDTH_DP && isTwoPaneSection
+    }
+
+    fun courseGridColumns(widthDp: Int): Int = when {
+        widthDp >= 1000 -> 3
+        widthDp >= MEDIUM_MIN_WIDTH_DP -> 2
+        else -> 1
+    }
+
+    fun videoGridColumns(widthDp: Int): Int = when {
+        widthDp >= WIDE_EXPANDED_MIN_WIDTH_DP -> 3
+        widthDp >= MEDIUM_MIN_WIDTH_DP -> 2
+        else -> 1
+    }
+
+    fun courseHubTileColumns(widthDp: Int): Int = if (widthDp >= MEDIUM_MIN_WIDTH_DP) 3 else 2
+
+    fun downloadsGridColumns(widthDp: Int): Int = if (widthDp >= MEDIUM_MIN_WIDTH_DP) 2 else 1
+
+    fun shouldDefaultSplitVideoPlayer(widthDp: Int, isLandscape: Boolean): Boolean {
+        return widthDp >= SPLIT_PLAYER_MIN_WIDTH_DP && isLandscape
+    }
+
+    fun listPaneWidthDp(availableWidthDp: Int): Int {
+        return (availableWidthDp * 0.40f).toInt().coerceIn(330, 410)
+    }
+}
+
+/**
+ * Centers content horizontally and caps its maximum width (default 760dp per `docs/design.md`)
+ * so reading, settings, and form screens stay comfortable on tablets without stretching edge-to-edge.
+ */
+@Composable
+fun ReadableWidthContainer(
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 760.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = maxWidth),
+            content = content,
+        )
+    }
+}

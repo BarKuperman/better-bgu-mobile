@@ -9,16 +9,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.notifications.AnnouncementSyncWorker
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.ui.navigation.AppNavHost
 import com.betterbgu.app.ui.navigation.DeepLinkRequest
+import com.betterbgu.app.ui.theme.AppWidthClass
+import com.betterbgu.app.ui.theme.AppWindowLayoutInfo
 import com.betterbgu.app.ui.theme.BetterBguTheme
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 
 class MainActivity : ComponentActivity() {
 
@@ -28,6 +38,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { /* Best-effort permission for download & announcement notifications on Android 13+ */ }
 
+    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -39,13 +50,30 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by appContainer.settingsRepository.settingsFlow
                 .collectAsStateWithLifecycle(initialValue = AppSettings())
+            val windowSizeClass = calculateWindowSizeClass(this)
 
             BetterBguTheme(settings = settings) {
-                AppNavHost(
-                    appContainer = appContainer,
-                    pendingDeepLink = pendingDeepLink,
-                    onDeepLinkConsumed = { pendingDeepLink = null },
-                )
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val widthDp = maxWidth.value.toInt().coerceAtLeast(1)
+                    val heightDp = maxHeight.value.toInt().coerceAtLeast(1)
+                    val widthClass = when (windowSizeClass.widthSizeClass) {
+                        WindowWidthSizeClass.Expanded -> AppWidthClass.EXPANDED
+                        WindowWidthSizeClass.Medium -> AppWidthClass.MEDIUM
+                        else -> AppWidthClass.COMPACT
+                    }
+                    val layoutInfo = AppWindowLayoutInfo(
+                        widthClass = widthClass,
+                        widthDp = widthDp,
+                        heightDp = heightDp,
+                    )
+                    CompositionLocalProvider(LocalWindowLayoutInfo provides layoutInfo) {
+                        AppNavHost(
+                            appContainer = appContainer,
+                            pendingDeepLink = pendingDeepLink,
+                            onDeepLinkConsumed = { pendingDeepLink = null },
+                        )
+                    }
+                }
             }
         }
     }

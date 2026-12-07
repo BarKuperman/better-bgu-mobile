@@ -31,6 +31,11 @@ import okhttp3.OkHttpClient
 import kotlin.math.abs
 import kotlin.math.max
 
+enum class DualStreamLayoutMode {
+    OVERLAY,
+    SIDE_BY_SIDE,
+}
+
 data class PlaybackSnapshot(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
@@ -44,9 +49,17 @@ data class PlaybackSnapshot(
     val hasDualStream: Boolean = false,
     val isDualActiveInMain: Boolean = false,
     val isMiniOverlayVisible: Boolean = false,
+    val dualLayoutMode: DualStreamLayoutMode = DualStreamLayoutMode.OVERLAY,
+    val splitRatio: Float = DEFAULT_SPLIT_RATIO,
     val selectedSubtitleLanguage: String? = null,
     val videoAspectRatio: Rational = Rational(16, 9),
-)
+) {
+    companion object {
+        const val DEFAULT_SPLIT_RATIO = 0.68f
+        const val MIN_SPLIT_RATIO = 0.35f
+        const val MAX_SPLIT_RATIO = 0.80f
+    }
+}
 
 /**
  * Manages the primary ExoPlayer (`#player-base`, owns audio, clock, speed, captions, progress)
@@ -154,6 +167,7 @@ class DualStreamController(
         defaultSpeed: Float,
         captionsDefault: Boolean,
         audioBoostPercent: Int,
+        defaultSideBySide: Boolean = false,
     ) {
         dualUri = mediaSource.dualUri
         dualIsHls = mediaSource.isHls && !mediaSource.isOfflineDual
@@ -195,13 +209,26 @@ class DualStreamController(
         setAudioBoost(audioBoostPercent)
         attachLoudnessEnhancer(primaryPlayer.audioSessionId)
 
+        val hasDual = mediaSource.dualUri != null
+        val initialLayoutMode = if (hasDual && defaultSideBySide) {
+            ensureSecondaryPlayerCreated()
+            DualStreamLayoutMode.SIDE_BY_SIDE
+        } else {
+            DualStreamLayoutMode.OVERLAY
+        }
+
         _state.update {
             it.copy(
                 playbackSpeed = baseSpeed,
-                hasDualStream = mediaSource.dualUri != null,
+                hasDualStream = hasDual,
+                dualLayoutMode = initialLayoutMode,
+                isMiniOverlayVisible = false,
                 selectedSubtitleLanguage = defaultSubLang,
                 audioBoostPercent = audioBoostPercent,
             )
+        }
+        if (initialLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE) {
+            syncSecondaryState(forceSeek = true)
         }
     }
 
@@ -258,13 +285,61 @@ class DualStreamController(
     }
 
     /**
-     * Switches which stream fills the full screen while keeping primary audio continuous.
+     * Switches which stream fills the full screen (or main split pane) while keeping primary audio continuous.
      */
     fun toggleCameraSwap() {
         if (dualUri == null) return
         ensureSecondaryPlayerCreated()
         _state.update { it.copy(isDualActiveInMain = !it.isDualActiveInMain) }
         syncSecondaryState(forceSeek = true)
+    }
+
+    /**
+     * Toggles between Tablet Side-by-Side split layout and Floating Overlay layout for dual streams.
+     */
+    fun toggleDualLayoutMode() {
+        if (dualUri == null) return
+        val nextMode = if (_state.value.dualLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE) {
+            DualStreamLayoutMode.OVERLAY
+        } else {
+            DualStreamLayoutMode.SIDE_BY_SIDE
+        }
+        setDualLayoutMode(nextMode)
+    }
+
+    fun setDualLayoutMode(mode: DualStreamLayoutMode) {
+        if (dualUri == null) return
+        if (mode == DualStreamLayoutMode.SIDE_BY_SIDE) {
+            ensureSecondaryPlayerCreated()
+            _state.update {
+                it.copy(
+                    dualLayoutMode = DualStreamLayoutMode.SIDE_BY_SIDE,
+                    isMiniOverlayVisible = false,
+                )
+            }
+            syncSecondaryState(forceSeek = true)
+        } else {
+            ensureSecondaryPlayerCreated()
+            _state.update {
+                it.copy(
+                    dualLayoutMode = DualStreamLayoutMode.OVERLAY,
+                    isMiniOverlayVisible = true,
+                )
+            }
+            syncSecondaryState(forceSeek = true)
+        }
+    }
+
+    fun setSplitRatio(ratio: Float) {
+        val clamped = ratio.coerceIn(
+            PlaybackSnapshot.MIN_SPLIT_RATIO,
+            PlaybackSnapshot.MAX_SPLIT_RATIO,
+        )
+        _state.update { it.copy(splitRatio = clamped) }
+    }
+
+    fun resetSplitRatio() {
+        _state.update { it.copy(splitRatio = PlaybackSnapshot.DEFAULT_SPLIT_RATIO) }
     }
 
     /**
@@ -276,7 +351,12 @@ class DualStreamController(
         if (nextVisible) {
             ensureSecondaryPlayerCreated()
         }
-        _state.update { it.copy(isMiniOverlayVisible = nextVisible) }
+        _state.update {
+            it.copy(
+                dualLayoutMode = DualStreamLayoutMode.OVERLAY,
+                isMiniOverlayVisible = nextVisible,
+            )
+        }
         syncSecondaryState(forceSeek = nextVisible)
     }
 
@@ -288,6 +368,18 @@ class DualStreamController(
     fun selectSubtitleLanguage(srclang: String?) {
         applySubtitlePreference(srclang)
         _state.update { it.copy(selectedSubtitleLanguage = srclang) }
+    }
+
+    fun toggleCaptions(availableLanguages: List<String>): Boolean {
+        val current = _state.value.selectedSubtitleLanguage
+        return if (current != null) {
+            selectSubtitleLanguage(null)
+            false
+        } else {
+            val first = availableLanguages.firstOrNull() ?: return false
+            selectSubtitleLanguage(first)
+            true
+        }
     }
 
     private fun applySubtitlePreference(srclang: String?) {
@@ -339,7 +431,8 @@ class DualStreamController(
 
     private fun pauseSecondaryIfUnused() {
         val st = _state.value
-        if (!st.isDualActiveInMain && !st.isMiniOverlayVisible) {
+        val splitActive = st.hasDualStream && st.dualLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE
+        if (!st.isDualActiveInMain && !st.isMiniOverlayVisible && !splitActive) {
             _secondaryPlayer?.playWhenReady = false
         }
     }
@@ -350,7 +443,8 @@ class DualStreamController(
     private fun syncSecondaryState(forceSeek: Boolean) {
         val secondary = _secondaryPlayer ?: return
         val st = _state.value
-        val secondaryVisible = st.isDualActiveInMain || st.isMiniOverlayVisible
+        val splitActive = st.hasDualStream && st.dualLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE
+        val secondaryVisible = st.isDualActiveInMain || st.isMiniOverlayVisible || splitActive
         if (!secondaryVisible) {
             secondary.playWhenReady = false
             return

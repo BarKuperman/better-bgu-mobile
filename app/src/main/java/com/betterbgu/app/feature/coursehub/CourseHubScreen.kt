@@ -148,78 +148,85 @@ fun CourseHubScreen(
             if (uiState.isInitialLoading) {
                 Box(modifier = Modifier.fillMaxSize())
             } else {
-                LazyColumn(
+                val layoutInfo = com.betterbgu.app.ui.theme.LocalWindowLayoutInfo.current
+                val tileCols = com.betterbgu.app.ui.theme.AdaptiveLayoutRules.courseHubTileColumns(layoutInfo.widthDp)
+                com.betterbgu.app.ui.theme.ReadableWidthContainer(
+                    maxWidth = 900.dp,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (!uiState.errorMessage.isNullOrBlank()) {
-                        item(key = "error") {
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = uiState.errorMessage.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(onClick = viewModel::dismissError) {
-                                        Text("Dismiss")
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Course header & at-a-glance summary card
-                    item(key = "summary_card") {
-                        CourseAtAGlanceCard(
-                            courseName = courseName,
-                            teachers = course?.teachers.orEmpty(),
-                            courseAccent = courseAccent,
-                            gradeSummaryText = uiState.gradeSummaryText,
-                            nextDue = uiState.nextDueAssignment,
-                            lastSyncedAtMs = uiState.lastSyncedAtMs,
-                            onOpenGrades = { onOpenSection(CourseSection.GRADES) },
-                            onOpenNextDue = { assignId -> onOpenAssignment(assignId) },
-                        )
-                    }
-
-                    // 2x3 Material 3 tonal tile grid for all 6 course sections
-                    item(key = "section_grid") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            uiState.tiles.chunked(2).forEach { rowTiles ->
-                                Row(
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (!uiState.errorMessage.isNullOrBlank()) {
+                            item(key = "error") {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    rowTiles.forEach { tile ->
-                                        CourseHubTile(
-                                            tile = tile,
-                                            courseAccent = courseAccent,
-                                            onClick = { onOpenSection(tile.section) },
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = uiState.errorMessage.orEmpty(),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
                                             modifier = Modifier.weight(1f),
                                         )
-                                    }
-                                    if (rowTiles.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
+                                        TextButton(onClick = viewModel::dismissError) {
+                                            Text("Dismiss")
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                        // Course header & at-a-glance summary card
+                        item(key = "summary_card") {
+                            CourseAtAGlanceCard(
+                                courseName = courseName,
+                                teachers = course?.teachers.orEmpty(),
+                                courseAccent = courseAccent,
+                                gradeSummaryText = uiState.gradeSummaryText,
+                                nextDue = uiState.nextDueAssignment,
+                                lastSyncedAtMs = uiState.lastSyncedAtMs,
+                                onOpenGrades = { onOpenSection(CourseSection.GRADES) },
+                                onOpenNextDue = { assignId -> onOpenAssignment(assignId) },
+                            )
+                        }
+
+                        // Adaptive 2x3 (Compact) or 3x2 (Medium+) Material 3 tonal tile grid
+                        item(key = "section_grid") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                uiState.tiles.chunked(tileCols).forEach { rowTiles ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        rowTiles.forEach { tile ->
+                                            CourseHubTile(
+                                                tile = tile,
+                                                courseAccent = courseAccent,
+                                                onClick = { onOpenSection(tile.section) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        repeat(tileCols - rowTiles.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item { Spacer(modifier = Modifier.height(16.dp)) }
+                    }
                 }
             }
         }
