@@ -34,21 +34,21 @@ Larger upcoming features planned for Better BGU Mobile.
 ---
 
 ## 3. 1-Tap Add to Calendar
-- [ ] **Single Deadline Export:** Add an **"Add to Calendar"** action on `AssignmentDetailScreen` (and future Quiz Detail screen) that opens the device's calendar app (`Intent.ACTION_INSERT` on `CalendarContract.Events.CONTENT_URI`) pre-filled with the course name, assignment title, effective due date/time, and Moodle link.
-- [ ] **Batch Export Upcoming Deadlines:** Add a **"Export Upcoming to Calendar"** option on the global `Deadlines` screen generating a standard `.ics` file (shared via `FileProvider`) so all upcoming deadlines can be imported into Google Calendar / Outlook / Apple Calendar in one tap.
+- [x] **Single Deadline Export:** Add an **"Add to Calendar"** action on `AssignmentDetailScreen` (and future Quiz Detail screen) that opens the device's calendar app (`Intent.ACTION_INSERT` on `CalendarContract.Events.CONTENT_URI`) pre-filled with the course name, assignment title, effective due date/time, and Moodle link.
+- [x] **Batch Export Upcoming Deadlines:** Add a **"Export Upcoming to Calendar"** option on the global `Deadlines` screen generating a standard `.ics` file (shared via `FileProvider`) so all upcoming deadlines can be imported into Google Calendar / Outlook / Apple Calendar in one tap.
 
 ---
 
 ## 4. Picture-in-Picture (PiP) & Background Audio
-- [ ] **Picture-in-Picture (PiP) Mode:** Enable `android:supportsPictureInPicture="true"` on `PlayerActivity` with play/pause and seek `RemoteAction` controls so students can keep a lecture floating while browsing course PDFs/slides or switching apps.
+- [x] **Picture-in-Picture (PiP) Mode:** Enable `android:supportsPictureInPicture="true"` on `PlayerActivity` with play/pause and seek `RemoteAction` controls so students can keep a lecture floating while browsing course PDFs/slides or switching apps.
 - [ ] **Background Audio Playback:** Support continuing lecture audio with the screen locked via a Media3 `MediaSessionService` + lock-screen/notification playback controls (play/pause, ±10s, playback speed), with a toggle in Player / Settings.
 
 ---
 
 ## 5. Storage Manager (Per-Course Space Breakdown & Cleanup)
-- [ ] **Entry Point in Settings:** Add a **"Storage & Offline Data"** button in `SettingsScreen` opening a dedicated Storage Manager screen/menu.
-- [ ] **Per-Course Breakdown:** List every course currently occupying disk space with exact size (combining downloaded lecture videos, offline course files/PDFs, and cached attachments) plus total app offline usage.
-- [ ] **Cleanup Actions:**
+- [x] **Entry Point in Settings:** Add a **"Storage & Offline Data"** button in `SettingsScreen` opening a dedicated Storage Manager screen/menu.
+- [x] **Per-Course Breakdown:** List every course currently occupying disk space with exact size (combining downloaded lecture videos, offline course files/PDFs, and cached attachments) plus total app offline usage.
+- [x] **Cleanup Actions:**
   - Delete all offline files/videos for a **specific course** (with confirmation showing how much space will be freed).
   - **"Delete All"** button to clear offline downloads across all courses at once.
   - Optional quick action to delete downloaded videos already marked as watched.

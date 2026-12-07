@@ -3,6 +3,9 @@
     <cache-path
         name="announcement_attachments"
         path="announcement_attachments/" />
+    <cache-path
+        name="calendar_exports"
+        path="calendar_exports/" />
     <files-path
         name="course_files"
         path="course_files/" />

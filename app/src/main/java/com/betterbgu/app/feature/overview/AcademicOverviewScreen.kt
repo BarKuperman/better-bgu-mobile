@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,9 +58,14 @@ fun AcademicOverviewScreen(
     onOpenAssignment: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
+
+    val hasExportableUpcoming = remember(uiState.dueSoon, uiState.upcoming) {
+        (uiState.dueSoon + uiState.upcoming).any { it.entity.effectiveDueDateMs > 0L }
+    }
 
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
@@ -71,6 +78,14 @@ fun AcademicOverviewScreen(
                     }
                 },
                 actions = {
+                    if (hasExportableUpcoming) {
+                        IconButton(onClick = { viewModel.exportUpcomingToCalendar(context) }) {
+                            Icon(
+                                imageVector = Icons.Outlined.EventAvailable,
+                                contentDescription = "Export upcoming deadlines to calendar",
+                            )
+                        }
+                    }
                     IconButton(onClick = viewModel::refreshDeadlines) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Refresh deadlines")
                     }

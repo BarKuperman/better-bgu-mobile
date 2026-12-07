@@ -94,6 +94,7 @@ private object Routes {
     const val WATCHLIST = "watchlist"
     const val ALL_ANNOUNCEMENTS = "all_announcements?tab={tab}"
     const val ACADEMIC_OVERVIEW = "academic_overview"
+    const val STORAGE_MANAGER = "storage_manager"
     const val API_ERROR_LOGS = "api_error_logs"
     const val COURSE_HUB = "course/{courseId}"
     const val COURSE_SECTION = "course/{courseId}/section/{section}"
@@ -760,12 +761,29 @@ fun AppNavHost(
                         notificationScheduler = appContainer.announcementNotificationScheduler,
                         assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
                         courseFileManager = appContainer.courseFileManager,
+                        downloadCoordinator = appContainer.downloadCoordinator,
+                        storageManager = appContainer.storageManager,
                     ),
                 )
                 SettingsScreen(
                     viewModel = settingsVm,
+                    onOpenStorageManager = { navController.navigate(Routes.STORAGE_MANAGER) },
                     onOpenApiErrorLogs = { navController.navigate(Routes.API_ERROR_LOGS) },
                     onSignedOut = { isAuthenticated = false },
+                )
+            }
+
+            composable(Routes.STORAGE_MANAGER) {
+                val storageVm: com.betterbgu.app.feature.settings.StorageManagerViewModel = viewModel(
+                    factory = com.betterbgu.app.feature.settings.StorageManagerViewModel.Factory(
+                        repository = appContainer.repository,
+                        downloadCoordinator = appContainer.downloadCoordinator,
+                        storageManager = appContainer.storageManager,
+                    ),
+                )
+                com.betterbgu.app.feature.settings.StorageManagerScreen(
+                    viewModel = storageVm,
+                    onNavigateBack = { navController.popBackStack() },
                 )
             }
 
@@ -781,6 +799,8 @@ fun AppNavHost(
                         notificationScheduler = appContainer.announcementNotificationScheduler,
                         assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
                         courseFileManager = appContainer.courseFileManager,
+                        downloadCoordinator = appContainer.downloadCoordinator,
+                        storageManager = appContainer.storageManager,
                     ),
                 )
                 val uiState by settingsVm.uiState.collectAsStateWithLifecycle()

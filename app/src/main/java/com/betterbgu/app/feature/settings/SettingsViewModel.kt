@@ -28,6 +28,7 @@ data class SettingsUiState(
     val username: String? = null,
     val isSigningOut: Boolean = false,
     val apiErrorLogs: List<ApiErrorLogEntity> = emptyList(),
+    val totalOfflineBytes: Long = 0L,
 ) {
     val apiErrorCount: Int get() = apiErrorLogs.size
 }
@@ -42,22 +43,38 @@ class SettingsViewModel(
     private val notificationScheduler: AnnouncementNotificationScheduler,
     private val assignmentReminderScheduler: AssignmentReminderScheduler,
     private val courseFileManager: com.betterbgu.app.core.files.CourseFileManager,
+    private val downloadCoordinator: com.betterbgu.app.core.download.DownloadCoordinator,
+    private val storageManager: com.betterbgu.app.core.storage.AppStorageManager,
 ) : ViewModel() {
 
     private val username = MutableStateFlow<String?>(null)
     private val isSigningOut = MutableStateFlow(false)
+
+    private val offlineBytesFlow = combine(
+        downloadCoordinator.observeAllDownloads(),
+        repository.observeDownloadedCourseFiles(),
+    ) { downloads, files ->
+        storageManager.measureOverview(
+            courses = emptyList(),
+            downloads = downloads,
+            downloadedFiles = files,
+            watchedLectureIds = emptySet(),
+        ).totalOfflineBytes
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsRepository.settingsFlow,
         username,
         isSigningOut,
         apiErrorLogger.observeLogs(),
-    ) { settings, user, signingOut, logs ->
+        offlineBytesFlow,
+    ) { settings, user, signingOut, logs, offlineBytes ->
         SettingsUiState(
             settings = settings,
             username = user,
             isSigningOut = signingOut,
             apiErrorLogs = logs,
+            totalOfflineBytes = offlineBytes,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -201,6 +218,8 @@ class SettingsViewModel(
         private val notificationScheduler: AnnouncementNotificationScheduler,
         private val assignmentReminderScheduler: AssignmentReminderScheduler,
         private val courseFileManager: com.betterbgu.app.core.files.CourseFileManager,
+        private val downloadCoordinator: com.betterbgu.app.core.download.DownloadCoordinator,
+        private val storageManager: com.betterbgu.app.core.storage.AppStorageManager,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -214,6 +233,8 @@ class SettingsViewModel(
                 notificationScheduler = notificationScheduler,
                 assignmentReminderScheduler = assignmentReminderScheduler,
                 courseFileManager = courseFileManager,
+                downloadCoordinator = downloadCoordinator,
+                storageManager = storageManager,
             ) as T
         }
     }

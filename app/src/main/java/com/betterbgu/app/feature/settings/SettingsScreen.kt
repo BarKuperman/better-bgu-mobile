@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +66,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    onOpenStorageManager: () -> Unit,
     onOpenApiErrorLogs: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
@@ -411,7 +413,7 @@ fun SettingsScreen(
             }
 
             item(key = "downloads") {
-                SettingsSectionCard(title = "Downloads") {
+                SettingsSectionCard(title = "Downloads & Storage") {
                     ListItem(
                         headlineContent = { Text("Wi-Fi Only Downloads") },
                         supportingContent = { Text("Ask before downloading lectures over mobile data") },
@@ -422,6 +424,23 @@ fun SettingsScreen(
                                 onCheckedChange = viewModel::setWifiOnlyDownloads,
                             )
                         },
+                    )
+                    ListItem(
+                        headlineContent = { Text("Storage & Offline Data") },
+                        supportingContent = {
+                            Text(
+                                if (uiState.totalOfflineBytes > 0L) {
+                                    "${com.betterbgu.app.core.storage.formatStorageBytes(uiState.totalOfflineBytes)} used · Manage per-course downloads"
+                                } else {
+                                    "Manage per-course offline videos, files & cache"
+                                },
+                            )
+                        },
+                        leadingContent = { Icon(Icons.Outlined.Storage, contentDescription = null) },
+                        trailingContent = {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable(onClick = onOpenStorageManager),
                     )
                 }
             }

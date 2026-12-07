@@ -198,6 +198,9 @@ class MoodleRepository(
     fun observeWatchlistItems(): Flow<List<WatchlistVideoItem>> =
         watchlistDao.observeAllItems()
 
+    fun observeWatchedLectureIds(): Flow<List<Long>> =
+        watchProgressDao.observeWatchedLectureIds()
+
     fun observeWatchlistCount(): Flow<Int> =
         watchlistDao.observeTotalCount()
 

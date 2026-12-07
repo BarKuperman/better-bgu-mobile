@@ -217,8 +217,23 @@ class CourseFileManager(
         )
     }
 
+    fun rootDir(): File = File(context.filesDir, ROOT_DIR_NAME)
+
+    suspend fun deleteOfflineFilesForCourse(courseId: Long) = withContext(Dispatchers.IO) {
+        val courseDir = File(rootDir(), courseId.toString())
+        if (courseDir.exists()) {
+            courseDir.deleteRecursively()
+        }
+        courseFileDao.resetDownloadStateForCourse(courseId)
+    }
+
+    suspend fun deleteAllOfflineFilesAndResetState() = withContext(Dispatchers.IO) {
+        clearAllOfflineFiles()
+        courseFileDao.resetAllDownloadStates()
+    }
+
     suspend fun clearAllOfflineFiles() = withContext(Dispatchers.IO) {
-        val rootDir = File(context.filesDir, ROOT_DIR_NAME)
+        val rootDir = rootDir()
         if (rootDir.exists()) {
             rootDir.deleteRecursively()
         }

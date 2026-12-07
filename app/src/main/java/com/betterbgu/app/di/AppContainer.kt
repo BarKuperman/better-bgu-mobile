@@ -151,4 +151,12 @@ class AppContainer(context: Context) {
             mediaStoreExporter = mediaStoreExporter,
         )
     }
+
+    val storageManager: com.betterbgu.app.core.storage.AppStorageManager by lazy {
+        com.betterbgu.app.core.storage.AppStorageManager(
+            context = appContext,
+            downloadCoordinator = downloadCoordinator,
+            courseFileManager = courseFileManager,
+        )
+    }
 }

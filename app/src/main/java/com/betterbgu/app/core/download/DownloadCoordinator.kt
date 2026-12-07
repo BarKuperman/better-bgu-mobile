@@ -31,6 +31,8 @@ class DownloadCoordinator(
 ) {
     private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
 
+    fun observeAllDownloads(): Flow<List<DownloadEntity>> = downloadDao.observeAllDownloads()
+
     fun observeActiveQueue(): Flow<List<DownloadEntity>> = downloadDao.observeActiveQueue()
 
     fun observeCompletedDownloads(): Flow<List<DownloadEntity>> = downloadDao.observeCompletedDownloads()
@@ -211,6 +213,47 @@ class DownloadCoordinator(
                 File(sub.localPath).delete()
             }
         }
+    }
+
+    suspend fun deleteDownloadsForCourse(courseId: Long) {
+        val entries = downloadDao.getDownloadsForCourseOnce(courseId)
+        for (entry in entries) {
+            workManager.cancelUniqueWork(LectureDownloadWorker.workName(entry.downloadKey))
+            entry.localFilePath?.let { path ->
+                runCatching { File(path).delete() }
+            }
+            LectureDownloadWorker.parseLocalSubtitles(entry.subtitlePathsJson).forEach { sub ->
+                runCatching { File(sub.localPath).delete() }
+            }
+            downloadDao.deleteByKey(entry.downloadKey)
+        }
+        val courseDir = File(DownloadPaths.rootDir(context), courseId.toString())
+        if (courseDir.exists()) {
+            runCatching { courseDir.deleteRecursively() }
+        }
+    }
+
+    suspend fun deleteWatchedCompletedDownloads(watchedLectureIds: Set<Long>): Int {
+        if (watchedLectureIds.isEmpty()) return 0
+        val targets = downloadDao.getAllDownloadsOnce()
+            .filter { it.status == DownloadStatus.COMPLETED && it.lectureId in watchedLectureIds }
+        for (entry in targets) {
+            deleteDownload(entry.downloadKey)
+        }
+        return targets.size
+    }
+
+    suspend fun deleteAllDownloads() {
+        val all = downloadDao.getAllDownloadsOnce()
+        for (entry in all) {
+            workManager.cancelUniqueWork(LectureDownloadWorker.workName(entry.downloadKey))
+        }
+        val rootDir = DownloadPaths.rootDir(context)
+        if (rootDir.exists()) {
+            runCatching { rootDir.deleteRecursively() }
+        }
+        DownloadPaths.ensureNomedia(context)
+        downloadDao.clearAll()
     }
 
     private fun buildWorkRequest(downloadKey: String, allowMetered: Boolean) =

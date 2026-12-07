@@ -124,6 +124,18 @@ class AssignmentDetailViewModel(
         }
     }
 
+    fun addToCalendar(activityContext: Context) {
+        val current = uiState.value.assignment ?: return
+        com.betterbgu.app.core.calendar.CalendarExportHelper.openInsertEventIntent(
+            activityContext = activityContext,
+            assignment = current,
+        ).onFailure { err ->
+            _ui.update {
+                it.copy(snackbarEvent = AppSnackbarEvent(err.message ?: "Could not open calendar app"))
+            }
+        }
+    }
+
     fun consumeSnackbar() {
         _ui.update { it.copy(snackbarEvent = null) }
     }

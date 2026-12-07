@@ -134,6 +134,9 @@ interface WatchProgressDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(progress: WatchProgressEntity)
 
+    @Query("SELECT lectureId FROM watch_progress WHERE isWatched = 1")
+    fun observeWatchedLectureIds(): Flow<List<Long>>
+
     @Query("DELETE FROM watch_progress")
     suspend fun clearAll()
 }
@@ -153,6 +156,12 @@ interface DownloadDao {
 
     @Query("SELECT * FROM downloads WHERE courseId = :courseId")
     fun observeDownloadsForCourse(courseId: Long): Flow<List<DownloadEntity>>
+
+    @Query("SELECT * FROM downloads WHERE courseId = :courseId")
+    suspend fun getDownloadsForCourseOnce(courseId: Long): List<DownloadEntity>
+
+    @Query("SELECT * FROM downloads")
+    suspend fun getAllDownloadsOnce(): List<DownloadEntity>
 
     @Query("SELECT * FROM downloads WHERE lectureId = :lectureId")
     suspend fun getDownloadsForLecture(lectureId: Long): List<DownloadEntity>
@@ -357,6 +366,27 @@ interface CourseFileDao {
         downloadStatus: String,
         fileSizeBytes: Long,
     )
+
+    @Query(
+        """
+        UPDATE course_files
+        SET localPath = NULL,
+            downloadedModifiedAtMs = 0,
+            downloadStatus = 'NOT_DOWNLOADED'
+        WHERE courseId = :courseId
+        """,
+    )
+    suspend fun resetDownloadStateForCourse(courseId: Long)
+
+    @Query(
+        """
+        UPDATE course_files
+        SET localPath = NULL,
+            downloadedModifiedAtMs = 0,
+            downloadStatus = 'NOT_DOWNLOADED'
+        """,
+    )
+    suspend fun resetAllDownloadStates()
 
     @Query("DELETE FROM course_files WHERE courseId = :courseId AND id IN (:ids)")
     suspend fun deleteByIds(courseId: Long, ids: List<String>)

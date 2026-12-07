@@ -225,6 +225,40 @@ class AcademicOverviewViewModel(
         }
     }
 
+    fun exportUpcomingToCalendar(activityContext: android.content.Context) {
+        val state = uiState.value
+        val candidates = (state.dueSoon + state.upcoming).map { it.entity }
+        viewModelScope.launch {
+            val reminderHours = settingsRepository.currentSettings().assignmentReminderHoursBefore
+            com.betterbgu.app.core.calendar.CalendarExportHelper.exportAndShareIcs(
+                activityContext = activityContext,
+                assignments = candidates,
+                reminderHoursBefore = reminderHours,
+            ).fold(
+                onSuccess = { count ->
+                    _ui.update {
+                        it.copy(
+                            snackbarEvent = AppSnackbarEvent(
+                                if (count == 0) {
+                                    "No upcoming deadlines with due dates to export"
+                                } else {
+                                    "Exported $count upcoming deadline(s)"
+                                },
+                            ),
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _ui.update {
+                        it.copy(
+                            snackbarEvent = AppSnackbarEvent(err.message ?: "Failed to export deadlines"),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
     fun consumeSnackbar() {
         _ui.update { it.copy(snackbarEvent = null) }
     }
