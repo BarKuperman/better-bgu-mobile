@@ -1,6 +1,8 @@
 package com.betterbgu.app.feature.coursehub
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +72,7 @@ fun CourseSidebar(
 ) {
     val sidebarWidth by animateDpAsState(
         targetValue = if (isCollapsed) 72.dp else 260.dp,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "course_sidebar_width",
     )
     val course = hubState.course
@@ -96,32 +99,38 @@ fun CourseSidebar(
                 )
             }
 
-            if (isCollapsed) {
-                CollapsedCourseSidebarContent(
-                    hubState = hubState,
-                    activeSection = activeSection,
-                    accentContainer = courseAccent?.container,
-                    accentOnContainer = courseAccent?.onContainer,
-                    onNavigateBack = onNavigateBack,
-                    onExpand = onToggleCollapsed,
-                    onSelectSection = onSelectSection,
-                    onRefreshAll = onRefreshAll,
-                )
-            } else {
-                ExpandedCourseSidebarContent(
-                    hubState = hubState,
-                    courseName = courseName,
-                    shortname = course?.shortname,
-                    activeSection = activeSection,
-                    courseAccent = courseAccent,
-                    onNavigateBack = onNavigateBack,
-                    onCollapse = onToggleCollapsed,
-                    onSelectSection = onSelectSection,
-                    onOpenNextDueAssignment = onOpenNextDueAssignment,
-                    onOpenAccentPicker = onOpenAccentPicker,
-                    onRefreshAll = onRefreshAll,
-                    onOpenInMoodle = onOpenInMoodle,
-                )
+            androidx.compose.animation.Crossfade(
+                targetState = isCollapsed,
+                animationSpec = tween(durationMillis = 160),
+                label = "course_sidebar_content",
+            ) { collapsed ->
+                if (collapsed) {
+                    CollapsedCourseSidebarContent(
+                        hubState = hubState,
+                        activeSection = activeSection,
+                        accentContainer = courseAccent?.container,
+                        accentOnContainer = courseAccent?.onContainer,
+                        onNavigateBack = onNavigateBack,
+                        onExpand = onToggleCollapsed,
+                        onSelectSection = onSelectSection,
+                        onRefreshAll = onRefreshAll,
+                    )
+                } else {
+                    ExpandedCourseSidebarContent(
+                        hubState = hubState,
+                        courseName = courseName,
+                        shortname = course?.shortname,
+                        activeSection = activeSection,
+                        courseAccent = courseAccent,
+                        onNavigateBack = onNavigateBack,
+                        onCollapse = onToggleCollapsed,
+                        onSelectSection = onSelectSection,
+                        onOpenNextDueAssignment = onOpenNextDueAssignment,
+                        onOpenAccentPicker = onOpenAccentPicker,
+                        onRefreshAll = onRefreshAll,
+                        onOpenInMoodle = onOpenInMoodle,
+                    )
+                }
             }
         }
     }

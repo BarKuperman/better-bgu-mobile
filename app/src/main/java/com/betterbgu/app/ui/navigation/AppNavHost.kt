@@ -1,5 +1,6 @@
 package com.betterbgu.app.ui.navigation
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,12 +51,9 @@ import androidx.compose.ui.unit.dp
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.betterbgu.app.di.AppContainer
@@ -99,9 +98,7 @@ sealed interface DeepLinkRequest {
 }
 
 private object Routes {
-    const val COURSES = "courses"
-    const val DOWNLOADS = "downloads"
-    const val SETTINGS = "settings"
+    const val MAIN_TABS = "main_tabs"
     const val WATCHLIST = "watchlist"
     const val ALL_ANNOUNCEMENTS = "all_announcements?tab={tab}"
     const val ACADEMIC_OVERVIEW = "academic_overview"
@@ -134,17 +131,14 @@ private object Routes {
 }
 
 private enum class MainTab(
-    val route: String,
     val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    COURSES(Routes.COURSES, "Courses", Icons.Filled.School, Icons.Outlined.School),
-    DOWNLOADS(Routes.DOWNLOADS, "Downloads", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline),
-    SETTINGS(Routes.SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings),
+    COURSES("Courses", Icons.Filled.School, Icons.Outlined.School),
+    DOWNLOADS("Downloads", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline),
+    SETTINGS("Settings", Icons.Filled.Settings, Icons.Outlined.Settings),
 }
-
-private val MAIN_TAB_ROUTES = MainTab.entries.map { it.route }.toSet()
 
 @Composable
 fun AppNavHost(
@@ -192,13 +186,6 @@ fun AppNavHost(
     val navController = rememberNavController()
     val context = LocalContext.current
     val layoutInfo = LocalWindowLayoutInfo.current
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentDestination = navBackStackEntry?.destination
-    val showMainNav = MainTab.entries.any { tab ->
-        currentDestination?.hierarchy?.any { it.route == tab.route } == true
-    }
-    val useRail = layoutInfo.useNavigationRail && showMainNav
-    val showBottomBar = showMainNav && !layoutInfo.useNavigationRail
 
     fun openCourse(courseId: Long) {
         if (layoutInfo.useCourseWorkspace) {
@@ -252,148 +239,186 @@ fun AppNavHost(
         onDeepLinkConsumed()
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    MainTab.entries.forEach { tab ->
-                        val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
-                                )
-                            },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
-            }
+    NavHost(
+        navController = navController,
+        startDestination = Routes.MAIN_TABS,
+        // Material 3 Predictive Back animations (scrubbed live with back gesture on Android 14+)
+        enterTransition = {
+            slideInHorizontally(tween(260)) { fullWidth -> fullWidth / 6 } + fadeIn(tween(220))
         },
-    ) { innerPadding ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding),
-        ) {
-            if (useRail) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxHeight(),
-                ) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    MainTab.entries.forEach { tab ->
-                        val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
+        exitTransition = {
+            scaleOut(targetScale = 0.96f, animationSpec = tween(240)) + fadeOut(tween(200))
+        },
+        popEnterTransition = {
+            scaleIn(initialScale = 0.94f, animationSpec = tween(240)) + fadeIn(tween(220))
+        },
+        popExitTransition = {
+            scaleOut(
+                targetScale = 0.88f,
+                transformOrigin = TransformOrigin(0.5f, 0.5f),
+                animationSpec = tween(240),
+            ) + slideOutHorizontally(tween(240)) { fullWidth -> fullWidth / 8 } + fadeOut(tween(200))
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        composable(Routes.MAIN_TABS) {
+            var selectedTab by rememberSaveable { mutableStateOf(MainTab.COURSES) }
+            val useRail = layoutInfo.useNavigationRail
+
+            Scaffold(
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    if (!useRail) {
+                        NavigationBar {
+                            MainTab.entries.forEach { tab ->
+                                val selected = selectedTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { selectedTab = tab },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label,
+                                        )
+                                    },
+                                    label = { Text(tab.label) },
                                 )
-                            },
-                            label = { Text(tab.label) },
+                            }
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding),
+                ) {
+                    if (useRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxHeight(),
+                        ) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            MainTab.entries.forEach { tab ->
+                                val selected = selectedTab == tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { selectedTab = tab },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label,
+                                        )
+                                    },
+                                    label = { Text(tab.label) },
+                                )
+                            }
+                        }
+                        VerticalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         )
+                    }
+
+                    Crossfade(
+                        targetState = selectedTab,
+                        animationSpec = tween(150),
+                        label = "main_tab_crossfade",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    ) { tab ->
+                        when (tab) {
+                            MainTab.COURSES -> {
+                                val coursesVm: CoursesViewModel = viewModel(
+                                    factory = CoursesViewModel.Factory(
+                                        repository = appContainer.repository,
+                                        settingsRepository = appContainer.settingsRepository,
+                                    ),
+                                )
+                                CoursesScreen(
+                                    viewModel = coursesVm,
+                                    onOpenCourse = { courseId -> openCourse(courseId) },
+                                    onContinueWatchingClick = { item ->
+                                        context.startActivity(
+                                            PlayerActivity.createIntent(
+                                                context = context,
+                                                lectureId = item.lectureId,
+                                                courseId = item.courseId,
+                                                title = item.lectureTitle,
+                                                courseName = item.courseName,
+                                                isDualStream = item.isDualStream,
+                                                viewUrl = item.viewUrl,
+                                            ),
+                                        )
+                                    },
+                                    onOpenWatchlist = {
+                                        navController.navigate(Routes.WATCHLIST)
+                                    },
+                                    onOpenAcademicOverview = {
+                                        navController.navigate(Routes.ACADEMIC_OVERVIEW)
+                                    },
+                                    onOpenAllAnnouncements = {
+                                        navController.navigate(Routes.allAnnouncements(tab = 0))
+                                    },
+                                )
+                            }
+
+                            MainTab.DOWNLOADS -> {
+                                val downloadsVm: DownloadsViewModel = viewModel(
+                                    factory = DownloadsViewModel.Factory(
+                                        downloadCoordinator = appContainer.downloadCoordinator,
+                                        mediaStoreExporter = appContainer.mediaStoreExporter,
+                                        repository = appContainer.repository,
+                                        courseFileManager = appContainer.courseFileManager,
+                                    ),
+                                )
+                                DownloadsScreen(
+                                    viewModel = downloadsVm,
+                                    onPlayDownload = { download ->
+                                        context.startActivity(
+                                            PlayerActivity.createIntent(
+                                                context = context,
+                                                lectureId = download.lectureId,
+                                                courseId = download.courseId,
+                                                title = download.title,
+                                                courseName = download.courseName,
+                                                isDualStream = false,
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+
+                            MainTab.SETTINGS -> {
+                                val settingsVm: SettingsViewModel = viewModel(
+                                    factory = SettingsViewModel.Factory(
+                                        settingsRepository = appContainer.settingsRepository,
+                                        credentialStore = appContainer.credentialStore,
+                                        authManager = appContainer.authManager,
+                                        mobileClient = appContainer.mobileClient,
+                                        repository = appContainer.repository,
+                                        apiErrorLogger = appContainer.apiErrorLogger,
+                                        notificationScheduler = appContainer.announcementNotificationScheduler,
+                                        assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
+                                        courseFileManager = appContainer.courseFileManager,
+                                        downloadCoordinator = appContainer.downloadCoordinator,
+                                        storageManager = appContainer.storageManager,
+                                    ),
+                                )
+                                SettingsScreen(
+                                    viewModel = settingsVm,
+                                    onOpenStorageManager = { navController.navigate(Routes.STORAGE_MANAGER) },
+                                    onOpenApiErrorLogs = { navController.navigate(Routes.API_ERROR_LOGS) },
+                                    onSignedOut = { isAuthenticated = false },
+                                )
+                            }
+                        }
                     }
                 }
-                VerticalDivider(
-                    thickness = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                )
             }
-
-            NavHost(
-                navController = navController,
-                startDestination = Routes.COURSES,
-                // Material 3 Predictive Back animations (scrubbed live with back gesture on Android 14+)
-                enterTransition = {
-                    val isTabSwitch = initialState.destination.route in MAIN_TAB_ROUTES &&
-                        targetState.destination.route in MAIN_TAB_ROUTES
-                    if (isTabSwitch) {
-                        fadeIn(tween(180))
-                    } else {
-                        slideInHorizontally(tween(260)) { fullWidth -> fullWidth / 6 } + fadeIn(tween(220))
-                    }
-                },
-                exitTransition = {
-                    val isTabSwitch = initialState.destination.route in MAIN_TAB_ROUTES &&
-                        targetState.destination.route in MAIN_TAB_ROUTES
-                    if (isTabSwitch) {
-                        fadeOut(tween(160))
-                    } else {
-                        scaleOut(targetScale = 0.96f, animationSpec = tween(240)) + fadeOut(tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    scaleIn(initialScale = 0.94f, animationSpec = tween(240)) + fadeIn(tween(220))
-                },
-                popExitTransition = {
-                    scaleOut(
-                        targetScale = 0.88f,
-                        transformOrigin = TransformOrigin(0.5f, 0.5f),
-                        animationSpec = tween(240),
-                    ) + slideOutHorizontally(tween(240)) { fullWidth -> fullWidth / 8 } + fadeOut(tween(200))
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            ) {
-                composable(Routes.COURSES) {
-                    val coursesVm: CoursesViewModel = viewModel(
-                        factory = CoursesViewModel.Factory(
-                            repository = appContainer.repository,
-                            settingsRepository = appContainer.settingsRepository,
-                        ),
-                    )
-                    CoursesScreen(
-                        viewModel = coursesVm,
-                        onOpenCourse = { courseId -> openCourse(courseId) },
-                    onContinueWatchingClick = { item ->
-                        context.startActivity(
-                            PlayerActivity.createIntent(
-                                context = context,
-                                lectureId = item.lectureId,
-                                courseId = item.courseId,
-                                title = item.lectureTitle,
-                                courseName = item.courseName,
-                                isDualStream = item.isDualStream,
-                                viewUrl = item.viewUrl,
-                            ),
-                        )
-                    },
-                    onOpenWatchlist = {
-                        navController.navigate(Routes.WATCHLIST)
-                    },
-                    onOpenAcademicOverview = {
-                        navController.navigate(Routes.ACADEMIC_OVERVIEW)
-                    },
-                    onOpenAllAnnouncements = {
-                        navController.navigate(Routes.allAnnouncements(tab = 0))
-                    },
-                )
-            }
+        }
 
             composable(Routes.WATCHLIST) {
                 val watchlistVm: WatchlistViewModel = viewModel(
@@ -757,12 +782,6 @@ fun AppNavHost(
                     announcementsViewModel = announcementsVm,
                     forumsViewModel = forumsVm,
                     onNavigateBack = { navController.popBackStack() },
-                    onSelectSection = { target ->
-                        navController.navigate(Routes.courseSection(courseId, target)) {
-                            popUpTo(Routes.COURSE_SECTION) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
                     onOpenCourseHub = {
                         if (navController.previousBackStackEntry?.destination?.route == Routes.COURSE_HUB) {
                             navController.popBackStack()
@@ -842,56 +861,6 @@ fun AppNavHost(
                 )
             }
 
-            composable(Routes.DOWNLOADS) {
-                val downloadsVm: DownloadsViewModel = viewModel(
-                    factory = DownloadsViewModel.Factory(
-                        downloadCoordinator = appContainer.downloadCoordinator,
-                        mediaStoreExporter = appContainer.mediaStoreExporter,
-                        repository = appContainer.repository,
-                        courseFileManager = appContainer.courseFileManager,
-                    ),
-                )
-                DownloadsScreen(
-                    viewModel = downloadsVm,
-                    onPlayDownload = { download ->
-                        context.startActivity(
-                            PlayerActivity.createIntent(
-                                context = context,
-                                lectureId = download.lectureId,
-                                courseId = download.courseId,
-                                title = download.title,
-                                courseName = download.courseName,
-                                isDualStream = false,
-                            ),
-                        )
-                    },
-                )
-            }
-
-            composable(Routes.SETTINGS) {
-                val settingsVm: SettingsViewModel = viewModel(
-                    factory = SettingsViewModel.Factory(
-                        settingsRepository = appContainer.settingsRepository,
-                        credentialStore = appContainer.credentialStore,
-                        authManager = appContainer.authManager,
-                        mobileClient = appContainer.mobileClient,
-                        repository = appContainer.repository,
-                        apiErrorLogger = appContainer.apiErrorLogger,
-                        notificationScheduler = appContainer.announcementNotificationScheduler,
-                        assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
-                        courseFileManager = appContainer.courseFileManager,
-                        downloadCoordinator = appContainer.downloadCoordinator,
-                        storageManager = appContainer.storageManager,
-                    ),
-                )
-                SettingsScreen(
-                    viewModel = settingsVm,
-                    onOpenStorageManager = { navController.navigate(Routes.STORAGE_MANAGER) },
-                    onOpenApiErrorLogs = { navController.navigate(Routes.API_ERROR_LOGS) },
-                    onSignedOut = { isAuthenticated = false },
-                )
-            }
-
             composable(Routes.STORAGE_MANAGER) {
                 val storageVm: com.betterbgu.app.feature.settings.StorageManagerViewModel = viewModel(
                     factory = com.betterbgu.app.feature.settings.StorageManagerViewModel.Factory(
@@ -929,8 +898,6 @@ fun AppNavHost(
                     onNavigateBack = { navController.popBackStack() },
                 )
             }
-        }
-        }
     }
 }
 
