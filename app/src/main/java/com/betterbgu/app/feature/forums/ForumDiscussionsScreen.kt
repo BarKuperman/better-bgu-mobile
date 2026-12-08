@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
+import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
@@ -342,15 +343,16 @@ fun ForumDiscussionsScreen(
                     .padding(innerPadding),
                 listPane = listContent,
                 detailPane = {
-                    val activeId = selectedDiscussionId
-                    if (activeId != null) {
-                        forumDiscussionDetailPane!!(activeId)
-                    } else {
-                        DetailEmptyPlaceholder(
-                            icon = Icons.Outlined.Forum,
-                            title = "Select a discussion",
-                            subtitle = "Choose a thread from the list to read posts and replies.",
-                        )
+                    AnimatedDetailPane(targetKey = selectedDiscussionId) { activeId ->
+                        if (activeId != null) {
+                            forumDiscussionDetailPane!!(activeId)
+                        } else {
+                            DetailEmptyPlaceholder(
+                                icon = Icons.Outlined.Forum,
+                                title = "Select a discussion",
+                                subtitle = "Choose a thread from the list to read posts and replies.",
+                            )
+                        }
                     }
                 },
             )

@@ -1,6 +1,6 @@
 package com.betterbgu.app.feature.coursehub
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -44,10 +45,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.betterbgu.app.core.network.AssignmentDisplayState
+import com.betterbgu.app.ui.theme.AppMotion
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.formatLastUpdated
 import com.betterbgu.app.ui.theme.rememberCourseAccent
@@ -72,7 +75,7 @@ fun CourseSidebar(
 ) {
     val sidebarWidth by animateDpAsState(
         targetValue = if (isCollapsed) 72.dp else 260.dp,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = AppMotion.SIDEBAR_WIDTH_MS, easing = AppMotion.StandardEasing),
         label = "course_sidebar_width",
     )
     val course = hubState.course
@@ -83,7 +86,8 @@ fun CourseSidebar(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .width(sidebarWidth)
-            .fillMaxHeight(),
+            .fillMaxHeight()
+            .clipToBounds(),
     ) {
         Column(
             modifier = Modifier
@@ -99,9 +103,9 @@ fun CourseSidebar(
                 )
             }
 
-            androidx.compose.animation.Crossfade(
+            Crossfade(
                 targetState = isCollapsed,
-                animationSpec = tween(durationMillis = 160),
+                animationSpec = tween(durationMillis = AppMotion.STANDARD_FADE_MS),
                 label = "course_sidebar_content",
             ) { collapsed ->
                 if (collapsed) {
@@ -116,20 +120,27 @@ fun CourseSidebar(
                         onRefreshAll = onRefreshAll,
                     )
                 } else {
-                    ExpandedCourseSidebarContent(
-                        hubState = hubState,
-                        courseName = courseName,
-                        shortname = course?.shortname,
-                        activeSection = activeSection,
-                        courseAccent = courseAccent,
-                        onNavigateBack = onNavigateBack,
-                        onCollapse = onToggleCollapsed,
-                        onSelectSection = onSelectSection,
-                        onOpenNextDueAssignment = onOpenNextDueAssignment,
-                        onOpenAccentPicker = onOpenAccentPicker,
-                        onRefreshAll = onRefreshAll,
-                        onOpenInMoodle = onOpenInMoodle,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .requiredWidth(260.dp),
+                        contentAlignment = Alignment.TopStart,
+                    ) {
+                        ExpandedCourseSidebarContent(
+                            hubState = hubState,
+                            courseName = courseName,
+                            shortname = course?.shortname,
+                            activeSection = activeSection,
+                            courseAccent = courseAccent,
+                            onNavigateBack = onNavigateBack,
+                            onCollapse = onToggleCollapsed,
+                            onSelectSection = onSelectSection,
+                            onOpenNextDueAssignment = onOpenNextDueAssignment,
+                            onOpenAccentPicker = onOpenAccentPicker,
+                            onRefreshAll = onRefreshAll,
+                            onOpenInMoodle = onOpenInMoodle,
+                        )
+                    }
                 }
             }
         }

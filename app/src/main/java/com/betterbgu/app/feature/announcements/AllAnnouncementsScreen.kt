@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.forums.ForumDiscussionCard
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
+import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.DetailEmptyPlaceholder
@@ -393,27 +394,32 @@ fun AllAnnouncementsScreen(
                     .padding(innerPadding),
                 listPane = listContent,
                 detailPane = {
-                    if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {
-                        val activeId = selectedAnnouncementId
-                        if (activeId != null && announcementDetailPane != null) {
-                            announcementDetailPane(activeId)
-                        } else {
-                            DetailEmptyPlaceholder(
-                                icon = Icons.Outlined.NotificationsNone,
-                                title = "Select an announcement",
-                                subtitle = "Choose an announcement from the list to read its full message and attachments.",
-                            )
-                        }
+                    val detailKey = uiState.selectedTab to if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {
+                        selectedAnnouncementId
                     } else {
-                        val activeId = selectedForumDiscussionId
-                        if (activeId != null && forumDiscussionDetailPane != null) {
-                            forumDiscussionDetailPane(activeId)
+                        selectedForumDiscussionId
+                    }
+                    AnimatedDetailPane(targetKey = detailKey) { (tab, activeId) ->
+                        if (tab == NotificationsHubTab.ANNOUNCEMENTS) {
+                            if (activeId != null && announcementDetailPane != null) {
+                                announcementDetailPane(activeId)
+                            } else {
+                                DetailEmptyPlaceholder(
+                                    icon = Icons.Outlined.NotificationsNone,
+                                    title = "Select an announcement",
+                                    subtitle = "Choose an announcement from the list to read its full message and attachments.",
+                                )
+                            }
                         } else {
-                            DetailEmptyPlaceholder(
-                                icon = Icons.Outlined.Forum,
-                                title = "Select a discussion",
-                                subtitle = "Choose a watched forum thread from the list to read posts and replies.",
-                            )
+                            if (activeId != null && forumDiscussionDetailPane != null) {
+                                forumDiscussionDetailPane(activeId)
+                            } else {
+                                DetailEmptyPlaceholder(
+                                    icon = Icons.Outlined.Forum,
+                                    title = "Select a discussion",
+                                    subtitle = "Choose a watched forum thread from the list to read posts and replies.",
+                                )
+                            }
                         }
                     }
                 },

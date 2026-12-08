@@ -2,12 +2,6 @@ package com.betterbgu.app.ui.navigation
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,10 +38,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.betterbgu.app.ui.theme.AppMotion
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -239,26 +234,17 @@ fun AppNavHost(
         onDeepLinkConsumed()
     }
 
+    val isTablet = !layoutInfo.isCompact
+    val travelPx = with(LocalDensity.current) { AppMotion.travelDp(isTablet).roundToPx() }
+
     NavHost(
         navController = navController,
         startDestination = Routes.MAIN_TABS,
-        // Material 3 Predictive Back animations (scrubbed live with back gesture on Android 14+)
-        enterTransition = {
-            slideInHorizontally(tween(260)) { fullWidth -> fullWidth / 6 } + fadeIn(tween(220))
-        },
-        exitTransition = {
-            scaleOut(targetScale = 0.96f, animationSpec = tween(240)) + fadeOut(tween(200))
-        },
-        popEnterTransition = {
-            scaleIn(initialScale = 0.94f, animationSpec = tween(240)) + fadeIn(tween(220))
-        },
-        popExitTransition = {
-            scaleOut(
-                targetScale = 0.88f,
-                transformOrigin = TransformOrigin(0.5f, 0.5f),
-                animationSpec = tween(240),
-            ) + slideOutHorizontally(tween(240)) { fullWidth -> fullWidth / 8 } + fadeOut(tween(200))
-        },
+        // Material 3 Shared Axis X transitions with fixed dp travel over an opaque themed root canvas
+        enterTransition = { AppMotion.screenEnter(travelPx) },
+        exitTransition = { AppMotion.screenExit(travelPx) },
+        popEnterTransition = { AppMotion.screenPopEnter(travelPx) },
+        popExitTransition = { AppMotion.screenPopExit(travelPx, isTablet) },
         modifier = Modifier.fillMaxSize(),
     ) {
         composable(Routes.MAIN_TABS) {
@@ -323,7 +309,7 @@ fun AppNavHost(
 
                     Crossfade(
                         targetState = selectedTab,
-                        animationSpec = tween(150),
+                        animationSpec = tween(AppMotion.STANDARD_FADE_MS),
                         label = "main_tab_crossfade",
                         modifier = Modifier
                             .weight(1f)

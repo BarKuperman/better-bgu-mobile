@@ -11,6 +11,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
@@ -53,25 +55,30 @@ class MainActivity : ComponentActivity() {
             val windowSizeClass = calculateWindowSizeClass(this)
 
             BetterBguTheme(settings = settings) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val widthDp = maxWidth.value.toInt().coerceAtLeast(1)
-                    val heightDp = maxHeight.value.toInt().coerceAtLeast(1)
-                    val widthClass = when (windowSizeClass.widthSizeClass) {
-                        WindowWidthSizeClass.Expanded -> AppWidthClass.EXPANDED
-                        WindowWidthSizeClass.Medium -> AppWidthClass.MEDIUM
-                        else -> AppWidthClass.COMPACT
-                    }
-                    val layoutInfo = AppWindowLayoutInfo(
-                        widthClass = widthClass,
-                        widthDp = widthDp,
-                        heightDp = heightDp,
-                    )
-                    CompositionLocalProvider(LocalWindowLayoutInfo provides layoutInfo) {
-                        AppNavHost(
-                            appContainer = appContainer,
-                            pendingDeepLink = pendingDeepLink,
-                            onDeepLinkConsumed = { pendingDeepLink = null },
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val widthDp = maxWidth.value.toInt().coerceAtLeast(1)
+                        val heightDp = maxHeight.value.toInt().coerceAtLeast(1)
+                        val widthClass = when (windowSizeClass.widthSizeClass) {
+                            WindowWidthSizeClass.Expanded -> AppWidthClass.EXPANDED
+                            WindowWidthSizeClass.Medium -> AppWidthClass.MEDIUM
+                            else -> AppWidthClass.COMPACT
+                        }
+                        val layoutInfo = AppWindowLayoutInfo(
+                            widthClass = widthClass,
+                            widthDp = widthDp,
+                            heightDp = heightDp,
                         )
+                        CompositionLocalProvider(LocalWindowLayoutInfo provides layoutInfo) {
+                            AppNavHost(
+                                appContainer = appContainer,
+                                pendingDeepLink = pendingDeepLink,
+                                onDeepLinkConsumed = { pendingDeepLink = null },
+                            )
+                        }
                     }
                 }
             }

@@ -88,3 +88,16 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
 ### Minimum Pane Width Guardrails
 - No content list or detail pane may ever be narrower than **`320dp`**.
 - When inside a course on `840–1099dp` with a 2-pane section active, the `CourseSidebar` defaults to its slim **`72dp` icon rail** (user can expand/collapse via `«` / `»`), guaranteeing `340dp+` for the list and `420dp+` for the detail pane.
+
+## 8. Motion & Navigation Transitions (`AppMotion`)
+- **Opaque Canvas Rule (Zero White Flash):**
+  - `res/values/themes.xml` (`#F8F9FC`) and `res/values-night/themes.xml` (`#10131C`) match the active light/dark backgrounds for cold launches.
+  - `Theme.kt` synchronizes `window.setBackgroundDrawable(ColorDrawable(colorScheme.background.toArgb()))` whenever Light, Dark, Dynamic Color, or AMOLED Dark (`#000000`) changes.
+  - `MainActivity.kt` wraps `AppNavHost` inside an opaque `Surface(color = MaterialTheme.colorScheme.background)`.
+- **Material 3 Shared Axis X Navigation (`AppMotion.kt`):**
+  - Uses **fixed dp travel** (`32.dp` on `Medium`/`Expanded` tablets, `48.dp` on `Compact` phones) instead of large proportional screen-width slides, with `EmphasizedDecelerate` (`0.05, 0.7, 0.1, 1.0`) and `EmphasizedAccelerate` (`0.3, 0.0, 0.8, 0.15`).
+  - Tablets avoid bezel-shrinking `scaleOut`/`scaleIn` on full-screen `NavHost` roots so sidebars and rails glide cleanly without edge gaps.
+- **Persistent Shells & Crossfades:**
+  - `Courses`, `Downloads`, and `Settings` share a single `Routes.MAIN_TABS` destination with a stationary `NavigationRail`/`NavigationBar` and `150ms` `Crossfade`.
+  - Course sections switch in-place inside `CourseVideosScreen` (`150ms` `Crossfade`) so `CourseSidebar` stays completely stationary; `CourseSidebar` clips (`clipToBounds`) with a `requiredWidth(260.dp)` expanded container during its `220ms` collapse/expand width animation.
+  - 2-pane `ListDetailPane` detail swaps use `AnimatedDetailPane` (`140ms` `Crossfade`) over an opaque `MaterialTheme.colorScheme.background` surface.

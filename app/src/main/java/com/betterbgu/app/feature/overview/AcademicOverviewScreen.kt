@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.assignments.AssignmentCard
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
+import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.DetailEmptyPlaceholder
@@ -308,15 +309,16 @@ fun AcademicOverviewScreen(
                     .padding(innerPadding),
                 listPane = listContent,
                 detailPane = {
-                    val activeId = selectedAssignId
-                    if (activeId != null) {
-                        assignmentDetailPane!!(activeId)
-                    } else {
-                        DetailEmptyPlaceholder(
-                            icon = Icons.AutoMirrored.Outlined.Assignment,
-                            title = "Select an assignment",
-                            subtitle = "Choose a deadline from the list to view instructions, files, and submission details.",
-                        )
+                    AnimatedDetailPane(targetKey = selectedAssignId) { activeId ->
+                        if (activeId != null) {
+                            assignmentDetailPane!!(activeId)
+                        } else {
+                            DetailEmptyPlaceholder(
+                                icon = Icons.AutoMirrored.Outlined.Assignment,
+                                title = "Select an assignment",
+                                subtitle = "Choose a deadline from the list to view instructions, files, and submission details.",
+                            )
+                        }
                     }
                 },
             )

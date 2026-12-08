@@ -1,5 +1,7 @@
 package com.betterbgu.app.ui.theme
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -44,13 +47,33 @@ fun ListDetailPane(
             thickness = 1.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         )
-        Box(
+        Surface(
+            color = MaterialTheme.colorScheme.background,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight(),
         ) {
             detailPane()
         }
+    }
+}
+
+/**
+ * Smoothly crossfades detail pane content when switching selected items in 2-pane layouts.
+ */
+@Composable
+fun <T> AnimatedDetailPane(
+    targetKey: T,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    Crossfade(
+        targetState = targetKey,
+        animationSpec = tween(durationMillis = AppMotion.DETAIL_FADE_MS),
+        label = "detail_pane_crossfade",
+        modifier = modifier.fillMaxSize(),
+    ) { state ->
+        content(state)
     }
 }
 

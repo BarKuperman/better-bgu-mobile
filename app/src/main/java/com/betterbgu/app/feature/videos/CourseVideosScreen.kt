@@ -100,6 +100,8 @@ import com.betterbgu.app.feature.coursehub.CourseSection
 import com.betterbgu.app.feature.coursehub.CourseSidebar
 import com.betterbgu.app.feature.courses.CourseAccentPickerDialog
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
+import com.betterbgu.app.ui.theme.AnimatedDetailPane
+import com.betterbgu.app.ui.theme.AppMotion
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
@@ -219,6 +221,10 @@ fun CourseVideosScreen(
         else -> moodleCourseUrl
     }
 
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
     Row(modifier = Modifier.fillMaxSize()) {
         if (useWorkspace) {
             CourseSidebar(
@@ -394,7 +400,7 @@ fun CourseVideosScreen(
         ) { innerPadding ->
             Crossfade(
                 targetState = activeSection,
-                animationSpec = tween(150),
+                animationSpec = tween(AppMotion.STANDARD_FADE_MS),
                 label = "course_section_crossfade",
                 modifier = Modifier
                     .fillMaxSize()
@@ -442,15 +448,16 @@ fun CourseVideosScreen(
                                     )
                                 },
                                 detailPane = {
-                                    val activeId = selectedAssignId
-                                    if (activeId != null) {
-                                        assignmentDetailPane(activeId)
-                                    } else {
-                                        DetailEmptyPlaceholder(
-                                            icon = Icons.AutoMirrored.Outlined.Assignment,
-                                            title = "Select an assignment",
-                                            subtitle = "Choose an assignment from the list to view instructions, files, grade, and submission status.",
-                                        )
+                                    AnimatedDetailPane(targetKey = selectedAssignId) { activeId ->
+                                        if (activeId != null) {
+                                            assignmentDetailPane(activeId)
+                                        } else {
+                                            DetailEmptyPlaceholder(
+                                                icon = Icons.AutoMirrored.Outlined.Assignment,
+                                                title = "Select an assignment",
+                                                subtitle = "Choose an assignment from the list to view instructions, files, grade, and submission status.",
+                                            )
+                                        }
                                     }
                                 },
                             )
@@ -489,15 +496,16 @@ fun CourseVideosScreen(
                                     )
                                 },
                                 detailPane = {
-                                    val activeId = selectedAnnouncementId
-                                    if (activeId != null) {
-                                        announcementDetailPane(activeId)
-                                    } else {
-                                        DetailEmptyPlaceholder(
-                                            icon = Icons.Outlined.Campaign,
-                                            title = "Select an announcement",
-                                            subtitle = "Choose an announcement from the list to read its full message and attachments.",
-                                        )
+                                    AnimatedDetailPane(targetKey = selectedAnnouncementId) { activeId ->
+                                        if (activeId != null) {
+                                            announcementDetailPane(activeId)
+                                        } else {
+                                            DetailEmptyPlaceholder(
+                                                icon = Icons.Outlined.Campaign,
+                                                title = "Select an announcement",
+                                                subtitle = "Choose an announcement from the list to read its full message and attachments.",
+                                            )
+                                        }
                                     }
                                 },
                             )
@@ -537,15 +545,16 @@ fun CourseVideosScreen(
                                     )
                                 },
                                 detailPane = {
-                                    val activeId = selectedForumDiscussionId
-                                    if (activeId != null) {
-                                        forumDiscussionDetailPane(activeId)
-                                    } else {
-                                        DetailEmptyPlaceholder(
-                                            icon = Icons.Outlined.Forum,
-                                            title = "Select a discussion",
-                                            subtitle = "Choose a thread from the list to read posts and replies.",
-                                        )
+                                    AnimatedDetailPane(targetKey = selectedForumDiscussionId) { activeId ->
+                                        if (activeId != null) {
+                                            forumDiscussionDetailPane(activeId)
+                                        } else {
+                                            DetailEmptyPlaceholder(
+                                                icon = Icons.Outlined.Forum,
+                                                title = "Select a discussion",
+                                                subtitle = "Choose a thread from the list to read posts and replies.",
+                                            )
+                                        }
                                     }
                                 },
                             )
@@ -694,6 +703,7 @@ fun CourseVideosScreen(
                 }
             }
         }
+    }
     }
 
     uiState.pendingPrompt?.let { prompt ->
