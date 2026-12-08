@@ -381,7 +381,7 @@ private fun CoursePageSectionCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onToggleSectionCollapsed(sectionUi.section.sectionKey) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -421,8 +421,8 @@ private fun CoursePageSectionCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (summaryBlocks.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -491,7 +491,7 @@ private fun CoursePageSubsectionCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleCollapsed)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -513,7 +513,7 @@ private fun CoursePageSubsectionCard(
                     imageVector = if (subsectionUi.isCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
                     contentDescription = if (subsectionUi.isCollapsed) "Expand subsection" else "Collapse subsection",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
 
@@ -525,8 +525,8 @@ private fun CoursePageSubsectionCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     if (summaryBlocks.isNotEmpty()) {
                         SelectionContainer {
@@ -566,11 +566,11 @@ private fun CoursePageModuleItem(
         }
         if (blocks.isEmpty()) return
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Box(modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) {
                 SelectionContainer {
                     HtmlBlocksRenderer(
                         blocks = blocks,
@@ -606,7 +606,7 @@ private fun CoursePageModuleItem(
 
     Surface(
         onClick = onTap,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth(),
@@ -614,24 +614,24 @@ private fun CoursePageModuleItem(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .background(visual.containerColor),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (item.isDownloading) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
                             color = visual.iconColor,
                         )
@@ -640,18 +640,18 @@ private fun CoursePageModuleItem(
                             imageVector = visual.icon,
                             contentDescription = null,
                             tint = visual.iconColor,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     BidiText(
                         text = entity.name,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
@@ -683,7 +683,7 @@ private fun CoursePageModuleItem(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp),
                         )
                     }
                 }
@@ -696,12 +696,12 @@ private fun CoursePageModuleItem(
                     },
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
 
             if (descBlocks.isNotEmpty()) {
-                Box(modifier = Modifier.padding(start = 48.dp)) {
+                Box(modifier = Modifier.padding(start = 42.dp)) {
                     SelectionContainer {
                         HtmlBlocksRenderer(
                             blocks = descBlocks,
