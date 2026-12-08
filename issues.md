@@ -70,3 +70,11 @@ Tracked improvements and feature requests to tackle next.
 - [x] **Bug:** When opening a course's `Forums` section, the "No forums / Load forums from Moodle" empty-state screen flashes for a split second before Room emits the cached forums.
 - [x] **Cause:** `CourseForumsViewModel.uiState` starts with `initialValue = CourseForumsUiState()` (`forums = emptyList()`, `hasSyncedBefore = false`, `isRefreshing = false`), rendering the empty state before the first Room `Flow` emission arrives.
 - [x] **Fix:** Add an `isInitialLoading: Boolean = true` flag to `CourseForumsUiState` (set to `false` once the first Room emission arrives) so empty states are suppressed until initial cache read completes. Check other course sections (`Files`, `Assignments`, `Grades`, `Videos`, `Announcements`) for the same initial-frame flash and guard them consistently.
+
+---
+
+## 10. Snackbars / Toasts Obscured Under One UI Bottom Bar on Tablet (Galaxy Tab S9 FE+)
+- [ ] **Bug:** On Samsung Galaxy Tab S9 FE+ (One UI taskbar / bottom navigation bar), snackbars/toasts render underneath the One UI bottom bar, making them hard to see and impossible to tap or swipe away (e.g., `"Undo"` actions or swipe-to-dismiss).
+- [ ] **Likely Cause:** Edge-to-edge `AppSnackbarHost` (and nested `Scaffold`s inside `MAIN_TABS` / `CourseVideosScreen`) does not consistently apply bottom `navigationBarsPadding()` / `tappableElement` / `imePadding()` insets above the One UI taskbar when no bottom `NavigationBar` is present (tablet `NavigationRail` / `CourseSidebar` layouts).
+- [ ] **Fix:** Ensure `AppSnackbarHost` (and/or host `Scaffold`s across tablet and phone layouts) applies proper bottom system bar / taskbar / IME insets (without double-padding when a phone bottom `NavigationBar` is shown) so snackbars always float cleanly above the One UI bottom bar and remain fully visible and interactive.
+
