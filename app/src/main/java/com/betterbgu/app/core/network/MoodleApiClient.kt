@@ -502,13 +502,32 @@ class MoodleApiClient(
      * Primary: Moodle Mobile REST API (`core_course_get_contents`, 1 JSON call).
      * Fallback: Session-authenticated HTML scraping of `/course/view.php` + `/mod/folder/view.php`.
      */
+    data class CoursePageAndFilesFetchResult(
+        val coursePage: ParsedCoursePage,
+        val files: List<ParsedCourseFile>,
+        val usedHtmlFallback: Boolean,
+    )
+
     suspend fun fetchCourseFiles(courseId: Long): CourseFilesFetchResult {
+        val bundle = fetchCoursePageAndFiles(courseId)
+        return CourseFilesFetchResult(
+            files = bundle.files,
+            usedHtmlFallback = bundle.usedHtmlFallback,
+        )
+    }
+
+    /**
+     * Fetches both the full Course Page outline and the Course Files index in 1 single API call
+     * (`core_course_get_contents` primary, `/course/view.php` HTML fallback).
+     */
+    suspend fun fetchCoursePageAndFiles(courseId: Long): CoursePageAndFilesFetchResult {
         val mobile = mobileClient
         if (mobile != null) {
             try {
-                val files = mobile.getCourseContents(courseId)
-                return CourseFilesFetchResult(
-                    files = files,
+                val bundle = mobile.getCourseContentsBundle(courseId)
+                return CoursePageAndFilesFetchResult(
+                    coursePage = bundle.coursePage,
+                    files = bundle.files,
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
@@ -522,17 +541,14 @@ class MoodleApiClient(
                     throw restError
                 }
                 return try {
-                    val fallbackFiles = fetchCourseFilesHtml(courseId)
+                    val fallback = fetchCoursePageAndFilesHtml(courseId)
                     mobile.logFailure(
                         error = restError,
                         fallbackEndpoint = MoodleMobileClient.FN_GET_COURSE_CONTENTS,
                         requestSummary = "courseId=$courseId",
                         usedFallback = true,
                     )
-                    CourseFilesFetchResult(
-                        files = fallbackFiles,
-                        usedHtmlFallback = true,
-                    )
+                    fallback
                 } catch (htmlError: Exception) {
                     mobile.logFailure(
                         error = restError,
@@ -545,15 +561,82 @@ class MoodleApiClient(
             }
         }
 
-        return CourseFilesFetchResult(
-            files = fetchCourseFilesHtml(courseId),
-            usedHtmlFallback = true,
-        )
+        return fetchCoursePageAndFilesHtml(courseId)
     }
 
-    private suspend fun fetchCourseFilesHtml(courseId: Long): List<ParsedCourseFile> {
+    /**
+     * Loads the full HTML body for a Moodle `mod_page` resource:
+     * 1) Primary: `mod_page_get_pages_by_courses` (or authenticated `index.html` pluginfile)
+     * 2) Fallback: Session-authenticated HTML `/mod/page/view.php?id=<cmId>`
+     */
+    suspend fun fetchModPageContent(
+        courseId: Long,
+        cmId: Long,
+        pageContentFileUrl: String?,
+        moduleViewUrl: String,
+    ): String {
+        val mobile = mobileClient
+        if (mobile != null) {
+            try {
+                val byCm = mobile.getPagesByCourses(courseId)
+                val matched = byCm[cmId]?.contentHtml
+                if (!matched.isNullOrBlank()) {
+                    return matched
+                }
+            } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_PAGES_BY_COURSES,
+                        requestSummary = "courseId=$courseId, cmId=$cmId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
+                mobile.logFailure(
+                    error = restError,
+                    fallbackEndpoint = MoodleMobileClient.FN_GET_PAGES_BY_COURSES,
+                    requestSummary = "courseId=$courseId, cmId=$cmId",
+                    usedFallback = true,
+                )
+            }
+
+            if (!pageContentFileUrl.isNullOrBlank()) {
+                try {
+                    val rawHtml = mobile.fetchAuthenticatedTextFile(pageContentFileUrl)
+                    if (rawHtml.isNotBlank()) {
+                        return rawHtml
+                    }
+                } catch (fileErr: Exception) {
+                    if (fileErr is MoodleRestException && fileErr.isWafOrRateLimit) {
+                        throw fileErr
+                    }
+                }
+            }
+        }
+
+        val targetUrl = moduleViewUrl.ifBlank { "$normalizedBaseUrl/mod/page/view.php?id=$cmId" }
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(targetUrl).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to load Moodle page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(MoodleCoursePageParsers.parseModPageHtml(html, finalUrl))
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchCoursePageAndFilesHtml(courseId: Long): CoursePageAndFilesFetchResult {
         val url = "$normalizedBaseUrl/course/view.php?id=$courseId"
-        val parsed = authManager.executeAuthenticated {
+        val (coursePage, parsedFiles) = authManager.executeAuthenticated {
             withContext(Dispatchers.IO) {
                 val request = Request.Builder().url(url).get().build()
                 httpClient.newCall(request).execute().use { response ->
@@ -565,33 +648,42 @@ class MoodleApiClient(
                     if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
                         return@use AuthCallOutcome.SessionExpired
                     }
-                    AuthCallOutcome.Success(
-                        MoodleCourseFilesParsers.parseCourseFilesFromHtml(
-                            html = html,
-                            baseUrl = finalUrl,
-                            courseId = courseId,
-                        ),
+                    val page = MoodleCoursePageParsers.parseCoursePageHtml(
+                        html = html,
+                        courseId = courseId,
+                        baseUrl = finalUrl,
                     )
+                    val files = MoodleCourseFilesParsers.parseCourseFilesFromHtml(
+                        html = html,
+                        baseUrl = finalUrl,
+                        courseId = courseId,
+                    )
+                    AuthCallOutcome.Success(page to files)
                 }
             }
         }
 
-        if (parsed.folderStubs.isEmpty()) {
-            return parsed.directItems
-        }
-
-        val folderFiles = coroutineScope {
-            val semaphore = Semaphore(MAX_PAGE_CONCURRENCY)
-            parsed.folderStubs.map { stub ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        runCatching { fetchFolderFilesHtml(stub) }.getOrDefault(emptyList())
+        val allFiles = if (parsedFiles.folderStubs.isEmpty()) {
+            parsedFiles.directItems
+        } else {
+            val folderFiles = coroutineScope {
+                val semaphore = Semaphore(MAX_PAGE_CONCURRENCY)
+                parsedFiles.folderStubs.map { stub ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            runCatching { fetchFolderFilesHtml(stub) }.getOrDefault(emptyList())
+                        }
                     }
-                }
-            }.awaitAll().flatten()
+                }.awaitAll().flatten()
+            }
+            parsedFiles.directItems + folderFiles
         }
 
-        return parsed.directItems + folderFiles
+        return CoursePageAndFilesFetchResult(
+            coursePage = coursePage,
+            files = allFiles,
+            usedHtmlFallback = true,
+        )
     }
 
     private suspend fun fetchFolderFilesHtml(stub: ParsedHtmlFolderStub): List<ParsedCourseFile> {

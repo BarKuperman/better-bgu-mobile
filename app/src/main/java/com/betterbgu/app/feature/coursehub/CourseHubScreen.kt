@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -202,10 +203,24 @@ fun CourseHubScreen(
                             )
                         }
 
+                        val coursePageTile = uiState.tiles.firstOrNull { it.section == CourseSection.COURSE_PAGE }
+                        val gridTiles = uiState.tiles.filterNot { it.section == CourseSection.COURSE_PAGE }
+
+                        // Featured full-width Course Page card above the 2x3 / 3x2 section tile grid
+                        if (coursePageTile != null) {
+                            item(key = "course_page_banner") {
+                                CoursePageBannerCard(
+                                    tile = coursePageTile,
+                                    courseAccent = courseAccent,
+                                    onClick = { onOpenSection(CourseSection.COURSE_PAGE) },
+                                )
+                            }
+                        }
+
                         // Adaptive 2x3 (Compact) or 3x2 (Medium+) Material 3 tonal tile grid
                         item(key = "section_grid") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                uiState.tiles.chunked(tileCols).forEach { rowTiles ->
+                                gridTiles.chunked(tileCols).forEach { rowTiles ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -484,6 +499,76 @@ private fun CourseHubTile(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CoursePageBannerCard(
+    tile: CourseSectionTileMeta,
+    courseAccent: ResolvedCourseAccent?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accentColor = courseAccent?.accent ?: MaterialTheme.colorScheme.primary
+    val iconContainer = courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer
+    val iconTint = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = accentColor.copy(alpha = 0.28f),
+        ),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = tile.section.icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = tile.section.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = tile.subtitle.ifBlank { "Syllabus, notes, links & activities" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = "Open Course Page",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

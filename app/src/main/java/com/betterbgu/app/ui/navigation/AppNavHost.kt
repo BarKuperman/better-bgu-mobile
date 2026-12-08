@@ -101,6 +101,7 @@ private object Routes {
     const val API_ERROR_LOGS = "api_error_logs"
     const val COURSE_HUB = "course/{courseId}"
     const val COURSE_SECTION = "course/{courseId}/section/{section}"
+    const val COURSE_PAGE_DETAIL = "course/{courseId}/page/{cmId}"
     const val ASSIGNMENT_DETAIL = "assignment/{assignId}?showCourseJump={showCourseJump}"
     const val ANNOUNCEMENT_DETAIL = "announcement/{discussionId}?showCourseJump={showCourseJump}"
     const val FORUM_DISCUSSIONS = "forum/{forumId}"
@@ -112,6 +113,9 @@ private object Routes {
 
     fun courseSection(courseId: Long, section: CourseSection): String =
         "course/$courseId/section/${section.routeKey}"
+
+    fun coursePageDetail(courseId: Long, cmId: Long): String =
+        "course/$courseId/page/$cmId"
 
     fun assignmentDetail(assignId: Long, showCourseJump: Boolean): String =
         "assignment/$assignId?showCourseJump=$showCourseJump"
@@ -184,7 +188,7 @@ fun AppNavHost(
 
     fun openCourse(courseId: Long) {
         if (layoutInfo.useCourseWorkspace) {
-            navController.navigate(Routes.courseSection(courseId, CourseSection.VIDEOS))
+            navController.navigate(Routes.courseSection(courseId, CourseSection.COURSE_PAGE))
         } else {
             navController.navigate(Routes.courseHub(courseId))
         }
@@ -691,7 +695,7 @@ fun AppNavHost(
                     navArgument("courseId") { type = NavType.LongType },
                     navArgument("section") {
                         type = NavType.StringType
-                        defaultValue = CourseSection.VIDEOS.routeKey
+                        defaultValue = CourseSection.COURSE_PAGE.routeKey
                     },
                 ),
             ) { backStackEntry ->
@@ -711,6 +715,16 @@ fun AppNavHost(
                     courseId = courseId,
                     section = section,
                     hubViewModel = hubVm,
+                    coursePageViewModelProvider = {
+                        viewModel(
+                            key = "course_page_$courseId",
+                            factory = com.betterbgu.app.feature.coursepage.CoursePageViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                                courseFileManager = appContainer.courseFileManager,
+                            ),
+                        )
+                    },
                     videosViewModelProvider = {
                         viewModel(
                             key = "course_videos_$courseId",
@@ -784,6 +798,9 @@ fun AppNavHost(
                             }
                         }
                     },
+                    onOpenCoursePageDetail = { cmId ->
+                        navController.navigate(Routes.coursePageDetail(courseId, cmId))
+                    },
                     onPlayLecture = { lecture, courseName ->
                         context.startActivity(
                             PlayerActivity.createIntent(
@@ -850,6 +867,29 @@ fun AppNavHost(
                             },
                         )
                     },
+                )
+            }
+
+            composable(
+                route = Routes.COURSE_PAGE_DETAIL,
+                arguments = listOf(
+                    navArgument("courseId") { type = NavType.LongType },
+                    navArgument("cmId") { type = NavType.LongType },
+                ),
+            ) { backStackEntry ->
+                val courseId = backStackEntry.arguments?.getLong("courseId") ?: return@composable
+                val cmId = backStackEntry.arguments?.getLong("cmId") ?: return@composable
+                val pageDetailVm: com.betterbgu.app.feature.coursepage.CoursePageDetailViewModel = viewModel(
+                    key = "course_page_detail_${courseId}_$cmId",
+                    factory = com.betterbgu.app.feature.coursepage.CoursePageDetailViewModel.Factory(
+                        courseId = courseId,
+                        cmId = cmId,
+                        repository = appContainer.repository,
+                    ),
+                )
+                com.betterbgu.app.feature.coursepage.CoursePageDetailScreen(
+                    viewModel = pageDetailVm,
+                    onNavigateBack = { navController.popBackStack() },
                 )
             }
 

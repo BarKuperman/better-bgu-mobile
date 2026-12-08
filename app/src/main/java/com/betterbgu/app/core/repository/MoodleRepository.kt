@@ -9,6 +9,8 @@ import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.database.CourseForumEntity
 import com.betterbgu.app.core.database.CourseGradeItemEntity
 import com.betterbgu.app.core.database.CourseGradeSummaryEntity
+import com.betterbgu.app.core.database.CoursePageModuleEntity
+import com.betterbgu.app.core.database.CoursePageSectionEntity
 import com.betterbgu.app.core.database.CourseSectionSyncEntity
 import com.betterbgu.app.core.database.ForumDiscussionEntity
 import com.betterbgu.app.core.database.ForumNotifyMode
@@ -19,6 +21,7 @@ import com.betterbgu.app.core.database.WatchlistVideoItem
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.core.network.CoursePageSyncRules
 import com.betterbgu.app.core.network.MoodleApiClient
 import com.betterbgu.app.core.network.MoodleRestException
 import com.betterbgu.app.core.network.ParsedAnnouncement
@@ -173,6 +176,7 @@ class MoodleRepository(
     private val courseGradeDao = database.courseGradeDao()
     private val watchlistDao = database.watchlistDao()
     private val courseSectionSyncDao = database.courseSectionSyncDao()
+    private val coursePageDao = database.coursePageDao()
     private val json = Json { ignoreUnknownKeys = true }
 
     fun observeAssignmentsForCourse(courseId: Long): Flow<List<AssignmentEntity>> =
@@ -676,32 +680,115 @@ class MoodleRepository(
     fun observeDownloadedCourseFiles(): Flow<List<CourseFileEntity>> =
         courseFileDao.observeAllDownloaded()
 
-    suspend fun refreshCourseFiles(courseId: Long): Result<CourseFilesRefreshSummary> {
+    fun observeCoursePageSections(courseId: Long): Flow<List<CoursePageSectionEntity>> =
+        coursePageDao.observeSectionsByCourse(courseId)
+
+    fun observeCoursePageModules(courseId: Long): Flow<List<CoursePageModuleEntity>> =
+        coursePageDao.observeModulesByCourse(courseId)
+
+    fun observeCoursePageModule(courseId: Long, cmId: Long): Flow<CoursePageModuleEntity?> =
+        coursePageDao.observeModuleByCmId(courseId, cmId)
+
+    /**
+     * Fetches the course contents once (`core_course_get_contents`, or `/course/view.php` fallback)
+     * and atomically updates BOTH the native Course Page outline (`course_page_sections` / `course_page_modules`)
+     * AND the Course Files index (`course_files`) with zero duplicate network requests.
+     */
+    suspend fun refreshCoursePageAndFiles(courseId: Long): Result<CoursePageAndFilesRefreshSummary> {
         return runCatching {
             val courseName = courseDao.getCourseById(courseId)?.fullname.orEmpty()
-            val fetchResult = apiClient.fetchCourseFiles(courseId)
-            val existing = courseFileDao.getByCourseOnce(courseId)
+            val fetchResult = apiClient.fetchCoursePageAndFiles(courseId)
             val nowMs = System.currentTimeMillis()
-            val merge = CourseFileSyncRules.mergeRemoteWithLocal(
+
+            // 1) Update Course Page sections & modules (preserving cached mod_page HTML)
+            val existingPageModules = coursePageDao.getModulesByCourseOnce(courseId)
+            val sectionEntities = fetchResult.coursePage.sections.map { sec ->
+                CoursePageSectionEntity(
+                    sectionKey = sec.sectionKey,
+                    courseId = sec.courseId,
+                    sectionId = sec.sectionId,
+                    sectionNumber = sec.sectionNumber,
+                    parentSectionKey = sec.parentSectionKey,
+                    sortOrder = sec.sortOrder,
+                    name = sec.name,
+                    summaryHtml = sec.summaryHtml,
+                    lastSyncedAt = nowMs,
+                )
+            }
+            val mergedModules = CoursePageSyncRules.mergeModules(
+                remoteModules = fetchResult.coursePage.modules,
+                existingModules = existingPageModules,
+                nowMs = nowMs,
+            )
+            coursePageDao.deleteSectionsForCourse(courseId)
+            coursePageDao.deleteModulesForCourse(courseId)
+            if (sectionEntities.isNotEmpty()) {
+                coursePageDao.upsertSections(sectionEntities)
+            }
+            if (mergedModules.isNotEmpty()) {
+                coursePageDao.upsertModules(mergedModules)
+            }
+
+            // 2) Update Course Files from the exact same payload
+            val existingFiles = courseFileDao.getByCourseOnce(courseId)
+            val fileMerge = CourseFileSyncRules.mergeRemoteWithLocal(
                 courseName = courseName,
                 remoteFiles = fetchResult.files,
-                existingLocal = existing,
+                existingLocal = existingFiles,
                 nowMs = nowMs,
                 localFileExists = { path -> java.io.File(path).exists() },
             )
-            if (merge.mergedEntities.isNotEmpty()) {
-                courseFileDao.upsertAll(merge.mergedEntities)
+            if (fileMerge.mergedEntities.isNotEmpty()) {
+                courseFileDao.upsertAll(fileMerge.mergedEntities)
             }
-            if (merge.staleRemoteIdsToDelete.isNotEmpty()) {
-                courseFileDao.deleteByIds(courseId, merge.staleRemoteIdsToDelete)
+            if (fileMerge.staleRemoteIdsToDelete.isNotEmpty()) {
+                courseFileDao.deleteByIds(courseId, fileMerge.staleRemoteIdsToDelete)
             }
+
+            recordSectionSynced(courseId, "course_page", nowMs)
             recordSectionSynced(courseId, "files", nowMs)
-            CourseFilesRefreshSummary(
-                totalCount = merge.mergedEntities.size,
-                updatedOfflineCount = merge.updatedOfflineCount,
+
+            CoursePageAndFilesRefreshSummary(
+                sectionCount = sectionEntities.count { it.parentSectionKey == null },
+                moduleCount = mergedModules.count { it.modName != "subsection" },
+                filesCount = fileMerge.mergedEntities.size,
+                updatedOfflineFilesCount = fileMerge.updatedOfflineCount,
                 usedHtmlFallback = fetchResult.usedHtmlFallback,
             )
         }
+    }
+
+    suspend fun refreshCourseFiles(courseId: Long): Result<CourseFilesRefreshSummary> {
+        return refreshCoursePageAndFiles(courseId).map { summary ->
+            CourseFilesRefreshSummary(
+                totalCount = summary.filesCount,
+                updatedOfflineCount = summary.updatedOfflineFilesCount,
+                usedHtmlFallback = summary.usedHtmlFallback,
+            )
+        }
+    }
+
+    /**
+     * Loads and caches the full HTML body for a Moodle `mod_page` module on demand.
+     */
+    suspend fun loadCoursePageModuleContent(
+        courseId: Long,
+        cmId: Long,
+        forceRefresh: Boolean = false,
+    ): Result<CoursePageModuleEntity?> = runCatching {
+        val current = coursePageDao.getModuleByCmIdOnce(courseId, cmId) ?: return@runCatching null
+        if (!forceRefresh && !current.pageContentHtml.isNullOrBlank()) {
+            return@runCatching current
+        }
+        val html = apiClient.fetchModPageContent(
+            courseId = courseId,
+            cmId = cmId,
+            pageContentFileUrl = current.pageContentFileUrl,
+            moduleViewUrl = current.moduleViewUrl,
+        )
+        val nowMs = System.currentTimeMillis()
+        coursePageDao.updatePageContentHtml(current.id, html, nowMs)
+        current.copy(pageContentHtml = html, lastSyncedAt = nowMs)
     }
 
     fun observeCourseForums(courseId: Long): Flow<List<CourseForumEntity>> =
@@ -1525,12 +1612,22 @@ class MoodleRepository(
         courseGradeDao.clearAllSummaries()
         watchlistDao.clearAll()
         courseSectionSyncDao.clearAll()
+        coursePageDao.clearAllSections()
+        coursePageDao.clearAllModules()
     }
 
     companion object {
         const val FORUM_PAGE_SIZE = 25
     }
 }
+
+data class CoursePageAndFilesRefreshSummary(
+    val sectionCount: Int,
+    val moduleCount: Int,
+    val filesCount: Int,
+    val updatedOfflineFilesCount: Int,
+    val usedHtmlFallback: Boolean,
+)
 
 data class CourseFilesRefreshSummary(
     val totalCount: Int,

@@ -23,8 +23,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CourseGradeSummaryEntity::class,
         WatchlistEntity::class,
         CourseSectionSyncEntity::class,
+        CoursePageSectionEntity::class,
+        CoursePageModuleEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,6 +43,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun courseGradeDao(): CourseGradeDao
     abstract fun watchlistDao(): WatchlistDao
     abstract fun courseSectionSyncDao(): CourseSectionSyncDao
+    abstract fun coursePageDao(): CoursePageDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -324,13 +327,68 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_page_sections` (
+                        `sectionKey` TEXT NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `sectionId` INTEGER NOT NULL,
+                        `sectionNumber` INTEGER NOT NULL,
+                        `parentSectionKey` TEXT,
+                        `sortOrder` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `summaryHtml` TEXT NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`sectionKey`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_page_sections_courseId` ON `course_page_sections` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_page_sections_courseId_sortOrder` ON `course_page_sections` (`courseId`, `sortOrder`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_page_modules` (
+                        `id` TEXT NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `sectionKey` TEXT NOT NULL,
+                        `cmId` INTEGER NOT NULL,
+                        `instanceId` INTEGER NOT NULL,
+                        `modName` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `descriptionHtml` TEXT NOT NULL,
+                        `moduleViewUrl` TEXT NOT NULL,
+                        `destinationUrl` TEXT,
+                        `pageContentFileUrl` TEXT,
+                        `pageContentHtml` TEXT,
+                        `remoteModifiedAtMs` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_page_modules_courseId` ON `course_page_modules` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_course_page_modules_sectionKey_sortOrder` ON `course_page_modules` (`sectionKey`, `sortOrder`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "better_bgu.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                )
                 .build()
         }
     }

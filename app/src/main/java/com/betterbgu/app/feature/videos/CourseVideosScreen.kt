@@ -126,6 +126,7 @@ fun CourseVideosScreen(
     courseId: Long,
     section: CourseSection,
     hubViewModel: com.betterbgu.app.feature.coursehub.CourseHubViewModel,
+    coursePageViewModelProvider: @Composable () -> com.betterbgu.app.feature.coursepage.CoursePageViewModel,
     videosViewModelProvider: @Composable () -> CourseVideosViewModel,
     filesViewModelProvider: @Composable () -> com.betterbgu.app.feature.files.CourseFilesViewModel,
     assignmentsViewModelProvider: @Composable () -> com.betterbgu.app.feature.assignments.CourseAssignmentsViewModel,
@@ -134,6 +135,7 @@ fun CourseVideosScreen(
     forumsViewModelProvider: @Composable () -> com.betterbgu.app.feature.forums.CourseForumsViewModel,
     onNavigateBack: () -> Unit,
     onOpenCourseHub: () -> Unit,
+    onOpenCoursePageDetail: (Long) -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
     onOpenAssignment: (Long) -> Unit,
     onOpenAnnouncement: (Long) -> Unit,
@@ -229,6 +231,67 @@ fun CourseVideosScreen(
                     .fillMaxHeight(),
             ) { currentSection ->
                 when (currentSection) {
+                    CourseSection.COURSE_PAGE -> {
+                        val pageVm = coursePageViewModelProvider()
+                        val pageState by pageVm.uiState.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(courseId) {
+                            pageVm.refreshIfStale()
+                        }
+                        AppSnackbarEffect(pageState.snackbarMessage, pageVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                CourseSectionStandardTopBar(
+                                    section = CourseSection.COURSE_PAGE,
+                                    courseName = courseName,
+                                    useWorkspace = useWorkspace,
+                                    onNavigateBack = onNavigateBack,
+                                    onOpenSwitcher = { showSectionSwitcher = true },
+                                    onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
+                                    actions = {
+                                        IconButton(onClick = pageVm::refresh) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course page")
+                                        }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            com.betterbgu.app.feature.coursepage.CoursePageContent(
+                                uiState = pageState,
+                                onRefresh = pageVm::refresh,
+                                onSearchChange = pageVm::onSearchQueryChange,
+                                onSelectFilter = pageVm::setFilter,
+                                onToggleSectionCollapsed = pageVm::toggleSectionCollapsed,
+                                onToggleCollapseAll = pageVm::toggleCollapseAll,
+                                onOpenPage = onOpenCoursePageDetail,
+                                onOpenOrDownloadFile = { file -> pageVm.openOrDownloadFile(context, file) },
+                                onOpenFolder = pageVm::openFolderSheet,
+                                onDismissFolderSheet = pageVm::dismissFolderSheet,
+                                onDownloadFolderAll = pageVm::downloadFolderFiles,
+                                onOpenAssignment = { assignId ->
+                                    if (useTwoPane && assignmentDetailPane != null) {
+                                        selectedAssignId = assignId
+                                        selectSectionInPlace(CourseSection.ASSIGNMENTS)
+                                    } else {
+                                        onOpenAssignment(assignId)
+                                    }
+                                },
+                                onJumpToAssignments = { selectSectionInPlace(CourseSection.ASSIGNMENTS) },
+                                onJumpToAnnouncements = { selectSectionInPlace(CourseSection.ANNOUNCEMENTS) },
+                                onOpenForum = onOpenForum,
+                                onJumpToForums = { selectSectionInPlace(CourseSection.FORUMS) },
+                                onJumpToVideos = { selectSectionInPlace(CourseSection.VIDEOS) },
+                                onDismissError = pageVm::dismissError,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                            )
+                        }
+                    }
+
                     CourseSection.VIDEOS -> {
                         val videosVm = videosViewModelProvider()
                         val uiState by videosVm.uiState.collectAsStateWithLifecycle()

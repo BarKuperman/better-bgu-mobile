@@ -55,9 +55,9 @@ Larger upcoming features planned for Better BGU Mobile.
 
 ---
 
-## 6. Moodle Course Text / Pages (`mod_page` & Section Labels)
-- [ ] Surface inline section summaries, `mod_label` notes, and `mod_page` content that lecturers post directly on the Moodle course page (already returned by `core_course_get_contents` + Boost HTML fallback).
-- [ ] **Open Design Question (TBD):** Needs to be determined how best to display this in the UI (e.g., inside the existing `Files` section as a unified Course Outline, as a separate section/tile in `CourseHubScreen`, or an expandable "Course Notes & Pages" view).
+## 6. Native Moodle Course Page (`Course Page` Section)
+- [x] Dedicated **`Course Page`** section alongside all other course sections (default landing tab when opening a course on Expanded tablets, first item in `CourseSidebar`, and featured full-width card above the 2×3 / 3×2 tile grid in `CourseHubScreen` on phones & Medium tablets).
+- [x] Renders the full original Moodle course homepage natively in Material 3 (Light/Dark/AMOLED + Hebrew Bidi) using the shared single `core_course_get_contents` call (+ Boost `/course/view.php` fallback) with zero extra API load: collapsible sections & nested Moodle 4.5 delegated subsections, 1-tap **Collapse all / Expand all**, search, **`All` / `Notes & Pages`** filter chips, inline section summaries & `mod_label` callouts (with native HTML table & divider rendering), offline-cached native `mod_page` reader, and native in-app tap actions for files, folders, assignments, forums, announcements, videos, and external links.
 
 ---
 

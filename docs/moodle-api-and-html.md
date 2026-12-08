@@ -279,6 +279,10 @@ Upstream references: `course/externallib.php`, `mod/resource/lib.php`, `mod/fold
     - `resource`: `resource_export_contents` exports all files sorted by `sortorder DESC, id ASC`; the main file has the highest `sortorder` (typically `1`).
     - `folder`: `folder_export_contents` exports every file with `filepath` (e.g., `/`, `/Week1/`) and `filename`.
     - `url`: `url_export_contents` exports 1 entry with `type: "url"` and `fileurl` containing the unescaped external destination URL.
+    - `page` (`mod_page`): `page_export_contents` exports `index.html` (`webservice/pluginfile.php/.../mod_page/content/.../index.html`); full page bodies can also be loaded via `mod_page_get_pages_by_courses` or `/mod/page/view.php?id=<cmid>` HTML fallback.
+  - **Full Course Homepage Fields (`MoodleCoursePageParsers`):**
+    - Section `summary` HTML and module `description` HTML (used by `mod_label` inline notes and shown activity descriptions) are parsed alongside `CourseFiles` from the exact same `core_course_get_contents` payload (zero duplicate requests).
+    - Stealth activities (`visible: 1, uservisible: true, visibleoncoursepage: 0`) are excluded from the native Course Page outline.
 
 ### 3.5 `core_webservice_get_site_info`
 Upstream reference: `webservice/externallib.php`

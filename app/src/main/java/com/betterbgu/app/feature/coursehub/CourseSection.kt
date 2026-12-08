@@ -1,6 +1,7 @@
 package com.betterbgu.app.feature.coursehub
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Folder
@@ -14,6 +15,7 @@ enum class CourseSection(
     val label: String,
     val icon: ImageVector,
 ) {
+    COURSE_PAGE("course_page", "Course Page", Icons.AutoMirrored.Outlined.Article),
     VIDEOS("videos", "Videos", Icons.Outlined.VideoLibrary),
     FILES("files", "Files", Icons.Outlined.Folder),
     ASSIGNMENTS("assignments", "Assignments", Icons.AutoMirrored.Outlined.Assignment),
@@ -24,7 +26,7 @@ enum class CourseSection(
     companion object {
         fun fromRouteKey(raw: String?): CourseSection {
             val normalized = raw?.trim()?.lowercase().orEmpty()
-            return entries.firstOrNull { it.routeKey == normalized } ?: VIDEOS
+            return entries.firstOrNull { it.routeKey == normalized } ?: COURSE_PAGE
         }
     }
 }

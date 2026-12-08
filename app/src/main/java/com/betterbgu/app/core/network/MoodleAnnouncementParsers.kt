@@ -117,6 +117,11 @@ sealed interface HtmlBlock {
     data class Paragraph(val spans: List<HtmlInlineSpan>) : HtmlBlock
     data class BulletItem(val prefix: String, val spans: List<HtmlInlineSpan>) : HtmlBlock
     data class Image(val url: String, val alt: String = "") : HtmlBlock
+    data class Table(
+        val rows: List<List<List<HtmlInlineSpan>>>,
+        val hasHeaderRow: Boolean,
+    ) : HtmlBlock
+    data object Divider : HtmlBlock
 }
 
 /**
@@ -751,7 +756,7 @@ object MoodleAnnouncementParsers {
                                 // If container has nested block children or images, recurse; else treat as paragraph
                                 val hasBlockChildren = child.children().any { c ->
                                     c.tagName().lowercase() in setOf(
-                                        "p", "div", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "img", "blockquote",
+                                        "p", "div", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "img", "blockquote", "table", "hr",
                                     )
                                 }
                                 if (hasBlockChildren) {
@@ -763,6 +768,35 @@ object MoodleAnnouncementParsers {
                                         blocks.add(HtmlBlock.Paragraph(spans))
                                     }
                                 }
+                            }
+                            "table" -> {
+                                flushPendingParagraph()
+                                val trElements = child.select("tr")
+                                val parsedRows = mutableListOf<List<List<HtmlInlineSpan>>>()
+                                var firstRowIsHeader = false
+                                trElements.forEachIndexed { rowIdx, tr ->
+                                    val cells = tr.select("> th, > td")
+                                    if (cells.isEmpty()) return@forEachIndexed
+                                    if (rowIdx == 0 && cells.all { it.tagName().equals("th", ignoreCase = true) }) {
+                                        firstRowIsHeader = true
+                                    }
+                                    val rowSpans = cells.map { cell ->
+                                        collectInlineSpans(cell, baseUrl).ifEmpty {
+                                            val plain = cell.text().trim()
+                                            if (plain.isNotEmpty()) listOf(HtmlInlineSpan.Plain(plain)) else emptyList()
+                                        }
+                                    }
+                                    if (rowSpans.any { it.isNotEmpty() }) {
+                                        parsedRows.add(rowSpans)
+                                    }
+                                }
+                                if (parsedRows.isNotEmpty()) {
+                                    blocks.add(HtmlBlock.Table(rows = parsedRows, hasHeaderRow = firstRowIsHeader))
+                                }
+                            }
+                            "hr" -> {
+                                flushPendingParagraph()
+                                blocks.add(HtmlBlock.Divider)
                             }
                             "ul", "ol" -> {
                                 flushPendingParagraph()

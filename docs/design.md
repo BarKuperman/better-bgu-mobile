@@ -75,7 +75,8 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
 | Screen | `Compact (< 600dp)` | `Medium (600–839dp)` | `Expanded (≥ 840dp)` |
 | :--- | :--- | :--- | :--- |
 | **Courses** | 1-col list + Bottom bar | 2-col grid + `NavigationRail` | 2-col (`<1000dp`) / 3-col (`≥1000dp`) grid + `NavigationRail` |
-| **Course Entry** | `CourseHub` (2×3 tiles) → `CourseSection` | `CourseHub` (3×2 tiles, centered) → `CourseSection` | **Direct to Course Workspace**: Persistent `CourseSidebar` + Videos (skip hub hop) |
+| **Course Entry** | `CourseHub` (full-width `Course Page` card + 2×3 tiles) → `CourseSection` | `CourseHub` (full-width `Course Page` card + 3×2 tiles, centered) → `CourseSection` | **Direct to Course Workspace**: Persistent `CourseSidebar` + **`Course Page`** (skip hub hop) |
+| **Course Page** | Full-width collapsible sections + `All` / `Notes & Pages` + Collapse All | Centered `860dp` collapsible sections | `CourseSidebar` (`260dp`) + centered `860dp` native Moodle homepage (`mod_page` reader at `760dp`) |
 | **Course Videos** | 1-col list | 2-col grid | `CourseSidebar` (`260dp`) + 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid |
 | **Course Files / Grades** | Full-width 1-col | Centered `760dp` | `CourseSidebar` (`260dp`) + centered `760dp` content |
 | **Course Assignments / Announcements / Single-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | `CourseSidebar` (**auto-collapsed to `72dp` rail on `840–1099dp`**, full `260dp` on `≥1100dp`, toggleable) + **2-Pane `ListDetailPane`** |

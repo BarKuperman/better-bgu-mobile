@@ -709,3 +709,54 @@ interface CourseSectionSyncDao {
     @Query("DELETE FROM course_section_sync")
     suspend fun clearAll()
 }
+
+@Dao
+interface CoursePageDao {
+    @Query(
+        """
+        SELECT * FROM course_page_sections
+        WHERE courseId = :courseId
+        ORDER BY sortOrder ASC, sectionNumber ASC
+        """,
+    )
+    fun observeSectionsByCourse(courseId: Long): Flow<List<CoursePageSectionEntity>>
+
+    @Query(
+        """
+        SELECT * FROM course_page_modules
+        WHERE courseId = :courseId
+        ORDER BY sortOrder ASC, cmId ASC
+        """,
+    )
+    fun observeModulesByCourse(courseId: Long): Flow<List<CoursePageModuleEntity>>
+
+    @Query("SELECT * FROM course_page_modules WHERE courseId = :courseId AND cmId = :cmId LIMIT 1")
+    fun observeModuleByCmId(courseId: Long, cmId: Long): Flow<CoursePageModuleEntity?>
+
+    @Query("SELECT * FROM course_page_modules WHERE courseId = :courseId")
+    suspend fun getModulesByCourseOnce(courseId: Long): List<CoursePageModuleEntity>
+
+    @Query("SELECT * FROM course_page_modules WHERE courseId = :courseId AND cmId = :cmId LIMIT 1")
+    suspend fun getModuleByCmIdOnce(courseId: Long, cmId: Long): CoursePageModuleEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSections(sections: List<CoursePageSectionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertModules(modules: List<CoursePageModuleEntity>)
+
+    @Query("UPDATE course_page_modules SET pageContentHtml = :html, lastSyncedAt = :syncedAt WHERE id = :id")
+    suspend fun updatePageContentHtml(id: String, html: String, syncedAt: Long)
+
+    @Query("DELETE FROM course_page_sections WHERE courseId = :courseId")
+    suspend fun deleteSectionsForCourse(courseId: Long)
+
+    @Query("DELETE FROM course_page_modules WHERE courseId = :courseId")
+    suspend fun deleteModulesForCourse(courseId: Long)
+
+    @Query("DELETE FROM course_page_sections")
+    suspend fun clearAllSections()
+
+    @Query("DELETE FROM course_page_modules")
+    suspend fun clearAllModules()
+}

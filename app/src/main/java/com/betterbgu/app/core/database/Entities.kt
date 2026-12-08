@@ -400,3 +400,47 @@ data class CourseSectionSyncEntity(
     val sectionKey: String,
     val lastSyncedAtMs: Long,
 )
+
+@Entity(
+    tableName = "course_page_sections",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["courseId", "sortOrder"]),
+    ],
+)
+data class CoursePageSectionEntity(
+    @PrimaryKey val sectionKey: String,
+    val courseId: Long,
+    val sectionId: Long,
+    val sectionNumber: Int,
+    val parentSectionKey: String?,
+    val sortOrder: Int,
+    val name: String,
+    val summaryHtml: String,
+    val lastSyncedAt: Long,
+)
+
+@Entity(
+    tableName = "course_page_modules",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["sectionKey", "sortOrder"]),
+    ],
+)
+data class CoursePageModuleEntity(
+    @PrimaryKey val id: String,
+    val courseId: Long,
+    val sectionKey: String,
+    val cmId: Long,
+    val instanceId: Long,
+    val modName: String,
+    val name: String,
+    val descriptionHtml: String,
+    val moduleViewUrl: String,
+    val destinationUrl: String?,
+    val pageContentFileUrl: String?,
+    val pageContentHtml: String?,
+    val remoteModifiedAtMs: Long,
+    val sortOrder: Int,
+    val lastSyncedAt: Long,
+)

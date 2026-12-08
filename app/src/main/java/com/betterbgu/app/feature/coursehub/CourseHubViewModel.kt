@@ -65,6 +65,8 @@ class CourseHubViewModel(
         val watchlistVideos: Int,
         val totalFiles: Int,
         val offlineFiles: Int,
+        val coursePageSections: Int,
+        val coursePageNotes: Int,
         val lastSyncedMs: Long,
     )
 
@@ -89,19 +91,28 @@ class CourseHubViewModel(
         repository.observeLecturesForCourse(courseId),
         repository.observeCourseWatchlistIds(courseId),
         repository.observeCourseFiles(courseId),
-    ) { lectures, watchlistIds, files ->
+        repository.observeCoursePageSections(courseId),
+        repository.observeCoursePageModules(courseId),
+    ) { lectures, watchlistIds, files, pageSections, pageModules ->
         val lectureIdSet = lectures.map { it.id }.toSet()
         val watchlistCount = watchlistIds.count { it in lectureIdSet }
         val offline = files.count { !it.localPath.isNullOrBlank() }
+        val topLevelSections = pageSections.count { it.parentSectionKey == null }
+        val notesAndPages = pageModules.count {
+            com.betterbgu.app.core.network.CoursePageSyncRules.isNoteOrPageModule(it.modName)
+        }
         val synced = maxOf(
             lectures.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             files.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            pageSections.maxOfOrNull { it.lastSyncedAt } ?: 0L,
         )
         VideosFilesMeta(
             totalVideos = lectures.size,
             watchlistVideos = watchlistCount,
             totalFiles = files.size,
             offlineFiles = offline,
+            coursePageSections = topLevelSections,
+            coursePageNotes = notesAndPages,
             lastSyncedMs = synced,
         )
     }
@@ -238,7 +249,17 @@ class CourseHubViewModel(
             else -> "${comms.forumsCount} forums"
         }
 
+        val coursePageSubtitle = when {
+            vf.coursePageSections == 0 -> "Syllabus, notes, links & activities"
+            vf.coursePageNotes > 0 -> "${vf.coursePageSections} sections · ${vf.coursePageNotes} notes/pages"
+            else -> "${vf.coursePageSections} sections"
+        }
+
         val tiles = listOf(
+            CourseSectionTileMeta(
+                section = CourseSection.COURSE_PAGE,
+                subtitle = coursePageSubtitle,
+            ),
             CourseSectionTileMeta(
                 section = CourseSection.VIDEOS,
                 subtitle = videosSubtitle,

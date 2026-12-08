@@ -568,4 +568,26 @@ class MoodleAnnouncementParsersTest {
         assertTrue(detail.replies[0].isPrivateReply)
         assertFalse(detail.replies[0].isDeleted)
     }
+
+    @Test
+    fun `parseHtmlToBlocks parses HTML tables with header row and horizontal dividers`() {
+        val html = """
+            <p>Grading policy:</p>
+            <hr/>
+            <table>
+              <thead><tr><th>Component</th><th>Weight</th></tr></thead>
+              <tbody>
+                <tr><td>Final Exam</td><td>70%</td></tr>
+                <tr><td>Homework</td><td>30%</td></tr>
+              </tbody>
+            </table>
+        """.trimIndent()
+
+        val blocks = MoodleAnnouncementParsers.parseHtmlBlocks(html, MoodleHttpClient.BASE_URL)
+        assertTrue(blocks.any { it is HtmlBlock.Divider })
+        val table = blocks.filterIsInstance<HtmlBlock.Table>().single()
+        assertTrue(table.hasHeaderRow)
+        assertEquals(3, table.rows.size)
+        assertEquals(2, table.rows[0].size)
+    }
 }

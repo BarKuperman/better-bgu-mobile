@@ -4,10 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -421,6 +425,70 @@ internal fun HtmlBlocksRenderer(
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     )
+                }
+
+                is HtmlBlock.Divider -> {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                    )
+                }
+
+                is HtmlBlock.Table -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .width(IntrinsicSize.Max),
+                        ) {
+                            val colCount = block.rows.maxOfOrNull { it.size } ?: 0
+                            block.rows.forEachIndexed { rowIdx, cells ->
+                                val isHeader = block.hasHeaderRow && rowIdx == 0
+                                if (rowIdx > 0) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isHeader) {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f)
+                                            } else {
+                                                androidx.compose.ui.graphics.Color.Transparent
+                                            },
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    for (c in 0 until colCount) {
+                                        val cellSpans = cells.getOrNull(c).orEmpty()
+                                        Box(
+                                            modifier = Modifier.widthIn(min = 84.dp, max = 240.dp),
+                                        ) {
+                                            if (cellSpans.isNotEmpty()) {
+                                                RichSpansText(
+                                                    spans = cellSpans,
+                                                    style = if (isHeader) {
+                                                        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                                    } else {
+                                                        MaterialTheme.typography.bodyMedium
+                                                    },
+                                                    onLinkClick = onLinkClick,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

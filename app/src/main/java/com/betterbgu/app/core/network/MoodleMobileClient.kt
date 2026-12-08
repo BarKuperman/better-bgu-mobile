@@ -280,19 +280,75 @@ class MoodleMobileClient(
     }
 
     /**
-     * Fetches all course sections with resources, folders, and external URLs in 1 JSON request.
+     * Fetches the full course contents JSON once and parses both the Course Page outline
+     * (sections, summaries, labels, pages, activities) and the Course Files index.
      */
-    suspend fun getCourseContents(courseId: Long): List<ParsedCourseFile> {
+    suspend fun getCourseContentsBundle(courseId: Long): ParsedCourseContentsBundle {
         val rawJson = callRestFunction(
             wsFunction = FN_GET_COURSE_CONTENTS,
             params = listOf("courseid" to courseId.toString()),
             requestSummary = "courseId=$courseId",
         )
-        return MoodleCourseFilesParsers.parseCourseContentsJson(
-            rawJson = rawJson,
-            courseId = courseId,
-            baseUrl = normalizedBaseUrl,
+        return ParsedCourseContentsBundle(
+            coursePage = MoodleCoursePageParsers.parseCoursePageJson(
+                rawJson = rawJson,
+                courseId = courseId,
+                baseUrl = normalizedBaseUrl,
+            ),
+            files = MoodleCourseFilesParsers.parseCourseContentsJson(
+                rawJson = rawJson,
+                courseId = courseId,
+                baseUrl = normalizedBaseUrl,
+            ),
         )
+    }
+
+    /**
+     * Fetches all course sections with resources, folders, and external URLs in 1 JSON request.
+     */
+    suspend fun getCourseContents(courseId: Long): List<ParsedCourseFile> =
+        getCourseContentsBundle(courseId).files
+
+    /**
+     * Fetches full HTML bodies for all `mod_page` modules in a course (`mod_page_get_pages_by_courses`).
+     */
+    suspend fun getPagesByCourses(courseId: Long): Map<Long, ParsedModPageContent> {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_PAGES_BY_COURSES,
+            params = listOf("courseids[0]" to courseId.toString()),
+            requestSummary = "pages courseId=$courseId",
+        )
+        return MoodleCoursePageParsers.parsePagesByCoursesJson(rawJson)
+    }
+
+    /**
+     * Downloads an authenticated text/HTML pluginfile (such as `mod_page` `index.html`) using the mobile token.
+     */
+    suspend fun fetchAuthenticatedTextFile(fileUrl: String): String = withContext(Dispatchers.IO) {
+        if (isInWafCooldown()) {
+            throw createCooldownException("pluginfile")
+        }
+        val authedUrl = authenticatePluginFileUrl(fileUrl)
+        val request = Request.Builder().url(authedUrl).get().build()
+        val (code, body) = restSemaphore.withPermit {
+            awaitPacedDispatchSlot("pluginfile")
+            try {
+                httpClient.newCall(request).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty()
+                }
+            } catch (e: IOException) {
+                throw MoodleRestException(
+                    endpoint = "pluginfile",
+                    httpStatus = null,
+                    errorCode = "network_error",
+                    message = e.message ?: "Network error loading page content",
+                )
+            }
+        }
+        if (code !in 200..299) {
+            throw tripWafCooldownIfNeeded("pluginfile", code, body)
+        }
+        body
     }
 
     @Volatile
@@ -567,6 +623,7 @@ class MoodleMobileClient(
         const val FN_GET_FORUM_DISCUSSIONS = "mod_forum_get_forum_discussions"
         const val FN_GET_DISCUSSION_POSTS = "mod_forum_get_discussion_posts"
         const val FN_GET_COURSE_CONTENTS = "core_course_get_contents"
+        const val FN_GET_PAGES_BY_COURSES = "mod_page_get_pages_by_courses"
         const val FN_GET_SITE_INFO = "core_webservice_get_site_info"
         const val FN_GET_ASSIGNMENTS = "mod_assign_get_assignments"
         const val FN_GET_SUBMISSION_STATUS = "mod_assign_get_submission_status"
