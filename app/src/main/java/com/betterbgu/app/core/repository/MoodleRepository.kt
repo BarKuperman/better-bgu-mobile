@@ -20,6 +20,7 @@ import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.MoodleApiClient
+import com.betterbgu.app.core.network.MoodleRestException
 import com.betterbgu.app.core.network.ParsedAnnouncement
 import com.betterbgu.app.core.network.ParsedAssignment
 import com.betterbgu.app.core.network.ParsedAssignmentStatus
@@ -36,6 +37,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicBoolean
 
 object WatchProgressRules {
     const val CONTINUE_WATCHING_MIN_POSITION_MS = 15_000L
@@ -500,10 +502,12 @@ class MoodleRepository(
         }
 
         val semaphore = Semaphore(permits = 2)
+        val rateLimited = AtomicBoolean(false)
         val newlyNotifiable = coroutineScope {
             coursesToFetch.map { course ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
+                        if (rateLimited.get()) return@withPermit emptyList()
                         val forum = batchForums?.get(course.id)
                         if (forum != null) {
                             courseDao.updateAnnouncementsForumMeta(
@@ -514,10 +518,14 @@ class MoodleRepository(
                                 lastModified = forum.timeModifiedSec,
                             )
                         }
-                        refreshCourseAnnouncements(
+                        val res = refreshCourseAnnouncements(
                             courseId = course.id,
                             isBackgroundSync = isBackgroundSync,
-                        ).getOrDefault(emptyList())
+                        )
+                        if ((res.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                            rateLimited.set(true)
+                        }
+                        res.getOrDefault(emptyList())
                     }
                 }
             }.awaitAll().flatten()
@@ -821,26 +829,29 @@ class MoodleRepository(
                 )
             }
 
-            // Smart reply sync: only fetch threads whose replyCount > 0 AND repliesJson is missing or invalidated by new replies
+            // Smart reply sync: only re-fetch threads that ALREADY had locally cached replies
+            // (i.e. opened before) and had their cache invalidated by new replies — never prefetch
+            // all 25 unseen threads on a cold-start forum load (which triggers Akamai WAF 403 bursts).
             var refreshedRepliesCount = 0
-            if (syncChangedReplies && merge.mergedEntities.isNotEmpty()) {
+            if (syncChangedReplies && merge.mergedEntities.isNotEmpty() && existing.isNotEmpty()) {
+                val existingById = existing.associateBy { it.discussionId }
                 val threadsNeedingReplies = merge.mergedEntities.filter { entity ->
-                    entity.replyCount > 0 && entity.repliesJson.isNullOrBlank()
-                }
-                if (threadsNeedingReplies.isNotEmpty()) {
-                    val semaphore = Semaphore(permits = 3)
-                    refreshedRepliesCount = coroutineScope {
-                        threadsNeedingReplies.map { thread ->
-                            async(Dispatchers.IO) {
-                                semaphore.withPermit {
-                                    loadForumDiscussionDetail(
-                                        discussionId = thread.discussionId,
-                                        forceRefresh = false,
-                                        markAsRead = false,
-                                    ).isSuccess
-                                }
-                            }
-                        }.awaitAll().count { it }
+                    val prev = existingById[entity.discussionId]
+                    prev != null &&
+                        !prev.repliesJson.isNullOrBlank() &&
+                        entity.replyCount > 0 &&
+                        entity.repliesJson.isNullOrBlank()
+                }.take(5)
+                for (thread in threadsNeedingReplies) {
+                    val res = loadForumDiscussionDetail(
+                        discussionId = thread.discussionId,
+                        forceRefresh = false,
+                        markAsRead = false,
+                    )
+                    if (res.isSuccess) {
+                        refreshedRepliesCount++
+                    } else if ((res.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                        break
                     }
                 }
             }
@@ -972,10 +983,12 @@ class MoodleRepository(
             }
 
         val semaphore = Semaphore(permits = 2)
+        val rateLimited = AtomicBoolean(false)
         val forumEvents = coroutineScope {
             watchedForums.map { forum ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
+                        if (rateLimited.get()) return@withPermit emptyList()
                         val remoteMeta = batchByForumId[forum.forumId]
                         val shouldFetch = when (forum.notifyMode) {
                             ForumNotifyMode.TOPICS_AND_REPLIES -> {
@@ -993,12 +1006,17 @@ class MoodleRepository(
 
                         if (!shouldFetch) return@withPermit emptyList()
 
-                        val summary = refreshForumDiscussions(
+                        val res = refreshForumDiscussions(
                             forumId = forum.forumId,
                             page = 0,
                             perPage = 15,
                             isBackgroundSync = isBackgroundSync,
-                        ).getOrNull()
+                        )
+                        if ((res.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                            rateLimited.set(true)
+                            return@withPermit emptyList()
+                        }
+                        val summary = res.getOrNull()
 
                         if (remoteMeta != null) {
                             courseForumDao.updateMeta(
@@ -1017,39 +1035,48 @@ class MoodleRepository(
 
         // Individually watched threads not already covered by a TOPICS_AND_REPLIES forum check
         val remainingThreads = watchedThreads.filter { it.forumId !in syncedReplyForumIds }
-        val threadEvents = coroutineScope {
-            remainingThreads.map { thread ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        runCatching {
-                            val detail = apiClient.fetchAnnouncementDetail(
-                                discussionId = thread.discussionId,
-                                needsBodyHtml = thread.bodyHtml.isNullOrBlank(),
-                                hasReplies = true,
-                            )
-                            val newCount = detail.replies.size
-                            val baseline = thread.lastNotifiedReplyCount
-                            val delta = (newCount - baseline).coerceAtLeast(0)
-                            val latestReplyMs = detail.replies.maxOfOrNull { it.createdAtEpochMs } ?: thread.modifiedAtEpochMs
-                            if (delta > 0) {
-                                val updated = thread.copy(
-                                    replyCount = maxOf(thread.replyCount, newCount),
-                                    modifiedAtEpochMs = maxOf(thread.modifiedAtEpochMs, latestReplyMs),
-                                    repliesJson = json.encodeToString(detail.replies),
-                                    hasUnreadActivity = true,
-                                    lastNotifiedReplyCount = newCount,
-                                    lastNotifiedModifiedAtMs = maxOf(thread.modifiedAtEpochMs, latestReplyMs),
-                                    lastSyncedAt = System.currentTimeMillis(),
+        val threadEvents = if (rateLimited.get()) {
+            emptyList()
+        } else {
+            coroutineScope {
+                remainingThreads.map { thread ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            if (rateLimited.get()) return@withPermit null
+                            val res = runCatching {
+                                val detail = apiClient.fetchAnnouncementDetail(
+                                    discussionId = thread.discussionId,
+                                    needsBodyHtml = thread.bodyHtml.isNullOrBlank(),
+                                    hasReplies = true,
                                 )
-                                forumDiscussionDao.upsert(updated)
-                                ForumNotificationEvent.NewReplies(updated, newReplyDelta = delta)
-                            } else {
-                                null
+                                val newCount = detail.replies.size
+                                val baseline = thread.lastNotifiedReplyCount
+                                val delta = (newCount - baseline).coerceAtLeast(0)
+                                val latestReplyMs = detail.replies.maxOfOrNull { it.createdAtEpochMs } ?: thread.modifiedAtEpochMs
+                                if (delta > 0) {
+                                    val updated = thread.copy(
+                                        replyCount = maxOf(thread.replyCount, newCount),
+                                        modifiedAtEpochMs = maxOf(thread.modifiedAtEpochMs, latestReplyMs),
+                                        repliesJson = json.encodeToString(detail.replies),
+                                        hasUnreadActivity = true,
+                                        lastNotifiedReplyCount = newCount,
+                                        lastNotifiedModifiedAtMs = maxOf(thread.modifiedAtEpochMs, latestReplyMs),
+                                        lastSyncedAt = System.currentTimeMillis(),
+                                    )
+                                    forumDiscussionDao.upsert(updated)
+                                    ForumNotificationEvent.NewReplies(updated, newReplyDelta = delta)
+                                } else {
+                                    null
+                                }
                             }
-                        }.getOrNull()
+                            if ((res.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                                rateLimited.set(true)
+                            }
+                            res.getOrNull()
+                        }
                     }
-                }
-            }.awaitAll().filterNotNull()
+                }.awaitAll().filterNotNull()
+            }
         }
         events += threadEvents
 
@@ -1090,12 +1117,19 @@ class MoodleRepository(
         }
 
         if (refreshStatuses && merged.isNotEmpty()) {
-            val toRefresh = merged.filter { item ->
+            val candidates = merged.filter { item ->
                 forceAllStatuses ||
                     item.statusSyncedAt <= 0L ||
                     !item.isGraded ||
                     item.effectiveDueDateMs > now - 14L * 24L * 60L * 60L * 1000L
-            }
+            }.sortedWith(
+                compareBy<AssignmentEntity>(
+                    { it.isGraded },
+                    { it.effectiveDueDateMs == 0L || it.effectiveDueDateMs < now - 14L * 24L * 60L * 60L * 1000L },
+                    { if (it.effectiveDueDateMs > 0L) it.effectiveDueDateMs else Long.MAX_VALUE },
+                ),
+            )
+            val toRefresh = if (forceAllStatuses) candidates else candidates.take(10)
             refreshAssignmentStatusesBounded(toRefresh)
         }
 
@@ -1170,7 +1204,12 @@ class MoodleRepository(
                         item.effectiveDueDateMs == 0L ||
                         item.effectiveDueDateMs >= now - 10L * 24L * 60L * 60L * 1000L
                     )
-            }.take(30)
+            }.sortedWith(
+                compareBy<AssignmentEntity>(
+                    { it.effectiveDueDateMs == 0L || it.effectiveDueDateMs < now - 10L * 24L * 60L * 60L * 1000L },
+                    { if (it.effectiveDueDateMs > 0L) it.effectiveDueDateMs else Long.MAX_VALUE },
+                ),
+            ).take(12)
             refreshAssignmentStatusesBounded(statusTargets)
         }
         allMerged.size
@@ -1178,18 +1217,24 @@ class MoodleRepository(
 
     private suspend fun refreshAssignmentStatusesBounded(items: List<AssignmentEntity>) = coroutineScope {
         if (items.isEmpty()) return@coroutineScope
-        val sem = Semaphore(permits = 3)
+        val sem = Semaphore(permits = 2)
+        val rateLimited = AtomicBoolean(false)
         val now = System.currentTimeMillis()
         val updated = items.map { item ->
             async(Dispatchers.IO) {
                 sem.withPermit {
-                    runCatching {
+                    if (rateLimited.get()) return@withPermit null
+                    val res = runCatching {
                         val status = apiClient.fetchAssignmentSubmissionStatus(
                             assignId = item.assignId,
                             cmId = item.cmId,
                         )
                         applyAssignmentStatus(item, status, now)
-                    }.getOrNull()
+                    }
+                    if ((res.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                        rateLimited.set(true)
+                    }
+                    res.getOrNull()
                 }
             }
         }.awaitAll().filterNotNull()
@@ -1381,45 +1426,57 @@ class MoodleRepository(
     }
 
     /**
-     * Refreshes ALL data for a course in parallel:
-     * recordings, file index, announcements, forums/discussions/replies, assignments, and grades.
+     * Refreshes ALL data for a course with bounded concurrency (2 sections at a time)
+     * so Akamai Edge WAF burst thresholds are never tripped:
+     * recordings, file index, announcements, forums/discussions, assignments, and grades.
      */
     suspend fun refreshEverythingForCourse(courseId: Long): Result<CourseFullRefreshSummary> = runCatching {
         coroutineScope {
-            val lecturesDeferred = async(Dispatchers.IO) { refreshCourseLectures(courseId) }
-            val filesDeferred = async(Dispatchers.IO) { refreshCourseFiles(courseId) }
+            val sectionSem = Semaphore(permits = 2)
+            val lecturesDeferred = async(Dispatchers.IO) {
+                sectionSem.withPermit { refreshCourseLectures(courseId) }
+            }
+            val filesDeferred = async(Dispatchers.IO) {
+                sectionSem.withPermit { refreshCourseFiles(courseId) }
+            }
             val announcementsDeferred = async(Dispatchers.IO) {
-                refreshCourseAnnouncements(courseId = courseId, isBackgroundSync = false)
+                sectionSem.withPermit {
+                    refreshCourseAnnouncements(courseId = courseId, isBackgroundSync = false)
+                }
             }
             val forumsDeferred = async(Dispatchers.IO) {
-                val forumsResult = refreshCourseForums(courseId)
-                val forums = courseForumDao.getByCourseOnce(courseId)
-                var syncedThreads = 0
-                if (forums.size > 1) {
-                    val sem = Semaphore(permits = 2)
-                    val summaries = forums.map { forum ->
-                        async(Dispatchers.IO) {
-                            sem.withPermit {
-                                refreshForumDiscussions(
-                                    forumId = forum.forumId,
-                                    page = 0,
-                                    perPage = FORUM_PAGE_SIZE,
-                                    syncChangedReplies = true,
-                                ).getOrNull()
+                sectionSem.withPermit {
+                    val forumsResult = refreshCourseForums(courseId)
+                    val forums = courseForumDao.getByCourseOnce(courseId)
+                    var syncedThreads = 0
+                    if (forums.size > 1 && forumsResult.isSuccess) {
+                        for (forum in forums) {
+                            val pageRes = refreshForumDiscussions(
+                                forumId = forum.forumId,
+                                page = 0,
+                                perPage = FORUM_PAGE_SIZE,
+                                syncChangedReplies = false,
+                            )
+                            pageRes.getOrNull()?.let { syncedThreads += it.loadedCount }
+                            if ((pageRes.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                                break
                             }
                         }
-                    }.awaitAll().filterNotNull()
-                    syncedThreads = summaries.sumOf { it.loadedCount }
-                } else if (forums.size == 1) {
-                    syncedThreads = forumDiscussionDao.getByForumOnce(forums.first().forumId).size
+                    } else if (forums.size == 1) {
+                        syncedThreads = forumDiscussionDao.getByForumOnce(forums.first().forumId).size
+                    }
+                    forumsResult.map { it.forumCount to syncedThreads }
                 }
-                forumsResult.map { it.forumCount to syncedThreads }
             }
             val assignmentsDeferred = async(Dispatchers.IO) {
-                refreshCourseAssignments(courseId = courseId, refreshStatuses = true)
+                sectionSem.withPermit {
+                    refreshCourseAssignments(courseId = courseId, refreshStatuses = true)
+                }
             }
             val gradesDeferred = async(Dispatchers.IO) {
-                refreshCourseGrades(courseId = courseId)
+                sectionSem.withPermit {
+                    refreshCourseGrades(courseId = courseId)
+                }
             }
 
             val lecturesRes = lecturesDeferred.await()

@@ -295,4 +295,108 @@ class MoodleMobileClientTest {
             assertEquals(1, page.discussions.size)
             assertTrue("1 visible + 1 skipped warning == perPage(2) must keep hasMore=true", page.hasMore)
         }
+
+    @Test
+    fun `akamai 403 triggers cooldown circuit breaker, skips HTML fallback, and recovers after cooldown`() =
+        runTest {
+            val restHits = AtomicInteger(0)
+            val htmlHits = AtomicInteger(0)
+            var nowMs = 1_000_000L
+            var blockWithAkamai = true
+
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path == "/moodle/login/token.php" -> {
+                            MockResponse().setBody("""{"token":"TOK_AKAMAI"}""")
+                        }
+
+                        path == "/moodle/webservice/rest/server.php" -> {
+                            restHits.incrementAndGet()
+                            if (blockWithAkamai) {
+                                MockResponse()
+                                    .setResponseCode(403)
+                                    .setBody(
+                                        """
+                                        <HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY>
+                                        <H1>Access Denied</H1>
+                                        You don't have permission to access "http&#58;&#47;&#47;moodle&#46;bgu&#46;ac&#46;il&#47;moodle&#47;webservice&#47;rest&#47;server&#46;php" on this server.<P>
+                                        Reference&#32;&#35;18&#46;5ecac7d4&#46;1796723634&#46;218ab587
+                                        <P>https&#58;&#47;&#47;errors&#46;edgesuite&#46;net&#47;18&#46;5ecac7d4&#46;1796723634&#46;218ab587</P>
+                                        </BODY></HTML>
+                                        """.trimIndent(),
+                                    )
+                            } else {
+                                MockResponse().setBody(
+                                    """[{"id":901,"course":68282,"type":"general","name":"Q&A","cmid":555,"numdiscussions":1,"timemodified":1763200000}]""",
+                                )
+                            }
+                        }
+
+                        else -> {
+                            htmlHits.incrementAndGet()
+                            MockResponse().setResponseCode(403).setBody("<HTML><TITLE>Access Denied</TITLE></HTML>")
+                        }
+                    }
+                }
+            }
+
+            val cookieJar = MoodleCookieJar()
+            val httpClient = MoodleHttpClient.create(cookieJar)
+            val creds = FakeMobileCredentials()
+            val errorSink = FakeApiErrorSink()
+            val baseUrl = server.url("/moodle").toString()
+            val authManager = MoodleAuthManager(httpClient, cookieJar, creds, baseUrl)
+            val mobileClient = MoodleMobileClient(
+                httpClient = httpClient,
+                credentialProvider = creds,
+                errorSink = errorSink,
+                baseUrl = baseUrl,
+                minRequestSpacingMs = 0L,
+                wafCooldownMs = 15_000L,
+                clockMs = { nowMs },
+            )
+            val apiClient = MoodleApiClient(httpClient, authManager, mobileClient, baseUrl)
+
+            // 1) First call hits Akamai 403 -> throws MoodleRestException(isWafOrRateLimit=true), NO HTML fallback!
+            val firstErr = runCatching { apiClient.fetchCourseForums(courseId = 68282L) }.exceptionOrNull()
+            assertTrue("Expected MoodleRestException, got $firstErr", firstErr is MoodleRestException)
+            assertTrue((firstErr as MoodleRestException).isWafOrRateLimit)
+            assertEquals(1, restHits.get())
+            assertEquals("Must NOT hit HTML fallback on Akamai 403", 0, htmlHits.get())
+            assertEquals(1, errorSink.entries.size)
+            assertTrue(mobileClient.isInWafCooldown())
+
+            // 2) Second call inside cooldown short-circuits locally -> 0 extra network hits, 0 extra error log spam
+            nowMs += 3_000L
+            val secondErr = runCatching { apiClient.fetchCourseForums(courseId = 68282L) }.exceptionOrNull()
+            assertTrue(secondErr is MoodleRestException)
+            assertTrue((secondErr as MoodleRestException).isCooldownShortCircuit)
+            assertEquals("Cooldown call must not hit network", 1, restHits.get())
+            assertEquals(0, htmlHits.get())
+            assertEquals("Cooldown short-circuit must not spam error log", 1, errorSink.entries.size)
+
+            // 3) Once cooldown expires, requests resume normally
+            nowMs += 15_000L
+            blockWithAkamai = false
+            val recovered = apiClient.fetchCourseForums(courseId = 68282L)
+            assertEquals(2, restHits.get())
+            assertEquals(1, recovered.forums.size)
+            assertEquals("Q&A", recovered.forums.first().name)
+        }
+
+    @Test
+    fun `isWafOrRateLimitResponse detects Akamai 403 and HTTP 429 accurately`() {
+        assertTrue(MoodleMobileClient.isWafOrRateLimitResponse(429, "Too Many Requests"))
+        assertTrue(
+            MoodleMobileClient.isWafOrRateLimitResponse(
+                403,
+                "<HTML><TITLE>Access Denied</TITLE>https://errors.edgesuite.net/18.abc</HTML>",
+            ),
+        )
+        assertTrue(!MoodleMobileClient.isWafOrRateLimitResponse(500, "Internal Server Error"))
+        assertTrue(!MoodleMobileClient.isWafOrRateLimitResponse(404, "Not Found"))
+        assertTrue(!MoodleMobileClient.isWafOrRateLimitResponse(403, """{"errorcode":"nopermission"}"""))
+    }
 }

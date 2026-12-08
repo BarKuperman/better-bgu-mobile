@@ -246,6 +246,15 @@ class MoodleApiClient(
         return try {
             mobile.getNewsForumsByCourses(courseIds)
         } catch (e: Exception) {
+            if (e is MoodleRestException && e.isWafOrRateLimit) {
+                mobile.logFailure(
+                    error = e,
+                    fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
+                    requestSummary = "courseIds=${courseIds.take(15)}",
+                    usedFallback = false,
+                )
+                throw e
+            }
             mobile.logFailure(
                 error = e,
                 fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
@@ -302,6 +311,15 @@ class MoodleApiClient(
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUM_DISCUSSIONS,
+                        requestSummary = "courseId=$courseId, forumId=$cachedForumId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
                 // Attempt transparent HTML fallback and record whether fallback succeeded
                 return try {
                     val fallback = fetchCourseAnnouncementsHtml(courseId, cachedForumCmId)
@@ -345,6 +363,15 @@ class MoodleApiClient(
             return try {
                 mobile.getDiscussionDetail(discussionId)
             } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_DISCUSSION_POSTS,
+                        requestSummary = "discussionId=$discussionId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
                 try {
                     val fallback = fetchDiscussionDetailHtml(discussionId)
                     mobile.logFailure(
@@ -485,6 +512,15 @@ class MoodleApiClient(
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_COURSE_CONTENTS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
                 return try {
                     val fallbackFiles = fetchCourseFilesHtml(courseId)
                     mobile.logFailure(
@@ -592,6 +628,15 @@ class MoodleApiClient(
         return try {
             mobile.getAllForumsByCourses(courseIds)
         } catch (err: Exception) {
+            if (err is MoodleRestException && err.isWafOrRateLimit) {
+                mobile.logFailure(
+                    error = err,
+                    fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
+                    requestSummary = "allForums courseIds=${courseIds.take(15)}",
+                    usedFallback = false,
+                )
+                throw err
+            }
             mobile.logFailure(
                 error = err,
                 fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
@@ -618,6 +663,15 @@ class MoodleApiClient(
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUMS_BY_COURSES,
+                        requestSummary = "courseForums courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
                 return try {
                     val fallback = fetchCourseForumsHtml(courseId)
                     mobile.logFailure(
@@ -675,6 +729,15 @@ class MoodleApiClient(
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_FORUM_DISCUSSIONS,
+                        requestSummary = "forumId=$forumId, page=$page",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
                 if (page > 0 || forumCmId <= 0L) {
                     mobile.logFailure(
                         error = restError,
@@ -799,6 +862,9 @@ class MoodleApiClient(
                 requestSummary = "batch courseIds=${courseIds.take(15)}",
                 usedFallback = false,
             )
+            if (err is MoodleRestException && err.isWafOrRateLimit) {
+                throw err
+            }
             null
         }
     }
@@ -820,6 +886,15 @@ class MoodleApiClient(
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_ASSIGNMENTS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
                 return try {
                     val fallback = fetchCourseAssignmentsHtml(courseId, courseName)
                     mobile.logFailure(
@@ -861,6 +936,15 @@ class MoodleApiClient(
             try {
                 return mobile.getAssignmentSubmissionStatus(assignId)
             } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_SUBMISSION_STATUS,
+                        requestSummary = "assignId=$assignId, cmId=$cmId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
                 if (cmId <= 0L) {
                     mobile.logFailure(
                         error = restError,
@@ -912,6 +996,15 @@ class MoodleApiClient(
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_GRADE_ITEMS,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
                 return try {
                     val fallback = fetchCourseGradesHtml(courseId, courseName)
                     mobile.logFailure(

@@ -2,8 +2,11 @@ package com.betterbgu.app.core.network
 
 import com.betterbgu.app.core.security.CredentialProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -16,24 +19,91 @@ class MoodleRestException(
     val errorCode: String?,
     override val message: String,
     val responseSnippet: String? = null,
+    val isWafOrRateLimit: Boolean = false,
+    val isCooldownShortCircuit: Boolean = false,
 ) : IOException(message)
 
 /**
  * High-efficiency Moodle Mobile REST API client (`login/token.php` + `webservice/rest/server.php`).
  * Live-verified enabled on BGU Moodle (`enablemobilewebservice=1`, `typeoflogin=1`).
- * Automatically logs any failed REST call into `ApiErrorSink` with secrets redacted.
+ * Automatically paces requests to stay within Akamai Edge WAF burst thresholds, short-circuits
+ * briefly when Akamai returns HTTP 403/429, and logs failures into `ApiErrorSink` with secrets redacted.
  */
 class MoodleMobileClient(
     private val httpClient: OkHttpClient,
     private val credentialProvider: CredentialProvider,
     private val errorSink: ApiErrorSink? = null,
     val baseUrl: String = MoodleHttpClient.BASE_URL,
+    maxConcurrentRequests: Int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+    private val minRequestSpacingMs: Long = DEFAULT_MIN_REQUEST_SPACING_MS,
+    private val wafCooldownMs: Long = DEFAULT_WAF_COOLDOWN_MS,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
     private val tokenMutex = Mutex()
+    private val restSemaphore = Semaphore(maxConcurrentRequests.coerceAtLeast(1))
+    private val pacingMutex = Mutex()
+    private var lastDispatchMs: Long = 0L
+
+    @Volatile
+    private var wafCooldownUntilMs: Long = 0L
 
     @Volatile
     private var cachedToken: String? = null
+
+    fun isInWafCooldown(): Boolean = clockMs() < wafCooldownUntilMs
+
+    private suspend fun awaitPacedDispatchSlot(endpoint: String) {
+        val now = clockMs()
+        if (now < wafCooldownUntilMs) {
+            throw createCooldownException(endpoint)
+        }
+        pacingMutex.withLock {
+            val current = clockMs()
+            if (current < wafCooldownUntilMs) {
+                throw createCooldownException(endpoint)
+            }
+            if (minRequestSpacingMs > 0L && lastDispatchMs > 0L) {
+                val waitMs = (lastDispatchMs + minRequestSpacingMs) - current
+                if (waitMs > 0L) {
+                    delay(waitMs)
+                }
+            }
+            val afterDelay = clockMs()
+            if (afterDelay < wafCooldownUntilMs) {
+                throw createCooldownException(endpoint)
+            }
+            lastDispatchMs = afterDelay
+        }
+    }
+
+    private fun createCooldownException(endpoint: String): MoodleRestException = MoodleRestException(
+        endpoint = endpoint,
+        httpStatus = 403,
+        errorCode = "rate_limited",
+        message = "Moodle temporarily rate-limited requests (Akamai). Wait a few seconds and try again.",
+        isWafOrRateLimit = true,
+        isCooldownShortCircuit = true,
+    )
+
+    private fun tripWafCooldownIfNeeded(endpoint: String, httpCode: Int, body: String): MoodleRestException {
+        val wafBlocked = isWafOrRateLimitResponse(httpCode, body)
+        if (wafBlocked && wafCooldownMs > 0L) {
+            wafCooldownUntilMs = clockMs() + wafCooldownMs
+        }
+        return MoodleRestException(
+            endpoint = endpoint,
+            httpStatus = httpCode,
+            errorCode = "http_$httpCode",
+            message = if (wafBlocked) {
+                "$endpoint temporarily blocked by Moodle/Akamai rate limit (HTTP $httpCode). Wait a few seconds and try again."
+            } else {
+                "$endpoint returned HTTP $httpCode"
+            },
+            responseSnippet = body,
+            isWafOrRateLimit = wafBlocked,
+        )
+    }
 
     suspend fun getOrAcquireToken(forceRefresh: Boolean = false): String = withContext(Dispatchers.IO) {
         if (!forceRefresh) {
@@ -67,28 +137,25 @@ class MoodleMobileClient(
                 .post(form)
                 .build()
 
-            val bodyAndCode = try {
-                httpClient.newCall(request).execute().use { resp ->
-                    resp.code to resp.body?.string().orEmpty()
+            val bodyAndCode = restSemaphore.withPermit {
+                awaitPacedDispatchSlot(ENDPOINT_LOGIN_TOKEN)
+                try {
+                    httpClient.newCall(request).execute().use { resp ->
+                        resp.code to resp.body?.string().orEmpty()
+                    }
+                } catch (e: IOException) {
+                    throw MoodleRestException(
+                        endpoint = ENDPOINT_LOGIN_TOKEN,
+                        httpStatus = null,
+                        errorCode = "network_error",
+                        message = e.message ?: "Network error requesting mobile token",
+                    )
                 }
-            } catch (e: IOException) {
-                throw MoodleRestException(
-                    endpoint = ENDPOINT_LOGIN_TOKEN,
-                    httpStatus = null,
-                    errorCode = "network_error",
-                    message = e.message ?: "Network error requesting mobile token",
-                )
             }
 
             val (code, body) = bodyAndCode
             if (code !in 200..299) {
-                throw MoodleRestException(
-                    endpoint = ENDPOINT_LOGIN_TOKEN,
-                    httpStatus = code,
-                    errorCode = "http_$code",
-                    message = "login/token.php returned HTTP $code",
-                    responseSnippet = body,
-                )
+                throw tripWafCooldownIfNeeded(ENDPOINT_LOGIN_TOKEN, code, body)
             }
 
             val (token, err) = MoodleAnnouncementParsers.parseMobileTokenResponse(body)
@@ -384,6 +451,7 @@ class MoodleMobileClient(
     fun clearCachedToken() {
         cachedToken = null
         cachedUserId = null
+        wafCooldownUntilMs = 0L
     }
 
     private suspend fun callRestFunction(
@@ -391,6 +459,9 @@ class MoodleMobileClient(
         params: List<Pair<String, String>>,
         requestSummary: String,
     ): String = withContext(Dispatchers.IO) {
+        if (isInWafCooldown()) {
+            throw createCooldownException(wsFunction)
+        }
         var attempt = 0
         while (true) {
             val token = getOrAcquireToken(forceRefresh = attempt > 0)
@@ -408,27 +479,24 @@ class MoodleMobileClient(
                 .header("Accept", "application/json")
                 .build()
 
-            val (code, body) = try {
-                httpClient.newCall(request).execute().use { resp ->
-                    resp.code to resp.body?.string().orEmpty()
+            val (code, body) = restSemaphore.withPermit {
+                awaitPacedDispatchSlot(wsFunction)
+                try {
+                    httpClient.newCall(request).execute().use { resp ->
+                        resp.code to resp.body?.string().orEmpty()
+                    }
+                } catch (e: IOException) {
+                    throw MoodleRestException(
+                        endpoint = wsFunction,
+                        httpStatus = null,
+                        errorCode = "network_error",
+                        message = e.message ?: "Network error calling $wsFunction",
+                    )
                 }
-            } catch (e: IOException) {
-                throw MoodleRestException(
-                    endpoint = wsFunction,
-                    httpStatus = null,
-                    errorCode = "network_error",
-                    message = e.message ?: "Network error calling $wsFunction",
-                )
             }
 
             if (code !in 200..299) {
-                throw MoodleRestException(
-                    endpoint = wsFunction,
-                    httpStatus = code,
-                    errorCode = "http_$code",
-                    message = "$wsFunction returned HTTP $code",
-                    responseSnippet = body,
-                )
+                throw tripWafCooldownIfNeeded(wsFunction, code, body)
             }
 
             val restErr = MoodleAnnouncementParsers.parseRestException(body)
@@ -461,6 +529,9 @@ class MoodleMobileClient(
         requestSummary: String,
         usedFallback: Boolean,
     ) {
+        if (error is MoodleRestException && error.isCooldownShortCircuit) {
+            return
+        }
         val sink = errorSink ?: return
         when (error) {
             is MoodleRestException -> sink.record(
@@ -485,6 +556,10 @@ class MoodleMobileClient(
     }
 
     companion object {
+        const val DEFAULT_MAX_CONCURRENT_REQUESTS = 2
+        const val DEFAULT_MIN_REQUEST_SPACING_MS = 150L
+        const val DEFAULT_WAF_COOLDOWN_MS = 15_000L
+
         const val SERVICE_MOBILE_APP = "moodle_mobile_app"
         const val ENDPOINT_LOGIN_TOKEN = "login/token.php"
         const val ENDPOINT_REST_SERVER = "webservice/rest/server.php"
@@ -497,5 +572,21 @@ class MoodleMobileClient(
         const val FN_GET_SUBMISSION_STATUS = "mod_assign_get_submission_status"
         const val FN_GET_GRADE_ITEMS = "gradereport_user_get_grade_items"
         const val FN_GET_OVERVIEW_GRADES = "gradereport_overview_get_course_grades"
+
+        /**
+         * Identifies Akamai Edge / WAF / rate-limit blocks (HTTP 429 or HTML HTTP 403 Access Denied).
+         * Normal Moodle REST API errors return HTTP 200 JSON.
+         */
+        fun isWafOrRateLimitResponse(httpStatus: Int, body: String): Boolean {
+            if (httpStatus == 429) return true
+            if (httpStatus != 403) return false
+            val lower = body.lowercase()
+            return lower.contains("edgesuite.net") ||
+                lower.contains("access denied") ||
+                lower.contains("reference&#32;&#35;") ||
+                lower.contains("reference #") ||
+                lower.contains("akamai") ||
+                lower.contains("<html")
+        }
     }
 }
