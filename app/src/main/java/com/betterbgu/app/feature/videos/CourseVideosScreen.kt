@@ -125,12 +125,12 @@ fun CourseVideosScreen(
     courseId: Long,
     section: CourseSection,
     hubViewModel: com.betterbgu.app.feature.coursehub.CourseHubViewModel,
-    viewModel: CourseVideosViewModel,
-    filesViewModel: com.betterbgu.app.feature.files.CourseFilesViewModel,
-    assignmentsViewModel: com.betterbgu.app.feature.assignments.CourseAssignmentsViewModel,
-    gradesViewModel: com.betterbgu.app.feature.grades.CourseGradesViewModel,
-    announcementsViewModel: com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
-    forumsViewModel: com.betterbgu.app.feature.forums.CourseForumsViewModel,
+    videosViewModelProvider: @Composable () -> CourseVideosViewModel,
+    filesViewModelProvider: @Composable () -> com.betterbgu.app.feature.files.CourseFilesViewModel,
+    assignmentsViewModelProvider: @Composable () -> com.betterbgu.app.feature.assignments.CourseAssignmentsViewModel,
+    gradesViewModelProvider: @Composable () -> com.betterbgu.app.feature.grades.CourseGradesViewModel,
+    announcementsViewModelProvider: @Composable () -> com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
+    forumsViewModelProvider: @Composable () -> com.betterbgu.app.feature.forums.CourseForumsViewModel,
     onNavigateBack: () -> Unit,
     onOpenCourseHub: () -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
@@ -142,13 +142,9 @@ fun CourseVideosScreen(
     announcementDetailPane: (@Composable (Long) -> Unit)? = null,
     forumDiscussionDetailPane: (@Composable (Long) -> Unit)? = null,
 ) {
+    // Only hubViewModel is collected at the workspace shell level so CourseSidebar stays
+    // completely isolated from per-section state updates and unused sections aren't created.
     val hubState by hubViewModel.uiState.collectAsStateWithLifecycle()
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val filesState by filesViewModel.uiState.collectAsStateWithLifecycle()
-    val assignmentsState by assignmentsViewModel.uiState.collectAsStateWithLifecycle()
-    val gradesState by gradesViewModel.uiState.collectAsStateWithLifecycle()
-    val announcementsState by announcementsViewModel.uiState.collectAsStateWithLifecycle()
-    val forumsState by forumsViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val layoutInfo = LocalWindowLayoutInfo.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -158,8 +154,6 @@ fun CourseVideosScreen(
     val useWorkspace = layoutInfo.useCourseWorkspace
     val useTwoPane = layoutInfo.useTwoPane
 
-    // Switch course sections in-place so the persistent CourseSidebar stays rock-solid
-    // without triggering NavHost push/slide transitions or recreating section ViewModels.
     var activeSection by rememberSaveable(courseId, section) { mutableStateOf(section) }
     val selectSectionInPlace: (CourseSection) -> Unit = { target ->
         activeSection = target
@@ -168,11 +162,12 @@ fun CourseVideosScreen(
     var selectedAssignId by rememberSaveable(courseId) { mutableStateOf<Long?>(null) }
     var selectedAnnouncementId by rememberSaveable(courseId) { mutableStateOf<Long?>(null) }
     var selectedForumDiscussionId by rememberSaveable(courseId) { mutableStateOf<Long?>(null) }
+    var isSingleForumCourse by rememberSaveable(courseId) { mutableStateOf(false) }
 
     val isTwoPaneSection = when (activeSection) {
         CourseSection.ASSIGNMENTS -> assignmentDetailPane != null
         CourseSection.ANNOUNCEMENTS -> announcementDetailPane != null
-        CourseSection.FORUMS -> forumsState.singleForum != null && forumDiscussionDetailPane != null
+        CourseSection.FORUMS -> isSingleForumCourse && forumDiscussionDetailPane != null
         else -> false
     }
     var manualSidebarCollapsed by rememberSaveable(courseId, activeSection.routeKey) { mutableStateOf<Boolean?>(null) }
@@ -184,36 +179,10 @@ fun CourseVideosScreen(
     val workspaceWidthDp = (layoutInfo.widthDp - if (useWorkspace) (if (isSidebarCollapsed) 72 else 260) else 0)
         .coerceAtLeast(360)
 
-    LaunchedEffect(courseId, activeSection) {
-        if (activeSection != CourseSection.VIDEOS && uiState.isSelectionMode) {
-            viewModel.clearSelection()
-        }
-        if (activeSection != CourseSection.FILES && filesState.isSelectionMode) {
-            filesViewModel.clearSelection()
-        }
-        when (activeSection) {
-            CourseSection.VIDEOS -> viewModel.refreshIfStale()
-            CourseSection.FILES -> filesViewModel.refreshIfStale()
-            CourseSection.ASSIGNMENTS -> assignmentsViewModel.refreshIfStale()
-            CourseSection.GRADES -> gradesViewModel.refreshIfStale()
-            CourseSection.ANNOUNCEMENTS -> announcementsViewModel.refreshIfStale()
-            CourseSection.FORUMS -> forumsViewModel.refreshIfStale()
-        }
-    }
-
     AppSnackbarEffect(hubState.snackbarMessage, hubViewModel::consumeSnackbar, snackbarHostState)
-    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
-    AppSnackbarEffect(filesState.snackbarMessage, filesViewModel::consumeSnackbar, snackbarHostState)
-    AppSnackbarEffect(assignmentsState.snackbarEvent, assignmentsViewModel::consumeSnackbar, snackbarHostState)
-    AppSnackbarEffect(gradesState.snackbarMessage, gradesViewModel::consumeSnackbar, snackbarHostState)
-    AppSnackbarEffect(announcementsState.snackbarMessage, announcementsViewModel::consumeSnackbar, snackbarHostState)
-    AppSnackbarEffect(forumsState.snackbarMessage, forumsViewModel::consumeSnackbar, snackbarHostState)
 
-    val courseName = hubState.course?.fullname
-        ?: uiState.course?.fullname
-        ?: if (uiState.isInitialLoading) "" else "Course"
-    val moodleCourseUrl = uiState.course?.viewUrl?.takeIf { it.isNotBlank() }
-        ?: hubState.course?.viewUrl?.takeIf { it.isNotBlank() }
+    val courseName = hubState.course?.fullname ?: if (hubState.isInitialLoading) "" else "Course"
+    val moodleCourseUrl = hubState.course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
     val openInMoodleUrl = when (activeSection) {
         CourseSection.GRADES ->
@@ -225,477 +194,588 @@ fun CourseVideosScreen(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-    Row(modifier = Modifier.fillMaxSize()) {
-        if (useWorkspace) {
-            CourseSidebar(
-                hubState = hubState,
-                activeSection = activeSection,
-                isCollapsed = isSidebarCollapsed,
-                onToggleCollapsed = { manualSidebarCollapsed = !isSidebarCollapsed },
-                onNavigateBack = onNavigateBack,
-                onSelectSection = selectSectionInPlace,
-                onOpenNextDueAssignment = { assignId ->
-                    selectedAssignId = assignId
-                    if (activeSection != CourseSection.ASSIGNMENTS) {
-                        selectSectionInPlace(CourseSection.ASSIGNMENTS)
-                    }
-                },
-                onOpenAccentPicker = { showAccentPicker = true },
-                onRefreshAll = hubViewModel::refreshEverything,
-                onOpenInMoodle = { openInMoodleCustomTab(context, openInMoodleUrl) },
-            )
-            VerticalDivider(
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            )
-        }
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (useWorkspace) {
+                CourseSidebar(
+                    hubState = hubState,
+                    activeSection = activeSection,
+                    isCollapsed = isSidebarCollapsed,
+                    onToggleCollapsed = { manualSidebarCollapsed = !isSidebarCollapsed },
+                    onNavigateBack = onNavigateBack,
+                    onSelectSection = selectSectionInPlace,
+                    onOpenNextDueAssignment = { assignId ->
+                        selectedAssignId = assignId
+                        if (activeSection != CourseSection.ASSIGNMENTS) {
+                            selectSectionInPlace(CourseSection.ASSIGNMENTS)
+                        }
+                    },
+                    onOpenAccentPicker = { showAccentPicker = true },
+                    onRefreshAll = hubViewModel::refreshEverything,
+                    onOpenInMoodle = { openInMoodleCustomTab(context, openInMoodleUrl) },
+                )
+                VerticalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                )
+            }
 
-        Scaffold(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            snackbarHost = { AppSnackbarHost(snackbarHostState) },
-            topBar = {
-                if (activeSection == CourseSection.VIDEOS && uiState.isSelectionMode) {
-                    TopAppBar(
-                        title = { Text("${uiState.selectedLectureIds.size} selected") },
-                        navigationIcon = {
-                            IconButton(onClick = viewModel::clearSelection) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
-                            }
-                        },
-                        actions = {
-                            TextButton(onClick = viewModel::selectAllUnwatched) {
-                                Text("Unwatched")
-                            }
-                        },
-                    )
-                } else if (activeSection == CourseSection.FILES && filesState.isSelectionMode) {
-                    TopAppBar(
-                        title = { Text("${filesState.selectedIds.size} selected") },
-                        navigationIcon = {
-                            IconButton(onClick = filesViewModel::clearSelection) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
-                            }
-                        },
-                        actions = {
-                            TextButton(onClick = filesViewModel::selectAllDownloadable) {
-                                Text("Select all")
-                            }
-                            if (filesState.selectedIds.isNotEmpty()) {
-                                TextButton(onClick = filesViewModel::removeSelectedOfflineCopies) {
-                                    Text("Remove")
-                                }
-                            }
-                        },
-                    )
-                } else {
-                    TopAppBar(
-                        title = {
-                            if (useWorkspace) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = activeSection.icon,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                    Text(
-                                        text = activeSection.label,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            } else {
-                                com.betterbgu.app.feature.coursehub.CourseSectionTopBarTitle(
-                                    courseName = courseName,
-                                    activeSection = activeSection,
-                                    onOpenSwitcher = { showSectionSwitcher = true },
-                                )
-                            }
-                        },
-                        navigationIcon = {
-                            if (!useWorkspace) {
-                                IconButton(onClick = onNavigateBack) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                                }
-                            }
-                        },
-                        actions = {
-                            when (activeSection) {
-                                CourseSection.VIDEOS -> {
-                                    IconButton(onClick = { viewModel.selectAllUnwatched() }) {
-                                        Icon(Icons.Outlined.SelectAll, contentDescription = "Select all unwatched")
-                                    }
-                                    if (useWorkspace) {
-                                        IconButton(onClick = viewModel::refresh) {
-                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh lectures")
-                                        }
-                                    }
-                                }
-                                CourseSection.FILES -> {
-                                    IconButton(onClick = filesViewModel::refresh) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course files")
-                                    }
-                                    if (filesState.downloadableCount > 0) {
-                                        IconButton(onClick = { filesViewModel.enterSelectionMode() }) {
-                                            Icon(Icons.Outlined.SelectAll, contentDescription = "Select files")
-                                        }
-                                    }
-                                }
-                                CourseSection.ASSIGNMENTS -> {
-                                    IconButton(onClick = assignmentsViewModel::refresh) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh assignments")
-                                    }
-                                }
-                                CourseSection.GRADES -> {
-                                    IconButton(onClick = gradesViewModel::refresh) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh grades")
-                                    }
-                                }
-                                CourseSection.ANNOUNCEMENTS -> {
-                                    IconButton(onClick = announcementsViewModel::refresh) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh announcements")
-                                    }
-                                }
-                                CourseSection.FORUMS -> {
-                                    IconButton(onClick = forumsViewModel::refresh) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course forums")
-                                    }
-                                }
-                            }
-                            if (!useWorkspace) {
-                                IconButton(onClick = { openInMoodleCustomTab(context, openInMoodleUrl) }) {
-                                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
-                                }
-                            }
-                        },
-                    )
-                }
-            },
-            floatingActionButton = {
-                if (activeSection == CourseSection.VIDEOS &&
-                    uiState.isSelectionMode &&
-                    uiState.selectedLectureIds.isNotEmpty()
-                ) {
-                    ExtendedFloatingActionButton(
-                        onClick = viewModel::requestDownloadSelected,
-                        icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
-                        text = { Text("Download (${uiState.selectedLectureIds.size})") },
-                    )
-                } else if (activeSection == CourseSection.FILES &&
-                    filesState.isSelectionMode &&
-                    filesState.selectedIds.isNotEmpty()
-                ) {
-                    ExtendedFloatingActionButton(
-                        onClick = filesViewModel::requestDownloadSelected,
-                        icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
-                        text = { Text("Download (${filesState.selectedIds.size})") },
-                    )
-                }
-            },
-        ) { innerPadding ->
             Crossfade(
                 targetState = activeSection,
                 animationSpec = tween(AppMotion.STANDARD_FADE_MS),
                 label = "course_section_crossfade",
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
+                    .weight(1f)
+                    .fillMaxHeight(),
             ) { currentSection ->
                 when (currentSection) {
+                    CourseSection.VIDEOS -> {
+                        val videosVm = videosViewModelProvider()
+                        val uiState by videosVm.uiState.collectAsStateWithLifecycle()
+                        val resolvedCourseName = uiState.course?.fullname ?: courseName
+                        val resolvedMoodleUrl = uiState.course?.viewUrl?.takeIf { it.isNotBlank() } ?: moodleCourseUrl
+                        val videoColumns = AdaptiveLayoutRules.videoGridColumns(workspaceWidthDp)
+
+                        LaunchedEffect(courseId) {
+                            videosVm.refreshIfStale()
+                        }
+                        AppSnackbarEffect(uiState.snackbarMessage, videosVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                if (uiState.isSelectionMode) {
+                                    TopAppBar(
+                                        title = { Text("${uiState.selectedLectureIds.size} selected") },
+                                        navigationIcon = {
+                                            IconButton(onClick = videosVm::clearSelection) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
+                                            }
+                                        },
+                                        actions = {
+                                            TextButton(onClick = videosVm::selectAllUnwatched) {
+                                                Text("Unwatched")
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    CourseSectionStandardTopBar(
+                                        section = CourseSection.VIDEOS,
+                                        courseName = resolvedCourseName,
+                                        useWorkspace = useWorkspace,
+                                        onNavigateBack = onNavigateBack,
+                                        onOpenSwitcher = { showSectionSwitcher = true },
+                                        onOpenInMoodle = { openInMoodleCustomTab(context, resolvedMoodleUrl) },
+                                        actions = {
+                                            IconButton(onClick = { videosVm.selectAllUnwatched() }) {
+                                                Icon(Icons.Outlined.SelectAll, contentDescription = "Select all unwatched")
+                                            }
+                                            if (useWorkspace) {
+                                                IconButton(onClick = videosVm::refresh) {
+                                                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh lectures")
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            },
+                            floatingActionButton = {
+                                if (uiState.isSelectionMode && uiState.selectedLectureIds.isNotEmpty()) {
+                                    ExtendedFloatingActionButton(
+                                        onClick = videosVm::requestDownloadSelected,
+                                        icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                                        text = { Text("Download (${uiState.selectedLectureIds.size})") },
+                                    )
+                                }
+                            },
+                        ) { innerPadding ->
+                            PullToRefreshBox(
+                                isRefreshing = uiState.isRefreshing,
+                                onRefresh = videosVm::refresh,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                            ) {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(videoColumns),
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 12.dp,
+                                        bottom = 88.dp,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    if (!uiState.errorMessage.isNullOrBlank()) {
+                                        item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = uiState.errorMessage.orEmpty(),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    IconButton(
+                                                        onClick = videosVm::dismissError,
+                                                        modifier = Modifier.size(28.dp),
+                                                    ) {
+                                                        Icon(Icons.Outlined.Clear, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    item(key = "search_filters", span = { GridItemSpan(maxLineSpan) }) {
+                                        CourseVideosFilterBar(
+                                            uiState = uiState,
+                                            onSearchChange = videosVm::onSearchQueryChange,
+                                            onToggleWatchlistOnly = videosVm::toggleWatchlistOnly,
+                                            onToggleUnwatched = videosVm::toggleUnwatchedOnly,
+                                            onToggleDownloaded = videosVm::toggleDownloadedOnly,
+                                            onSelectGroup = videosVm::selectGroup,
+                                            onSelectLecturer = videosVm::selectLecturer,
+                                            onToggleSort = videosVm::toggleSortOrder,
+                                        )
+                                    }
+
+                                    if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing) {
+                                        item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 48.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.VideoLibrary,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(44.dp),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    Text(
+                                                        text = "No lecture videos found",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    Text(
+                                                        text = "Try clearing filters, pull to refresh, or open the course in Moodle.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        items(
+                                            items = uiState.lectures,
+                                            key = { it.lecture.id },
+                                        ) { row ->
+                                            LectureVideoCard(
+                                                row = row,
+                                                isSelectionMode = uiState.isSelectionMode,
+                                                isSelected = row.lecture.id in uiState.selectedLectureIds,
+                                                onClick = {
+                                                    if (uiState.isSelectionMode) {
+                                                        videosVm.toggleSelection(row.lecture.id)
+                                                    } else {
+                                                        onPlayLecture(row.lecture, resolvedCourseName)
+                                                    }
+                                                },
+                                                onLongClick = { videosVm.enterSelectionMode(row.lecture.id) },
+                                                onDownloadClick = { videosVm.requestDownloadSingle(row.lecture) },
+                                                onToggleWatched = { videosVm.toggleWatched(row) },
+                                                onToggleWatchlist = { videosVm.toggleWatchlist(row) },
+                                                onExportClick = {
+                                                    row.completedPrimary?.let { videosVm.exportCompletedDownload(it) }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        uiState.pendingPrompt?.let { prompt ->
+                            StreamPickerSheet(
+                                prompt = prompt,
+                                onSelectStreamChoice = videosVm::onStreamChoiceSelected,
+                                onMeteredDataDecision = videosVm::onMeteredDataDecision,
+                                onDismiss = videosVm::dismissPrompt,
+                            )
+                        }
+                    }
+
                     CourseSection.FILES -> {
-                        com.betterbgu.app.feature.files.CourseFilesTabContent(
-                            uiState = filesState,
-                            onRefresh = filesViewModel::refresh,
-                            onSearchChange = filesViewModel::onSearchQueryChange,
-                            onFilterChange = filesViewModel::onFilterChange,
-                            onToggleSection = filesViewModel::toggleSectionCollapsed,
-                            onToggleCollapseAllSections = filesViewModel::toggleCollapseAllSections,
-                            onToggleFolder = filesViewModel::toggleFolderExpanded,
-                            onFileClick = { file -> filesViewModel.onFilePrimaryClick(context, file) },
-                            onFileLongClick = { file -> filesViewModel.enterSelectionMode(file.id) },
-                            onDownloadSingle = filesViewModel::downloadSingleFile,
-                            onDownloadFolder = filesViewModel::requestDownloadFolder,
-                            onDownloadSection = filesViewModel::requestDownloadSection,
-                            onDownloadAll = filesViewModel::requestDownloadAllCourseFiles,
-                            onOpenSheet = filesViewModel::openFileSheet,
-                            onDismissSheet = filesViewModel::dismissFileSheet,
-                            onShareFile = { file -> filesViewModel.shareFile(context, file) },
-                            onSaveToDownloads = filesViewModel::saveFileToPublicDownloads,
-                            onDeleteOfflineCopy = filesViewModel::deleteOfflineCopy,
-                            onConfirmMeteredBatch = filesViewModel::confirmMeteredBatchDownload,
-                            onDismissMeteredBatch = filesViewModel::dismissMeteredBatchPrompt,
-                            onDismissError = filesViewModel::dismissError,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        val filesVm = filesViewModelProvider()
+                        val filesState by filesVm.uiState.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(courseId) {
+                            filesVm.refreshIfStale()
+                        }
+                        AppSnackbarEffect(filesState.snackbarMessage, filesVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                if (filesState.isSelectionMode) {
+                                    TopAppBar(
+                                        title = { Text("${filesState.selectedIds.size} selected") },
+                                        navigationIcon = {
+                                            IconButton(onClick = filesVm::clearSelection) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
+                                            }
+                                        },
+                                        actions = {
+                                            TextButton(onClick = filesVm::selectAllDownloadable) {
+                                                Text("Select all")
+                                            }
+                                            if (filesState.selectedIds.isNotEmpty()) {
+                                                TextButton(onClick = filesVm::removeSelectedOfflineCopies) {
+                                                    Text("Remove")
+                                                }
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    CourseSectionStandardTopBar(
+                                        section = CourseSection.FILES,
+                                        courseName = courseName,
+                                        useWorkspace = useWorkspace,
+                                        onNavigateBack = onNavigateBack,
+                                        onOpenSwitcher = { showSectionSwitcher = true },
+                                        onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
+                                        actions = {
+                                            IconButton(onClick = filesVm::refresh) {
+                                                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course files")
+                                            }
+                                            if (filesState.downloadableCount > 0) {
+                                                IconButton(onClick = { filesVm.enterSelectionMode() }) {
+                                                    Icon(Icons.Outlined.SelectAll, contentDescription = "Select files")
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            },
+                            floatingActionButton = {
+                                if (filesState.isSelectionMode && filesState.selectedIds.isNotEmpty()) {
+                                    ExtendedFloatingActionButton(
+                                        onClick = filesVm::requestDownloadSelected,
+                                        icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                                        text = { Text("Download (${filesState.selectedIds.size})") },
+                                    )
+                                }
+                            },
+                        ) { innerPadding ->
+                            com.betterbgu.app.feature.files.CourseFilesTabContent(
+                                uiState = filesState,
+                                onRefresh = filesVm::refresh,
+                                onSearchChange = filesVm::onSearchQueryChange,
+                                onFilterChange = filesVm::onFilterChange,
+                                onToggleSection = filesVm::toggleSectionCollapsed,
+                                onToggleCollapseAllSections = filesVm::toggleCollapseAllSections,
+                                onToggleFolder = filesVm::toggleFolderExpanded,
+                                onFileClick = { file -> filesVm.onFilePrimaryClick(context, file) },
+                                onFileLongClick = { file -> filesVm.enterSelectionMode(file.id) },
+                                onDownloadSingle = filesVm::downloadSingleFile,
+                                onDownloadFolder = filesVm::requestDownloadFolder,
+                                onDownloadSection = filesVm::requestDownloadSection,
+                                onDownloadAll = filesVm::requestDownloadAllCourseFiles,
+                                onOpenSheet = filesVm::openFileSheet,
+                                onDismissSheet = filesVm::dismissFileSheet,
+                                onShareFile = { file -> filesVm.shareFile(context, file) },
+                                onSaveToDownloads = filesVm::saveFileToPublicDownloads,
+                                onDeleteOfflineCopy = filesVm::deleteOfflineCopy,
+                                onConfirmMeteredBatch = filesVm::confirmMeteredBatchDownload,
+                                onDismissMeteredBatch = filesVm::dismissMeteredBatchPrompt,
+                                onDismissError = filesVm::dismissError,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                            )
+                        }
                     }
 
                     CourseSection.ASSIGNMENTS -> {
-                        if (useTwoPane && assignmentDetailPane != null) {
-                            val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
-                            ListDetailPane(
-                                listWidth = listWidth,
-                                modifier = Modifier.fillMaxSize(),
-                                listPane = {
-                                    com.betterbgu.app.feature.assignments.CourseAssignmentsContent(
-                                        viewModel = assignmentsViewModel,
-                                        onOpenAssignment = { assignId -> selectedAssignId = assignId },
-                                        selectedAssignId = selectedAssignId,
-                                    )
-                                },
-                                detailPane = {
-                                    AnimatedDetailPane(targetKey = selectedAssignId) { activeId ->
-                                        if (activeId != null) {
-                                            assignmentDetailPane(activeId)
-                                        } else {
-                                            DetailEmptyPlaceholder(
-                                                icon = Icons.AutoMirrored.Outlined.Assignment,
-                                                title = "Select an assignment",
-                                                subtitle = "Choose an assignment from the list to view instructions, files, grade, and submission status.",
-                                            )
-                                        }
-                                    }
-                                },
-                            )
-                        } else {
-                            com.betterbgu.app.feature.assignments.CourseAssignmentsContent(
-                                viewModel = assignmentsViewModel,
-                                onOpenAssignment = onOpenAssignment,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                        val assignmentsVm = assignmentsViewModelProvider()
+                        val assignmentsState by assignmentsVm.uiState.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(courseId) {
+                            assignmentsVm.refreshIfStale()
                         }
-                    }
+                        AppSnackbarEffect(assignmentsState.snackbarEvent, assignmentsVm::consumeSnackbar, snackbarHostState)
 
-                    CourseSection.GRADES -> {
-                        com.betterbgu.app.feature.grades.CourseGradesContent(
-                            viewModel = gradesViewModel,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    CourseSection.ANNOUNCEMENTS -> {
-                        if (useTwoPane && announcementDetailPane != null) {
-                            val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
-                            ListDetailPane(
-                                listWidth = listWidth,
-                                modifier = Modifier.fillMaxSize(),
-                                listPane = {
-                                    com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
-                                        uiState = announcementsState,
-                                        onRefresh = announcementsViewModel::refresh,
-                                        onSearchChange = announcementsViewModel::onSearchQueryChange,
-                                        onToggleUnreadOnly = announcementsViewModel::toggleUnreadOnly,
-                                        onMarkAllRead = announcementsViewModel::markAllRead,
-                                        onOpenAnnouncement = { discId -> selectedAnnouncementId = discId },
-                                        onDismissError = announcementsViewModel::dismissError,
-                                        selectedDiscussionId = selectedAnnouncementId,
-                                    )
-                                },
-                                detailPane = {
-                                    AnimatedDetailPane(targetKey = selectedAnnouncementId) { activeId ->
-                                        if (activeId != null) {
-                                            announcementDetailPane(activeId)
-                                        } else {
-                                            DetailEmptyPlaceholder(
-                                                icon = Icons.Outlined.Campaign,
-                                                title = "Select an announcement",
-                                                subtitle = "Choose an announcement from the list to read its full message and attachments.",
-                                            )
+                        Scaffold(
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                CourseSectionStandardTopBar(
+                                    section = CourseSection.ASSIGNMENTS,
+                                    courseName = courseName,
+                                    useWorkspace = useWorkspace,
+                                    onNavigateBack = onNavigateBack,
+                                    onOpenSwitcher = { showSectionSwitcher = true },
+                                    onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
+                                    actions = {
+                                        IconButton(onClick = assignmentsVm::refresh) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh assignments")
                                         }
-                                    }
-                                },
-                            )
-                        } else {
-                            com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
-                                uiState = announcementsState,
-                                onRefresh = announcementsViewModel::refresh,
-                                onSearchChange = announcementsViewModel::onSearchQueryChange,
-                                onToggleUnreadOnly = announcementsViewModel::toggleUnreadOnly,
-                                onMarkAllRead = announcementsViewModel::markAllRead,
-                                onOpenAnnouncement = onOpenAnnouncement,
-                                onDismissError = announcementsViewModel::dismissError,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-
-                    CourseSection.FORUMS -> {
-                        if (useTwoPane && forumsState.singleForum != null && forumDiscussionDetailPane != null) {
-                            val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
-                            ListDetailPane(
-                                listWidth = listWidth,
-                                modifier = Modifier.fillMaxSize(),
-                                listPane = {
-                                    com.betterbgu.app.feature.forums.CourseForumsTabContent(
-                                        uiState = forumsState,
-                                        onRefresh = forumsViewModel::refresh,
-                                        onSearchChange = forumsViewModel::onSearchQueryChange,
-                                        onOpenForum = onOpenForum,
-                                        onOpenDiscussion = { discId -> selectedForumDiscussionId = discId },
-                                        onLoadMoreSingleForum = forumsViewModel::loadMoreSingleForum,
-                                        onOpenNotifySheet = forumsViewModel::openNotifySheet,
-                                        onDismissNotifySheet = forumsViewModel::dismissNotifySheet,
-                                        onSetNotifyMode = forumsViewModel::setForumNotifyMode,
-                                        onDismissError = forumsViewModel::dismissError,
-                                        selectedDiscussionId = selectedForumDiscussionId,
-                                    )
-                                },
-                                detailPane = {
-                                    AnimatedDetailPane(targetKey = selectedForumDiscussionId) { activeId ->
-                                        if (activeId != null) {
-                                            forumDiscussionDetailPane(activeId)
-                                        } else {
-                                            DetailEmptyPlaceholder(
-                                                icon = Icons.Outlined.Forum,
-                                                title = "Select a discussion",
-                                                subtitle = "Choose a thread from the list to read posts and replies.",
-                                            )
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            if (useTwoPane && assignmentDetailPane != null) {
+                                val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
+                                ListDetailPane(
+                                    listWidth = listWidth,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding),
+                                    listPane = {
+                                        com.betterbgu.app.feature.assignments.CourseAssignmentsContent(
+                                            viewModel = assignmentsVm,
+                                            onOpenAssignment = { assignId -> selectedAssignId = assignId },
+                                            selectedAssignId = selectedAssignId,
+                                        )
+                                    },
+                                    detailPane = {
+                                        AnimatedDetailPane(targetKey = selectedAssignId) { activeId ->
+                                            if (activeId != null) {
+                                                assignmentDetailPane(activeId)
+                                            } else {
+                                                DetailEmptyPlaceholder(
+                                                    icon = Icons.AutoMirrored.Outlined.Assignment,
+                                                    title = "Select an assignment",
+                                                    subtitle = "Choose an assignment from the list to view instructions, files, grade, and submission status.",
+                                                )
+                                            }
                                         }
-                                    }
-                                },
-                            )
-                        } else {
-                            ReadableWidthContainer(
-                                maxWidth = 760.dp,
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                com.betterbgu.app.feature.forums.CourseForumsTabContent(
-                                    uiState = forumsState,
-                                    onRefresh = forumsViewModel::refresh,
-                                    onSearchChange = forumsViewModel::onSearchQueryChange,
-                                    onOpenForum = onOpenForum,
-                                    onOpenDiscussion = onOpenForumDiscussion,
-                                    onLoadMoreSingleForum = forumsViewModel::loadMoreSingleForum,
-                                    onOpenNotifySheet = forumsViewModel::openNotifySheet,
-                                    onDismissNotifySheet = forumsViewModel::dismissNotifySheet,
-                                    onSetNotifyMode = forumsViewModel::setForumNotifyMode,
-                                    onDismissError = forumsViewModel::dismissError,
+                                    },
+                                )
+                            } else {
+                                com.betterbgu.app.feature.assignments.CourseAssignmentsContent(
+                                    viewModel = assignmentsVm,
+                                    onOpenAssignment = onOpenAssignment,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding),
                                 )
                             }
                         }
                     }
 
-                    CourseSection.VIDEOS -> {
-                        val videoColumns = AdaptiveLayoutRules.videoGridColumns(workspaceWidthDp)
+                    CourseSection.GRADES -> {
+                        val gradesVm = gradesViewModelProvider()
+                        val gradesState by gradesVm.uiState.collectAsStateWithLifecycle()
+                        val gradesMoodleUrl = "${MoodleHttpClient.BASE_URL}/grade/report/user/index.php?id=$courseId"
 
-                        PullToRefreshBox(
-                            isRefreshing = uiState.isRefreshing,
-                            onRefresh = viewModel::refresh,
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(videoColumns),
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 12.dp,
-                                    bottom = 88.dp,
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                if (!uiState.errorMessage.isNullOrBlank()) {
-                                    item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    text = uiState.errorMessage.orEmpty(),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                IconButton(
-                                                    onClick = viewModel::dismissError,
-                                                    modifier = Modifier.size(28.dp),
-                                                ) {
-                                                    Icon(Icons.Outlined.Clear, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-                                                }
-                                            }
+                        LaunchedEffect(courseId) {
+                            gradesVm.refreshIfStale()
+                        }
+                        AppSnackbarEffect(gradesState.snackbarMessage, gradesVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                CourseSectionStandardTopBar(
+                                    section = CourseSection.GRADES,
+                                    courseName = courseName,
+                                    useWorkspace = useWorkspace,
+                                    onNavigateBack = onNavigateBack,
+                                    onOpenSwitcher = { showSectionSwitcher = true },
+                                    onOpenInMoodle = { openInMoodleCustomTab(context, gradesMoodleUrl) },
+                                    actions = {
+                                        IconButton(onClick = gradesVm::refresh) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh grades")
                                         }
-                                    }
-                                }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            com.betterbgu.app.feature.grades.CourseGradesContent(
+                                viewModel = gradesVm,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                            )
+                        }
+                    }
 
-                                item(key = "search_filters", span = { GridItemSpan(maxLineSpan) }) {
-                                    CourseVideosFilterBar(
-                                        uiState = uiState,
-                                        onSearchChange = viewModel::onSearchQueryChange,
-                                        onToggleWatchlistOnly = viewModel::toggleWatchlistOnly,
-                                        onToggleUnwatched = viewModel::toggleUnwatchedOnly,
-                                        onToggleDownloaded = viewModel::toggleDownloadedOnly,
-                                        onSelectGroup = viewModel::selectGroup,
-                                        onSelectLecturer = viewModel::selectLecturer,
-                                        onToggleSort = viewModel::toggleSortOrder,
-                                    )
-                                }
+                    CourseSection.ANNOUNCEMENTS -> {
+                        val announcementsVm = announcementsViewModelProvider()
+                        val announcementsState by announcementsVm.uiState.collectAsStateWithLifecycle()
 
-                                if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing) {
-                                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 48.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.VideoLibrary,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(44.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                                Text(
-                                                    text = "No lecture videos found",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                                Text(
-                                                    text = "Try clearing filters, pull to refresh, or open the course in Moodle.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
+                        LaunchedEffect(courseId) {
+                            announcementsVm.refreshIfStale()
+                        }
+                        AppSnackbarEffect(announcementsState.snackbarMessage, announcementsVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                CourseSectionStandardTopBar(
+                                    section = CourseSection.ANNOUNCEMENTS,
+                                    courseName = courseName,
+                                    useWorkspace = useWorkspace,
+                                    onNavigateBack = onNavigateBack,
+                                    onOpenSwitcher = { showSectionSwitcher = true },
+                                    onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
+                                    actions = {
+                                        IconButton(onClick = announcementsVm::refresh) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh announcements")
                                         }
-                                    }
-                                } else {
-                                    items(
-                                        items = uiState.lectures,
-                                        key = { it.lecture.id },
-                                    ) { row ->
-                                        LectureVideoCard(
-                                            row = row,
-                                            isSelectionMode = uiState.isSelectionMode,
-                                            isSelected = row.lecture.id in uiState.selectedLectureIds,
-                                            onClick = {
-                                                if (uiState.isSelectionMode) {
-                                                    viewModel.toggleSelection(row.lecture.id)
-                                                } else {
-                                                    onPlayLecture(row.lecture, courseName)
-                                                }
-                                            },
-                                            onLongClick = { viewModel.enterSelectionMode(row.lecture.id) },
-                                            onDownloadClick = { viewModel.requestDownloadSingle(row.lecture) },
-                                            onToggleWatched = { viewModel.toggleWatched(row) },
-                                            onToggleWatchlist = { viewModel.toggleWatchlist(row) },
-                                            onExportClick = {
-                                                row.completedPrimary?.let { viewModel.exportCompletedDownload(it) }
-                                            },
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            if (useTwoPane && announcementDetailPane != null) {
+                                val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
+                                ListDetailPane(
+                                    listWidth = listWidth,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding),
+                                    listPane = {
+                                        com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
+                                            uiState = announcementsState,
+                                            onRefresh = announcementsVm::refresh,
+                                            onSearchChange = announcementsVm::onSearchQueryChange,
+                                            onToggleUnreadOnly = announcementsVm::toggleUnreadOnly,
+                                            onMarkAllRead = announcementsVm::markAllRead,
+                                            onOpenAnnouncement = { discId -> selectedAnnouncementId = discId },
+                                            onDismissError = announcementsVm::dismissError,
+                                            selectedDiscussionId = selectedAnnouncementId,
                                         )
-                                    }
+                                    },
+                                    detailPane = {
+                                        AnimatedDetailPane(targetKey = selectedAnnouncementId) { activeId ->
+                                            if (activeId != null) {
+                                                announcementDetailPane(activeId)
+                                            } else {
+                                                DetailEmptyPlaceholder(
+                                                    icon = Icons.Outlined.Campaign,
+                                                    title = "Select an announcement",
+                                                    subtitle = "Choose an announcement from the list to read its full message and attachments.",
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                            } else {
+                                com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
+                                    uiState = announcementsState,
+                                    onRefresh = announcementsVm::refresh,
+                                    onSearchChange = announcementsVm::onSearchQueryChange,
+                                    onToggleUnreadOnly = announcementsVm::toggleUnreadOnly,
+                                    onMarkAllRead = announcementsVm::markAllRead,
+                                    onOpenAnnouncement = onOpenAnnouncement,
+                                    onDismissError = announcementsVm::dismissError,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding),
+                                )
+                            }
+                        }
+                    }
+
+                    CourseSection.FORUMS -> {
+                        val forumsVm = forumsViewModelProvider()
+                        val forumsState by forumsVm.uiState.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(courseId) {
+                            forumsVm.refreshIfStale()
+                        }
+                        LaunchedEffect(forumsState.singleForum != null) {
+                            isSingleForumCourse = forumsState.singleForum != null
+                        }
+                        AppSnackbarEffect(forumsState.snackbarMessage, forumsVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                CourseSectionStandardTopBar(
+                                    section = CourseSection.FORUMS,
+                                    courseName = courseName,
+                                    useWorkspace = useWorkspace,
+                                    onNavigateBack = onNavigateBack,
+                                    onOpenSwitcher = { showSectionSwitcher = true },
+                                    onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
+                                    actions = {
+                                        IconButton(onClick = forumsVm::refresh) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh course forums")
+                                        }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            if (useTwoPane && forumsState.singleForum != null && forumDiscussionDetailPane != null) {
+                                val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
+                                ListDetailPane(
+                                    listWidth = listWidth,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding),
+                                    listPane = {
+                                        com.betterbgu.app.feature.forums.CourseForumsTabContent(
+                                            uiState = forumsState,
+                                            onRefresh = forumsVm::refresh,
+                                            onSearchChange = forumsVm::onSearchQueryChange,
+                                            onOpenForum = onOpenForum,
+                                            onOpenDiscussion = { discId -> selectedForumDiscussionId = discId },
+                                            onLoadMoreSingleForum = forumsVm::loadMoreSingleForum,
+                                            onOpenNotifySheet = forumsVm::openNotifySheet,
+                                            onDismissNotifySheet = forumsVm::dismissNotifySheet,
+                                            onSetNotifyMode = forumsVm::setForumNotifyMode,
+                                            onDismissError = forumsVm::dismissError,
+                                            selectedDiscussionId = selectedForumDiscussionId,
+                                        )
+                                    },
+                                    detailPane = {
+                                        AnimatedDetailPane(targetKey = selectedForumDiscussionId) { activeId ->
+                                            if (activeId != null) {
+                                                forumDiscussionDetailPane(activeId)
+                                            } else {
+                                                DetailEmptyPlaceholder(
+                                                    icon = Icons.Outlined.Forum,
+                                                    title = "Select a discussion",
+                                                    subtitle = "Choose a thread from the list to read posts and replies.",
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                            } else {
+                                ReadableWidthContainer(
+                                    maxWidth = 760.dp,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding),
+                                ) {
+                                    com.betterbgu.app.feature.forums.CourseForumsTabContent(
+                                        uiState = forumsState,
+                                        onRefresh = forumsVm::refresh,
+                                        onSearchChange = forumsVm::onSearchQueryChange,
+                                        onOpenForum = onOpenForum,
+                                        onOpenDiscussion = onOpenForumDiscussion,
+                                        onLoadMoreSingleForum = forumsVm::loadMoreSingleForum,
+                                        onOpenNotifySheet = forumsVm::openNotifySheet,
+                                        onDismissNotifySheet = forumsVm::dismissNotifySheet,
+                                        onSetNotifyMode = forumsVm::setForumNotifyMode,
+                                        onDismissError = forumsVm::dismissError,
+                                    )
                                 }
                             }
                         }
@@ -703,16 +783,6 @@ fun CourseVideosScreen(
                 }
             }
         }
-    }
-    }
-
-    uiState.pendingPrompt?.let { prompt ->
-        StreamPickerSheet(
-            prompt = prompt,
-            onSelectStreamChoice = viewModel::onStreamChoiceSelected,
-            onMeteredDataDecision = viewModel::onMeteredDataDecision,
-            onDismiss = viewModel::dismissPrompt,
-        )
     }
 
     if (showSectionSwitcher) {
@@ -740,6 +810,62 @@ fun CourseVideosScreen(
             onDismiss = { showAccentPicker = false },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CourseSectionStandardTopBar(
+    section: CourseSection,
+    courseName: String,
+    useWorkspace: Boolean,
+    onNavigateBack: () -> Unit,
+    onOpenSwitcher: () -> Unit,
+    onOpenInMoodle: () -> Unit,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    TopAppBar(
+        title = {
+            if (useWorkspace) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = section.icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = section.label,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            } else {
+                com.betterbgu.app.feature.coursehub.CourseSectionTopBarTitle(
+                    courseName = courseName,
+                    activeSection = section,
+                    onOpenSwitcher = onOpenSwitcher,
+                )
+            }
+        },
+        navigationIcon = {
+            if (!useWorkspace) {
+                IconButton(onClick = onNavigateBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            }
+        },
+        actions = {
+            actions()
+            if (!useWorkspace) {
+                IconButton(onClick = onOpenInMoodle) {
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Moodle")
+                }
+            }
+        },
+    )
 }
 
 @Composable

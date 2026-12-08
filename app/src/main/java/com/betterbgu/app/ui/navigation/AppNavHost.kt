@@ -707,66 +707,72 @@ fun AppNavHost(
                         reminderScheduler = appContainer.assignmentReminderScheduler,
                     ),
                 )
-                val videosVm: CourseVideosViewModel = viewModel(
-                    key = "course_videos_$courseId",
-                    factory = CourseVideosViewModel.Factory(
-                        courseId = courseId,
-                        repository = appContainer.repository,
-                        downloadCoordinator = appContainer.downloadCoordinator,
-                        mediaStoreExporter = appContainer.mediaStoreExporter,
-                    ),
-                )
-                val filesVm: com.betterbgu.app.feature.files.CourseFilesViewModel = viewModel(
-                    key = "course_files_$courseId",
-                    factory = com.betterbgu.app.feature.files.CourseFilesViewModel.Factory(
-                        courseId = courseId,
-                        repository = appContainer.repository,
-                        courseFileManager = appContainer.courseFileManager,
-                        downloadCoordinator = appContainer.downloadCoordinator,
-                    ),
-                )
-                val assignmentsVm: CourseAssignmentsViewModel = viewModel(
-                    key = "course_assignments_$courseId",
-                    factory = CourseAssignmentsViewModel.Factory(
-                        courseId = courseId,
-                        repository = appContainer.repository,
-                        settingsRepository = appContainer.settingsRepository,
-                        reminderScheduler = appContainer.assignmentReminderScheduler,
-                    ),
-                )
-                val gradesVm: CourseGradesViewModel = viewModel(
-                    key = "course_grades_$courseId",
-                    factory = CourseGradesViewModel.Factory(
-                        courseId = courseId,
-                        repository = appContainer.repository,
-                    ),
-                )
-                val announcementsVm: AnnouncementsViewModel = viewModel(
-                    key = "course_announcements_$courseId",
-                    factory = AnnouncementsViewModel.Factory(
-                        courseId = courseId,
-                        repository = appContainer.repository,
-                    ),
-                )
-                val forumsVm: com.betterbgu.app.feature.forums.CourseForumsViewModel = viewModel(
-                    key = "course_forums_$courseId",
-                    factory = com.betterbgu.app.feature.forums.CourseForumsViewModel.Factory(
-                        courseId = courseId,
-                        repository = appContainer.repository,
-                        settingsRepository = appContainer.settingsRepository,
-                        notificationScheduler = appContainer.announcementNotificationScheduler,
-                    ),
-                )
                 CourseVideosScreen(
                     courseId = courseId,
                     section = section,
                     hubViewModel = hubVm,
-                    viewModel = videosVm,
-                    filesViewModel = filesVm,
-                    assignmentsViewModel = assignmentsVm,
-                    gradesViewModel = gradesVm,
-                    announcementsViewModel = announcementsVm,
-                    forumsViewModel = forumsVm,
+                    videosViewModelProvider = {
+                        viewModel(
+                            key = "course_videos_$courseId",
+                            factory = CourseVideosViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                                downloadCoordinator = appContainer.downloadCoordinator,
+                                mediaStoreExporter = appContainer.mediaStoreExporter,
+                            ),
+                        )
+                    },
+                    filesViewModelProvider = {
+                        viewModel(
+                            key = "course_files_$courseId",
+                            factory = com.betterbgu.app.feature.files.CourseFilesViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                                courseFileManager = appContainer.courseFileManager,
+                                downloadCoordinator = appContainer.downloadCoordinator,
+                            ),
+                        )
+                    },
+                    assignmentsViewModelProvider = {
+                        viewModel(
+                            key = "course_assignments_$courseId",
+                            factory = CourseAssignmentsViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                                settingsRepository = appContainer.settingsRepository,
+                                reminderScheduler = appContainer.assignmentReminderScheduler,
+                            ),
+                        )
+                    },
+                    gradesViewModelProvider = {
+                        viewModel(
+                            key = "course_grades_$courseId",
+                            factory = CourseGradesViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                            ),
+                        )
+                    },
+                    announcementsViewModelProvider = {
+                        viewModel(
+                            key = "course_announcements_$courseId",
+                            factory = AnnouncementsViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                            ),
+                        )
+                    },
+                    forumsViewModelProvider = {
+                        viewModel(
+                            key = "course_forums_$courseId",
+                            factory = com.betterbgu.app.feature.forums.CourseForumsViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                                settingsRepository = appContainer.settingsRepository,
+                                notificationScheduler = appContainer.announcementNotificationScheduler,
+                            ),
+                        )
+                    },
                     onNavigateBack = { navController.popBackStack() },
                     onOpenCourseHub = {
                         if (navController.previousBackStackEntry?.destination?.route == Routes.COURSE_HUB) {

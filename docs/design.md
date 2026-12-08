@@ -98,6 +98,6 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
   - Uses **fixed dp travel** (`32.dp` on `Medium`/`Expanded` tablets, `48.dp` on `Compact` phones) instead of large proportional screen-width slides, with `EmphasizedDecelerate` (`0.05, 0.7, 0.1, 1.0`) and `EmphasizedAccelerate` (`0.3, 0.0, 0.8, 0.15`).
   - Tablets avoid bezel-shrinking `scaleOut`/`scaleIn` on full-screen `NavHost` roots so sidebars and rails glide cleanly without edge gaps.
 - **Persistent Shells & Crossfades:**
-  - `Courses`, `Downloads`, and `Settings` share a single `Routes.MAIN_TABS` destination with a stationary `NavigationRail`/`NavigationBar` and `150ms` `Crossfade`.
-  - Course sections switch in-place inside `CourseVideosScreen` (`150ms` `Crossfade`) so `CourseSidebar` stays completely stationary; `CourseSidebar` clips (`clipToBounds`) with a `requiredWidth(260.dp)` expanded container during its `220ms` collapse/expand width animation.
-  - 2-pane `ListDetailPane` detail swaps use `AnimatedDetailPane` (`140ms` `Crossfade`) over an opaque `MaterialTheme.colorScheme.background` surface.
+  - `Courses`, `Downloads`, and `Settings` share a single `Routes.MAIN_TABS` destination with a stationary `NavigationRail`/`NavigationBar` and `90ms` `Crossfade`.
+  - Course sections switch in-place inside `CourseVideosScreen` (`90ms` `Crossfade`, with lazily scoped per-section ViewModels) so `CourseSidebar` stays completely stationary; `CourseSidebar` clips (`clipToBounds`) with a `requiredWidth(260.dp)` expanded container during its `180ms` collapse/expand width animation.
+  - 2-pane `ListDetailPane` detail swaps use `AnimatedDetailPane` (`90ms` `Crossfade`) over an opaque `MaterialTheme.colorScheme.background` surface.

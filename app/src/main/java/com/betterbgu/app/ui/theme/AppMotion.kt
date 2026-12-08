@@ -23,9 +23,9 @@ object AppMotion {
     val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
     val StandardEasing = FastOutSlowInEasing
 
-    const val STANDARD_FADE_MS = 150
-    const val DETAIL_FADE_MS = 140
-    const val SIDEBAR_WIDTH_MS = 220
+    const val STANDARD_FADE_MS = 90
+    const val DETAIL_FADE_MS = 90
+    const val SIDEBAR_WIDTH_MS = 180
 
     val TABLET_TRAVEL_DP: Dp = 32.dp
     val PHONE_TRAVEL_DP: Dp = 48.dp
@@ -34,33 +34,33 @@ object AppMotion {
 
     fun screenEnter(travelPx: Int): EnterTransition {
         return slideInHorizontally(
-            animationSpec = tween(durationMillis = 240, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 180, easing = EmphasizedDecelerate),
         ) { travelPx } + fadeIn(
-            animationSpec = tween(durationMillis = 180, delayMillis = 30),
+            animationSpec = tween(durationMillis = 130),
         )
     }
 
     fun screenExit(travelPx: Int): ExitTransition {
         return slideOutHorizontally(
-            animationSpec = tween(durationMillis = 240, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 180, easing = EmphasizedDecelerate),
         ) { -travelPx / 2 } + fadeOut(
-            animationSpec = tween(durationMillis = 140),
+            animationSpec = tween(durationMillis = 110),
         )
     }
 
     fun screenPopEnter(travelPx: Int): EnterTransition {
         return slideInHorizontally(
-            animationSpec = tween(durationMillis = 220, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 170, easing = EmphasizedDecelerate),
         ) { -travelPx / 2 } + fadeIn(
-            animationSpec = tween(durationMillis = 180, delayMillis = 20),
+            animationSpec = tween(durationMillis = 130),
         )
     }
 
     fun screenPopExit(travelPx: Int, isTablet: Boolean): ExitTransition {
         val slideAndFade = slideOutHorizontally(
-            animationSpec = tween(durationMillis = 220, easing = EmphasizedAccelerate),
+            animationSpec = tween(durationMillis = 170, easing = EmphasizedAccelerate),
         ) { travelPx } + fadeOut(
-            animationSpec = tween(durationMillis = 150),
+            animationSpec = tween(durationMillis = 110),
         )
         return if (isTablet) {
             slideAndFade
@@ -68,7 +68,7 @@ object AppMotion {
             scaleOut(
                 targetScale = 0.94f,
                 transformOrigin = TransformOrigin(0.5f, 0.5f),
-                animationSpec = tween(durationMillis = 220, easing = EmphasizedAccelerate),
+                animationSpec = tween(durationMillis = 170, easing = EmphasizedAccelerate),
             ) + slideAndFade
         }
     }
