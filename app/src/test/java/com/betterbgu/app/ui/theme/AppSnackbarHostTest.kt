@@ -95,4 +95,95 @@ class AppSnackbarHostTest {
         assertNull(hostState.currentSnackbarData)
         assertTrue(job.isCompleted)
     }
+
+    @Test
+    fun insetRules_phoneMainTabsNavigationBarProducesZeroDoublePadding() {
+        val extra = AppSnackbarInsetRules.computeExtraBottomPx(
+            consumedBottomPx = 280, // 80dp NavigationBar + nav bar
+            systemBarsBottomPx = 64,
+            tappableBottomPx = 0,
+            mandatoryGesturesBottomPx = 88,
+            imeBottomPx = 0,
+            scaffoldHandlesSystemBars = true,
+        )
+        assertEquals(0, extra)
+    }
+
+    @Test
+    fun insetRules_phoneMainTabsWithKeyboardLiftsAboveImeWithoutDoubleSubtraction() {
+        val extra = AppSnackbarInsetRules.computeExtraBottomPx(
+            consumedBottomPx = 280,
+            systemBarsBottomPx = 64,
+            tappableBottomPx = 0,
+            mandatoryGesturesBottomPx = 88,
+            imeBottomPx = 900,
+            scaffoldHandlesSystemBars = true,
+        )
+        assertEquals(620, extra) // 280 + 620 == 900
+    }
+
+    @Test
+    fun insetRules_tabletOneUiPersistentTaskbarHandledByScaffoldAddsZeroDuplicate() {
+        val extra = AppSnackbarInsetRules.computeExtraBottomPx(
+            consumedBottomPx = 0,
+            systemBarsBottomPx = 150,
+            tappableBottomPx = 150,
+            mandatoryGesturesBottomPx = 150,
+            imeBottomPx = 0,
+            scaffoldHandlesSystemBars = true,
+        )
+        assertEquals(0, extra)
+    }
+
+    @Test
+    fun insetRules_tabletOneUiGestureZoneTallerThanNavBarAddsExactDelta() {
+        val extra = AppSnackbarInsetRules.computeExtraBottomPx(
+            consumedBottomPx = 0,
+            systemBarsBottomPx = 60,
+            tappableBottomPx = 0,
+            mandatoryGesturesBottomPx = 110,
+            imeBottomPx = 0,
+            scaffoldHandlesSystemBars = true,
+        )
+        assertEquals(50, extra) // 60 + 50 == 110
+    }
+
+    @Test
+    fun insetRules_embeddedTwoPaneDetailRespectsConsumedBottomAndAddsGestureDelta() {
+        assertEquals(
+            0,
+            AppSnackbarInsetRules.computeExtraBottomPx(
+                consumedBottomPx = 150,
+                systemBarsBottomPx = 150,
+                tappableBottomPx = 150,
+                mandatoryGesturesBottomPx = 150,
+                imeBottomPx = 0,
+                scaffoldHandlesSystemBars = false,
+            ),
+        )
+        assertEquals(
+            50,
+            AppSnackbarInsetRules.computeExtraBottomPx(
+                consumedBottomPx = 60,
+                systemBarsBottomPx = 60,
+                tappableBottomPx = 0,
+                mandatoryGesturesBottomPx = 110,
+                imeBottomPx = 0,
+                scaffoldHandlesSystemBars = false,
+            ),
+        )
+    }
+
+    @Test
+    fun insetRules_playerWithoutScaffoldClearsFullOneUiTaskbar() {
+        val extra = AppSnackbarInsetRules.computeExtraBottomPx(
+            consumedBottomPx = 0,
+            systemBarsBottomPx = 60,
+            tappableBottomPx = 150,
+            mandatoryGesturesBottomPx = 120,
+            imeBottomPx = 0,
+            scaffoldHandlesSystemBars = false,
+        )
+        assertEquals(150, extra)
+    }
 }

@@ -74,7 +74,7 @@ Tracked improvements and feature requests to tackle next.
 ---
 
 ## 10. Snackbars / Toasts Obscured Under One UI Bottom Bar on Tablet (Galaxy Tab S9 FE+)
-- [ ] **Bug:** On Samsung Galaxy Tab S9 FE+ (One UI taskbar / bottom navigation bar), snackbars/toasts render underneath the One UI bottom bar, making them hard to see and impossible to tap or swipe away (e.g., `"Undo"` actions or swipe-to-dismiss).
-- [ ] **Likely Cause:** Edge-to-edge `AppSnackbarHost` (and nested `Scaffold`s inside `MAIN_TABS` / `CourseVideosScreen`) does not consistently apply bottom `navigationBarsPadding()` / `tappableElement` / `imePadding()` insets above the One UI taskbar when no bottom `NavigationBar` is present (tablet `NavigationRail` / `CourseSidebar` layouts).
-- [ ] **Fix:** Ensure `AppSnackbarHost` (and/or host `Scaffold`s across tablet and phone layouts) applies proper bottom system bar / taskbar / IME insets (without double-padding when a phone bottom `NavigationBar` is shown) so snackbars always float cleanly above the One UI bottom bar and remain fully visible and interactive.
+- [x] **Bug:** On Samsung Galaxy Tab S9 FE+ (One UI taskbar / bottom navigation bar), snackbars/toasts render underneath the One UI bottom bar, making them hard to see and impossible to tap or swipe away (e.g., `"Undo"` actions or swipe-to-dismiss).
+- [x] **Likely Cause:** Edge-to-edge `AppSnackbarHost` (and nested `Scaffold`s inside `MAIN_TABS` / `CourseVideosScreen`) does not consistently apply bottom `navigationBarsPadding()` / `tappableElement` / `imePadding()` insets above the One UI taskbar when no bottom `NavigationBar` is present (tablet `NavigationRail` / `CourseSidebar` layouts).
+- [x] **Fix:** Ensure `AppSnackbarHost` (and/or host `Scaffold`s across tablet and phone layouts) applies proper bottom system bar / taskbar / IME insets (without double-padding when a phone bottom `NavigationBar` is shown) so snackbars always float cleanly above the One UI bottom bar and remain fully visible and interactive.
 

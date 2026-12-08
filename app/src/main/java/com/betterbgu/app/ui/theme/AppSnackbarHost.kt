@@ -1,7 +1,17 @@
 package com.betterbgu.app.ui.theme
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -15,13 +25,52 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Pure inset rules for positioning snackbars cleanly above Samsung One UI's taskbar,
+ * mandatory gesture zone, and soft keyboard (IME) without double-padding insets already
+ * handled by a parent NavigationBar or Scaffold.
+ */
+object AppSnackbarInsetRules {
+    fun computeExtraBottomPx(
+        consumedBottomPx: Int,
+        systemBarsBottomPx: Int,
+        tappableBottomPx: Int,
+        mandatoryGesturesBottomPx: Int,
+        imeBottomPx: Int,
+        scaffoldHandlesSystemBars: Boolean,
+    ): Int {
+        val systemBasePx = maxOf(systemBarsBottomPx, tappableBottomPx)
+        val alreadyHandledPx = if (scaffoldHandlesSystemBars) {
+            maxOf(consumedBottomPx, systemBasePx)
+        } else {
+            consumedBottomPx
+        }
+        val desiredBottomPx = maxOf(systemBasePx, mandatoryGesturesBottomPx, imeBottomPx)
+        return (desiredBottomPx - alreadyHandledPx).coerceAtLeast(0)
+    }
+}
+
+/**
+ * Standard app-wide Scaffold contentWindowInsets that covers both standard system bars
+ * and Samsung One UI's tappable taskbar / 3-button navigation bar.
+ * When nested under a phone bottom NavigationBar with `consumeWindowInsets`, Scaffold
+ * automatically excludes the consumed bottom inset so zero double-padding occurs.
+ */
+@Composable
+fun appScaffoldContentWindowInsets(): WindowInsets =
+    ScaffoldDefaults.contentWindowInsets.union(WindowInsets.tappableElement)
 
 /**
  * Structured snackbar payload supporting optional 1-tap actions (e.g., "Undo").
@@ -42,17 +91,42 @@ private class AppSnackbarVisuals(
 ) : SnackbarVisuals
 
 /**
- * Upgraded Material 3 SnackbarHost supporting horizontal swipe-to-dismiss and rounded styling.
+ * Upgraded Material 3 SnackbarHost supporting horizontal swipe-to-dismiss, rounded styling,
+ * readable tablet max-width, and automatic clearance above One UI taskbar / gesture bar / IME.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSnackbarHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    scaffoldHandlesSystemBars: Boolean = true,
 ) {
+    val density = LocalDensity.current
+    var consumedBottomPx by remember { mutableIntStateOf(0) }
+    val systemBarsBottomPx = WindowInsets.systemBars.getBottom(density)
+    val tappableBottomPx = WindowInsets.tappableElement.getBottom(density)
+    val mandatoryGesturesBottomPx = WindowInsets.mandatorySystemGestures.getBottom(density)
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+
+    val extraBottomDp = with(density) {
+        AppSnackbarInsetRules.computeExtraBottomPx(
+            consumedBottomPx = consumedBottomPx,
+            systemBarsBottomPx = systemBarsBottomPx,
+            tappableBottomPx = tappableBottomPx,
+            mandatoryGesturesBottomPx = mandatoryGesturesBottomPx,
+            imeBottomPx = imeBottomPx,
+            scaffoldHandlesSystemBars = scaffoldHandlesSystemBars,
+        ).toDp()
+    }
+
     SnackbarHost(
         hostState = hostState,
-        modifier = modifier,
+        modifier = modifier
+            .onConsumedWindowInsetsChanged { consumed ->
+                consumedBottomPx = consumed.getBottom(density)
+            }
+            .widthIn(max = 560.dp)
+            .padding(bottom = extraBottomDp + 8.dp),
     ) { snackbarData ->
         key(snackbarData) {
             val dismissState = rememberSwipeToDismissBoxState(

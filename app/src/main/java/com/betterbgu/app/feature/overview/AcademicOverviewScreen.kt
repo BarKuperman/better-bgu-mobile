@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -89,6 +90,7 @@ fun AcademicOverviewScreen(
     }
 
     Scaffold(
+        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -306,7 +308,8 @@ fun AcademicOverviewScreen(
                 listWidth = AdaptiveLayoutRules.listPaneWidthDp(layoutInfo.widthDp).dp,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
                 listPane = listContent,
                 detailPane = {
                     AnimatedDetailPane(targetKey = selectedAssignId) { activeId ->

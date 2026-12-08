@@ -87,7 +87,7 @@ fun CoursesScreen(
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     androidx.compose.material3.Scaffold(
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(

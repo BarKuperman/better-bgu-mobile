@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -85,6 +86,7 @@ fun AllAnnouncementsScreen(
     }
 
     Scaffold(
+        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             Column {
@@ -391,7 +393,8 @@ fun AllAnnouncementsScreen(
                 listWidth = AdaptiveLayoutRules.listPaneWidthDp(layoutInfo.widthDp).dp,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
                 listPane = listContent,
                 detailPane = {
                     val detailKey = uiState.selectedTab to if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {

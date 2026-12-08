@@ -82,6 +82,7 @@ fun CourseHubScreen(
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
 
     Scaffold(
+        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(

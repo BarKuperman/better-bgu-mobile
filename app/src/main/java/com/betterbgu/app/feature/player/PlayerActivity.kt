@@ -786,6 +786,7 @@ private fun PlayerScreenContent(
 
                     com.betterbgu.app.ui.theme.AppSnackbarHost(
                         hostState = snackbarHostState,
+                        scaffoldHandlesSystemBars = false,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 72.dp),

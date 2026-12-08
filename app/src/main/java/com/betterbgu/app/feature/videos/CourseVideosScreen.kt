@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -241,6 +242,7 @@ fun CourseVideosScreen(
                         AppSnackbarEffect(uiState.snackbarMessage, videosVm::consumeSnackbar, snackbarHostState)
 
                         Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
                             snackbarHost = { AppSnackbarHost(snackbarHostState) },
                             topBar = {
                                 if (uiState.isSelectionMode) {
@@ -429,6 +431,7 @@ fun CourseVideosScreen(
                         AppSnackbarEffect(filesState.snackbarMessage, filesVm::consumeSnackbar, snackbarHostState)
 
                         Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
                             snackbarHost = { AppSnackbarHost(snackbarHostState) },
                             topBar = {
                                 if (filesState.isSelectionMode) {
@@ -520,6 +523,7 @@ fun CourseVideosScreen(
                         AppSnackbarEffect(assignmentsState.snackbarEvent, assignmentsVm::consumeSnackbar, snackbarHostState)
 
                         Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
                             snackbarHost = { AppSnackbarHost(snackbarHostState) },
                             topBar = {
                                 CourseSectionStandardTopBar(
@@ -543,7 +547,8 @@ fun CourseVideosScreen(
                                     listWidth = listWidth,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(innerPadding),
+                                        .padding(innerPadding)
+                                        .consumeWindowInsets(innerPadding),
                                     listPane = {
                                         com.betterbgu.app.feature.assignments.CourseAssignmentsContent(
                                             viewModel = assignmentsVm,
@@ -588,6 +593,7 @@ fun CourseVideosScreen(
                         AppSnackbarEffect(gradesState.snackbarMessage, gradesVm::consumeSnackbar, snackbarHostState)
 
                         Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
                             snackbarHost = { AppSnackbarHost(snackbarHostState) },
                             topBar = {
                                 CourseSectionStandardTopBar(
@@ -624,6 +630,7 @@ fun CourseVideosScreen(
                         AppSnackbarEffect(announcementsState.snackbarMessage, announcementsVm::consumeSnackbar, snackbarHostState)
 
                         Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
                             snackbarHost = { AppSnackbarHost(snackbarHostState) },
                             topBar = {
                                 CourseSectionStandardTopBar(
@@ -647,7 +654,8 @@ fun CourseVideosScreen(
                                     listWidth = listWidth,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(innerPadding),
+                                        .padding(innerPadding)
+                                        .consumeWindowInsets(innerPadding),
                                     listPane = {
                                         com.betterbgu.app.feature.announcements.AnnouncementsTabContent(
                                             uiState = announcementsState,
@@ -704,6 +712,7 @@ fun CourseVideosScreen(
                         AppSnackbarEffect(forumsState.snackbarMessage, forumsVm::consumeSnackbar, snackbarHostState)
 
                         Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
                             snackbarHost = { AppSnackbarHost(snackbarHostState) },
                             topBar = {
                                 CourseSectionStandardTopBar(
@@ -727,7 +736,8 @@ fun CourseVideosScreen(
                                     listWidth = listWidth,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(innerPadding),
+                                        .padding(innerPadding)
+                                        .consumeWindowInsets(innerPadding),
                                     listPane = {
                                         com.betterbgu.app.feature.forums.CourseForumsTabContent(
                                             uiState = forumsState,

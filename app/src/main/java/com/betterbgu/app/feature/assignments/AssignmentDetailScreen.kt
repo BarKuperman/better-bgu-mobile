@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,8 +79,8 @@ fun AssignmentDetailScreen(
     val assignment = uiState.assignment
 
     Scaffold(
-        contentWindowInsets = if (isEmbedded) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+        contentWindowInsets = if (isEmbedded) WindowInsets(0, 0, 0, 0) else com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
+        snackbarHost = { AppSnackbarHost(snackbarHostState, scaffoldHandlesSystemBars = !isEmbedded) },
         topBar = {
             if (isEmbedded) {
                 Column {

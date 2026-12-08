@@ -66,6 +66,7 @@ fun ApiErrorLogsScreen(
     val scope = rememberCoroutineScope()
 
     Scaffold(
+        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
