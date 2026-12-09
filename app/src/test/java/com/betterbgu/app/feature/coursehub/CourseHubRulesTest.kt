@@ -83,4 +83,28 @@ class CourseHubRulesTest {
         assertEquals(2L, selected!!.first.assignId)
         assertEquals(AssignmentDisplayState.UPCOMING, selected.second)
     }
+
+    @Test
+    fun resolvesCourseSectionBackActionBasedOnCurrentWorkspaceState() {
+        // Entered Landscape (no CourseHub below), still Landscape -> standard pop straight to Courses
+        assertEquals(
+            CourseSectionBackAction.POP_BACK_STACK,
+            CourseHubRules.resolveCourseSectionBackAction(useWorkspace = true, hasCourseHubBelow = false),
+        )
+        // Entered Landscape (no CourseHub below), rotated to Portrait -> navigate to CourseHub
+        assertEquals(
+            CourseSectionBackAction.NAVIGATE_TO_COURSE_HUB,
+            CourseHubRules.resolveCourseSectionBackAction(useWorkspace = false, hasCourseHubBelow = false),
+        )
+        // Entered Portrait (CourseHub below), still Portrait -> standard pop back to CourseHub
+        assertEquals(
+            CourseSectionBackAction.POP_BACK_STACK,
+            CourseHubRules.resolveCourseSectionBackAction(useWorkspace = false, hasCourseHubBelow = true),
+        )
+        // Entered Portrait (CourseHub below), rotated to Landscape -> pop past CourseHub straight to Courses
+        assertEquals(
+            CourseSectionBackAction.EXIT_PAST_COURSE_HUB,
+            CourseHubRules.resolveCourseSectionBackAction(useWorkspace = true, hasCourseHubBelow = true),
+        )
+    }
 }

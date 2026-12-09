@@ -46,4 +46,25 @@ object CourseHubRules {
             }
             .maxByOrNull { it.first.effectiveDueDateMs }
     }
+
+    /**
+     * Resolves what Back from a CourseSection should do based on the CURRENT layout
+     * (sidebar visible vs no sidebar) rather than the orientation when the course was entered:
+     * - Sidebar visible (`useWorkspace == true`): always exit the course (popping past CourseHub if present).
+     * - No sidebar (`useWorkspace == false`): always return to CourseHub (popping if below, or navigating to it).
+     */
+    fun resolveCourseSectionBackAction(
+        useWorkspace: Boolean,
+        hasCourseHubBelow: Boolean,
+    ): CourseSectionBackAction = when {
+        useWorkspace && hasCourseHubBelow -> CourseSectionBackAction.EXIT_PAST_COURSE_HUB
+        !useWorkspace && !hasCourseHubBelow -> CourseSectionBackAction.NAVIGATE_TO_COURSE_HUB
+        else -> CourseSectionBackAction.POP_BACK_STACK
+    }
+}
+
+enum class CourseSectionBackAction {
+    POP_BACK_STACK,
+    EXIT_PAST_COURSE_HUB,
+    NAVIGATE_TO_COURSE_HUB,
 }

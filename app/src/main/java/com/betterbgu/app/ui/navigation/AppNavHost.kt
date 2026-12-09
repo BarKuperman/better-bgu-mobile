@@ -816,6 +816,41 @@ fun AppNavHost(
                         reminderScheduler = appContainer.assignmentReminderScheduler,
                     ),
                 )
+                val hasCourseHubBelow =
+                    navController.previousBackStackEntry?.destination?.route == Routes.COURSE_HUB
+                val backAction = com.betterbgu.app.feature.coursehub.CourseHubRules.resolveCourseSectionBackAction(
+                    useWorkspace = layoutInfo.useCourseWorkspace,
+                    hasCourseHubBelow = hasCourseHubBelow,
+                )
+                val openCourseHub: () -> Unit = {
+                    if (navController.previousBackStackEntry?.destination?.route == Routes.COURSE_HUB) {
+                        navController.popBackStack()
+                    } else {
+                        navController.navigate(Routes.courseHub(courseId)) {
+                            popUpTo(Routes.COURSE_SECTION) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                }
+                val handleCourseSectionBack: () -> Unit = {
+                    when (backAction) {
+                        com.betterbgu.app.feature.coursehub.CourseSectionBackAction.POP_BACK_STACK -> {
+                            navController.popBackStack()
+                        }
+                        com.betterbgu.app.feature.coursehub.CourseSectionBackAction.EXIT_PAST_COURSE_HUB -> {
+                            navController.popBackStack(Routes.COURSE_HUB, inclusive = true)
+                        }
+                        com.betterbgu.app.feature.coursehub.CourseSectionBackAction.NAVIGATE_TO_COURSE_HUB -> {
+                            openCourseHub()
+                        }
+                    }
+                }
+                androidx.activity.compose.BackHandler(
+                    enabled = backAction != com.betterbgu.app.feature.coursehub.CourseSectionBackAction.POP_BACK_STACK,
+                ) {
+                    handleCourseSectionBack()
+                }
+
                 CourseVideosScreen(
                     courseId = courseId,
                     section = section,
@@ -903,17 +938,8 @@ fun AppNavHost(
                             ),
                         )
                     },
-                    onNavigateBack = { navController.popBackStack() },
-                    onOpenCourseHub = {
-                        if (navController.previousBackStackEntry?.destination?.route == Routes.COURSE_HUB) {
-                            navController.popBackStack()
-                        } else {
-                            navController.navigate(Routes.courseHub(courseId)) {
-                                popUpTo(Routes.COURSE_SECTION) { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        }
-                    },
+                    onNavigateBack = handleCourseSectionBack,
+                    onOpenCourseHub = openCourseHub,
                     onOpenCoursePageDetail = { cmId ->
                         navController.navigate(Routes.coursePageDetail(courseId, cmId))
                     },
