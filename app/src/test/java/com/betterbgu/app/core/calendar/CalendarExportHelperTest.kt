@@ -138,4 +138,62 @@ class CalendarExportHelperTest {
         assertFalse(ics.contains("TRIGGER:-PT24H"))
         assertTrue(ics.contains("TRIGGER:-PT1H"))
     }
+
+    @Test
+    fun buildQuizEventSpecAndMixedIcsExportIncludeActiveQuizzes() {
+        val now = 1_770_000_000_000L
+        val quiz = com.betterbgu.app.core.database.QuizEntity(
+            quizId = 301L,
+            cmId = 9301L,
+            courseId = 1L,
+            courseName = "Data Structures",
+            name = "Weekly Quiz 2",
+            introHtml = "",
+            introAttachmentsJson = null,
+            timeOpenMs = 0L,
+            timeCloseMs = now + 10_800_000L,
+            timeLimitSec = 1800,
+            overdueHandling = "autosubmit",
+            gracePeriodSec = 0,
+            maxAttempts = 1,
+            gradeMethod = 1,
+            maxGrade = 100.0,
+            sumGrades = 10.0,
+            hasQuestions = true,
+            hasPassword = false,
+            attemptCount = 0,
+            hasInProgressAttempt = false,
+            inProgressAttemptId = 0L,
+            inProgressTimeStartMs = 0L,
+            bestGradeRaw = null,
+            bestGradeFormatted = "",
+            latestAttemptState = "",
+            latestFinishedAtMs = 0L,
+            attemptsJson = null,
+            accessRulesJson = null,
+            preventAccessReasonsJson = null,
+            canReviewMyAttempts = true,
+            quizUrl = "https://moodle.bgu.ac.il/moodle/mod/quiz/view.php?id=9301",
+            statusSyncedAt = now,
+            lastSyncedAt = now,
+            lastRemindedCloseMs = 0L,
+            isMuted = false,
+        )
+        val mutedQuiz = quiz.copy(quizId = 302L, isMuted = true)
+        val finishedQuiz = quiz.copy(quizId = 303L, latestAttemptState = "finished", attemptCount = 1)
+
+        val selected = IcsCalendarBuilder.selectExportableUpcomingQuizzes(
+            quizzes = listOf(quiz, mutedQuiz, finishedQuiz),
+            nowMs = now,
+        )
+        assertEquals(listOf(301L), selected.map { it.quizId })
+
+        val ics = IcsCalendarBuilder.buildIcsContent(
+            assignments = listOf(sampleAssignment(id = 10L, dueDateMs = now + 7_200_000L)),
+            quizzes = selected,
+            reminderHoursBefore = 24,
+        )
+        assertTrue(ics.contains("UID:betterbgu-assign-10@moodle.bgu.ac.il\r\n"))
+        assertTrue(ics.contains("UID:betterbgu-quiz-301@moodle.bgu.ac.il\r\n"))
+    }
 }

@@ -7,6 +7,7 @@ import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Grade
+import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -19,6 +20,7 @@ enum class CourseSection(
     VIDEOS("videos", "Videos", Icons.Outlined.VideoLibrary),
     FILES("files", "Files", Icons.Outlined.Folder),
     ASSIGNMENTS("assignments", "Assignments", Icons.AutoMirrored.Outlined.Assignment),
+    QUIZZES("quizzes", "Quizzes", Icons.Outlined.Quiz),
     GRADES("grades", "Grades", Icons.Outlined.Grade),
     ANNOUNCEMENTS("announcements", "Announcements", Icons.Outlined.Campaign),
     FORUMS("forums", "Forums", Icons.Outlined.Forum);

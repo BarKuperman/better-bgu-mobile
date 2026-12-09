@@ -105,4 +105,71 @@ class AssignmentReminderRulesTest {
 
         assertEquals(listOf(42L), selected.map { it.assignId })
     }
+
+    @Test
+    fun selectsOnlyUnfinishedUnmutedQuizzesClosingWithinLeadWindow() {
+        fun sampleQuiz(
+            quizId: Long,
+            timeCloseMs: Long,
+            latestState: String = "",
+            hasInProgress: Boolean = false,
+            bestGradeRaw: Double? = null,
+            lastRemindedCloseMs: Long = 0L,
+            isMuted: Boolean = false,
+        ) = com.betterbgu.app.core.database.QuizEntity(
+            quizId = quizId,
+            cmId = quizId + 5000,
+            courseId = 68800L,
+            courseName = "Algorithms",
+            name = "Quiz #$quizId",
+            introHtml = "",
+            introAttachmentsJson = null,
+            timeOpenMs = 0L,
+            timeCloseMs = timeCloseMs,
+            timeLimitSec = 0,
+            overdueHandling = "",
+            gracePeriodSec = 0,
+            maxAttempts = 1,
+            gradeMethod = 1,
+            maxGrade = 100.0,
+            sumGrades = 10.0,
+            hasQuestions = true,
+            hasPassword = false,
+            attemptCount = if (latestState.isNotBlank()) 1 else 0,
+            hasInProgressAttempt = hasInProgress,
+            inProgressAttemptId = if (hasInProgress) 99L else 0L,
+            inProgressTimeStartMs = 0L,
+            bestGradeRaw = bestGradeRaw,
+            bestGradeFormatted = if (bestGradeRaw != null) "$bestGradeRaw" else "",
+            latestAttemptState = latestState,
+            latestFinishedAtMs = 0L,
+            attemptsJson = null,
+            accessRulesJson = null,
+            preventAccessReasonsJson = null,
+            canReviewMyAttempts = true,
+            quizUrl = "https://moodle.bgu.ac.il/moodle/mod/quiz/view.php?id=${quizId + 5000}",
+            statusSyncedAt = nowMs,
+            lastSyncedAt = nowMs,
+            lastRemindedCloseMs = lastRemindedCloseMs,
+            isMuted = isMuted,
+        )
+
+        val quizzes = listOf(
+            sampleQuiz(quizId = 1, timeCloseMs = nowMs + 6 * hourMs), // eligible
+            sampleQuiz(quizId = 2, timeCloseMs = nowMs + 3 * hourMs, latestState = "inprogress", hasInProgress = true), // eligible (in progress!)
+            sampleQuiz(quizId = 3, timeCloseMs = nowMs + 30 * hourMs), // too far
+            sampleQuiz(quizId = 4, timeCloseMs = nowMs - hourMs), // already closed
+            sampleQuiz(quizId = 5, timeCloseMs = nowMs + 4 * hourMs, latestState = "finished"), // finished
+            sampleQuiz(quizId = 6, timeCloseMs = nowMs + 4 * hourMs, bestGradeRaw = 95.0), // graded
+            sampleQuiz(quizId = 7, timeCloseMs = nowMs + 5 * hourMs, lastRemindedCloseMs = nowMs + 5 * hourMs), // reminded
+            sampleQuiz(quizId = 8, timeCloseMs = nowMs + 5 * hourMs, isMuted = true), // muted
+        )
+
+        val selected = AssignmentReminderRules.selectQuizzesDueSoonToRemind(
+            quizzes = quizzes,
+            nowMs = nowMs,
+            leadHours = 24,
+        )
+        assertEquals(listOf(2L, 1L), selected.map { it.quizId })
+    }
 }

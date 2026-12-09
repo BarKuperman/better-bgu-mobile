@@ -130,6 +130,7 @@ fun CourseVideosScreen(
     videosViewModelProvider: @Composable () -> CourseVideosViewModel,
     filesViewModelProvider: @Composable () -> com.betterbgu.app.feature.files.CourseFilesViewModel,
     assignmentsViewModelProvider: @Composable () -> com.betterbgu.app.feature.assignments.CourseAssignmentsViewModel,
+    quizzesViewModelProvider: @Composable () -> com.betterbgu.app.feature.quizzes.CourseQuizzesViewModel,
     gradesViewModelProvider: @Composable () -> com.betterbgu.app.feature.grades.CourseGradesViewModel,
     announcementsViewModelProvider: @Composable () -> com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
     forumsViewModelProvider: @Composable () -> com.betterbgu.app.feature.forums.CourseForumsViewModel,
@@ -138,10 +139,12 @@ fun CourseVideosScreen(
     onOpenCoursePageDetail: (Long) -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
     onOpenAssignment: (Long) -> Unit,
+    onOpenQuiz: (Long) -> Unit,
     onOpenAnnouncement: (Long) -> Unit,
     onOpenForum: (Long) -> Unit,
     onOpenForumDiscussion: (Long) -> Unit,
     assignmentDetailPane: (@Composable (Long) -> Unit)? = null,
+    quizDetailPane: (@Composable (Long) -> Unit)? = null,
     announcementDetailPane: (@Composable (Long) -> Unit)? = null,
     forumDiscussionDetailPane: (@Composable (Long) -> Unit)? = null,
 ) {
@@ -163,12 +166,14 @@ fun CourseVideosScreen(
     }
 
     var selectedAssignId by rememberSaveable(courseId) { mutableStateOf<Long?>(null) }
+    var selectedQuizId by rememberSaveable(courseId) { mutableStateOf<Long?>(null) }
     var selectedAnnouncementId by rememberSaveable(courseId) { mutableStateOf<Long?>(null) }
     var selectedForumDiscussionId by rememberSaveable(courseId) { mutableStateOf<Long?>(null) }
     var isSingleForumCourse by rememberSaveable(courseId) { mutableStateOf(false) }
 
     val isTwoPaneSection = when (activeSection) {
         CourseSection.ASSIGNMENTS -> assignmentDetailPane != null
+        CourseSection.QUIZZES -> quizDetailPane != null
         CourseSection.ANNOUNCEMENTS -> announcementDetailPane != null
         CourseSection.FORUMS -> isSingleForumCourse && forumDiscussionDetailPane != null
         else -> false
@@ -280,6 +285,15 @@ fun CourseVideosScreen(
                                     }
                                 },
                                 onJumpToAssignments = { selectSectionInPlace(CourseSection.ASSIGNMENTS) },
+                                onOpenQuiz = { quizId ->
+                                    if (useTwoPane && quizDetailPane != null) {
+                                        selectedQuizId = quizId
+                                        selectSectionInPlace(CourseSection.QUIZZES)
+                                    } else {
+                                        onOpenQuiz(quizId)
+                                    }
+                                },
+                                onJumpToQuizzes = { selectSectionInPlace(CourseSection.QUIZZES) },
                                 onJumpToAnnouncements = { selectSectionInPlace(CourseSection.ANNOUNCEMENTS) },
                                 onOpenForum = onOpenForum,
                                 onJumpToForums = { selectSectionInPlace(CourseSection.FORUMS) },
@@ -637,6 +651,75 @@ fun CourseVideosScreen(
                                 com.betterbgu.app.feature.assignments.CourseAssignmentsContent(
                                     viewModel = assignmentsVm,
                                     onOpenAssignment = onOpenAssignment,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding),
+                                )
+                            }
+                        }
+                    }
+
+                    CourseSection.QUIZZES -> {
+                        val quizzesVm = quizzesViewModelProvider()
+                        val quizzesState by quizzesVm.uiState.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(courseId) {
+                            quizzesVm.refreshIfStale()
+                        }
+                        AppSnackbarEffect(quizzesState.snackbarEvent, quizzesVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                CourseSectionStandardTopBar(
+                                    section = CourseSection.QUIZZES,
+                                    courseName = courseName,
+                                    useWorkspace = useWorkspace,
+                                    onNavigateBack = onNavigateBack,
+                                    onOpenSwitcher = { showSectionSwitcher = true },
+                                    onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
+                                    actions = {
+                                        IconButton(onClick = quizzesVm::refresh) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh quizzes")
+                                        }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            if (useTwoPane && quizDetailPane != null) {
+                                val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
+                                ListDetailPane(
+                                    listWidth = listWidth,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding)
+                                        .consumeWindowInsets(innerPadding),
+                                    listPane = {
+                                        com.betterbgu.app.feature.quizzes.CourseQuizzesContent(
+                                            viewModel = quizzesVm,
+                                            onOpenQuiz = { quizId -> selectedQuizId = quizId },
+                                            selectedQuizId = selectedQuizId,
+                                        )
+                                    },
+                                    detailPane = {
+                                        AnimatedDetailPane(targetKey = selectedQuizId) { activeId ->
+                                            if (activeId != null) {
+                                                quizDetailPane(activeId)
+                                            } else {
+                                                DetailEmptyPlaceholder(
+                                                    icon = com.betterbgu.app.feature.coursehub.CourseSection.QUIZZES.icon,
+                                                    title = "Select a quiz",
+                                                    subtitle = "Choose a quiz from the list to view schedule, rules, attempts, and read-only questions.",
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                            } else {
+                                com.betterbgu.app.feature.quizzes.CourseQuizzesContent(
+                                    viewModel = quizzesVm,
+                                    onOpenQuiz = onOpenQuiz,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(innerPadding),

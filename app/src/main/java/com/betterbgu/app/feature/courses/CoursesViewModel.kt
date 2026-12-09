@@ -66,10 +66,11 @@ class CoursesViewModel(
         repository.observeTotalUnreadAnnouncements(),
         repository.observeUnreadWatchedForumCount(),
         repository.observeAllAssignments(),
+        repository.observeAllQuizzes(),
         repository.observeWatchlistCount(),
-    ) { annUnread, forumUnread, assignments, watchlistCount ->
+    ) { annUnread, forumUnread, assignments, quizzes, watchlistCount ->
         val now = System.currentTimeMillis()
-        val urgentDeadlines = assignments.count { entity ->
+        val urgentAssignments = assignments.count { entity ->
             if (entity.isMuted) return@count false
             val state = com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers.classifyAssignmentState(
                 submissionStatus = entity.submissionStatus,
@@ -82,7 +83,23 @@ class CoursesViewModel(
             state == com.betterbgu.app.core.network.AssignmentDisplayState.OVERDUE ||
                 state == com.betterbgu.app.core.network.AssignmentDisplayState.DUE_SOON
         }
-        Triple(annUnread + forumUnread, urgentDeadlines, watchlistCount)
+        val urgentQuizzes = quizzes.count { entity ->
+            if (entity.isMuted) return@count false
+            val state = com.betterbgu.app.core.network.MoodleQuizParsers.classifyQuizState(
+                hasInProgressAttempt = entity.hasInProgressAttempt,
+                attemptCount = entity.attemptCount,
+                maxAttempts = entity.maxAttempts,
+                latestAttemptState = entity.latestAttemptState,
+                bestGradeRaw = entity.bestGradeRaw,
+                bestGradeFormatted = entity.bestGradeFormatted,
+                timeOpenMs = entity.timeOpenMs,
+                timeCloseMs = entity.timeCloseMs,
+                nowMs = now,
+            )
+            state == com.betterbgu.app.core.network.QuizDisplayState.IN_PROGRESS ||
+                state == com.betterbgu.app.core.network.QuizDisplayState.DUE_SOON
+        }
+        Triple(annUnread + forumUnread, urgentAssignments + urgentQuizzes, watchlistCount)
     }
 
     private val metaFlow = combine(

@@ -452,6 +452,144 @@ class MoodleMobileClient(
     }
 
     /**
+     * Fetches all visible quizzes across one or more courses in 1 batch JSON call (`mod_quiz_get_quizzes_by_courses`).
+     */
+    suspend fun getQuizzesByCourses(
+        courseIds: List<Long>,
+        courseNamesById: Map<Long, String> = emptyMap(),
+    ): List<ParsedQuiz> {
+        val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
+        val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_QUIZZES_BY_COURSES,
+            params = params,
+            requestSummary = summary,
+        )
+        return MoodleQuizParsers.parseQuizzesByCoursesJson(
+            rawJson = rawJson,
+            baseUrl = normalizedBaseUrl,
+            courseNamesById = courseNamesById,
+        )
+    }
+
+    /**
+     * Fetches the current student's attempts for a quiz (`mod_quiz_get_user_attempts`, read-only).
+     */
+    suspend fun getQuizUserAttempts(
+        quizId: Long,
+        maxGrade: Double = 0.0,
+        sumGradesMax: Double = 0.0,
+    ): List<QuizAttemptSummary> {
+        val userId = getOrResolveUserId()
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_QUIZ_USER_ATTEMPTS,
+            params = listOf(
+                "quizid" to quizId.toString(),
+                "userid" to userId.toString(),
+                "status" to "all",
+                "includepreviews" to "0",
+            ),
+            requestSummary = "quizId=$quizId, userId=$userId",
+        )
+        return MoodleQuizParsers.parseUserAttemptsJson(
+            rawJson = rawJson,
+            maxGrade = maxGrade,
+            sumGradesMax = sumGradesMax,
+        )
+    }
+
+    /**
+     * Fetches the current student's best grade for a quiz (`mod_quiz_get_user_best_grade`, read-only).
+     */
+    suspend fun getQuizUserBestGrade(
+        quizId: Long,
+        maxGrade: Double = 0.0,
+    ): ParsedQuizBestGrade {
+        val userId = getOrResolveUserId()
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_QUIZ_USER_BEST_GRADE,
+            params = listOf(
+                "quizid" to quizId.toString(),
+                "userid" to userId.toString(),
+            ),
+            requestSummary = "quizId=$quizId, userId=$userId",
+        )
+        return MoodleQuizParsers.parseUserBestGradeJson(
+            rawJson = rawJson,
+            maxGrade = maxGrade,
+        )
+    }
+
+    /**
+     * Fetches quiz access rules, review capability, and prevent-access reasons (`mod_quiz_get_quiz_access_information`).
+     */
+    suspend fun getQuizAccessInformation(quizId: Long): ParsedQuizAccessInfo {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_QUIZ_ACCESS_INFO,
+            params = listOf("quizid" to quizId.toString()),
+            requestSummary = "quizId=$quizId",
+        )
+        return MoodleQuizParsers.parseQuizAccessInfoJson(rawJson)
+    }
+
+    /**
+     * Fetches read-only review questions, answers, marks & feedback for a finished attempt
+     * (`mod_quiz_get_attempt_review` with `page = -1` to load all questions in 1 call).
+     */
+    suspend fun getQuizAttemptReview(
+        attemptId: Long,
+        maxGrade: Double = 0.0,
+    ): ParsedQuizAttemptPayload {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_QUIZ_ATTEMPT_REVIEW,
+            params = listOf(
+                "attemptid" to attemptId.toString(),
+                "page" to "-1",
+            ),
+            requestSummary = "attemptId=$attemptId, page=-1",
+        )
+        return MoodleQuizParsers.parseAttemptReviewJson(
+            rawJson = rawJson,
+            baseUrl = normalizedBaseUrl,
+            maxGrade = maxGrade,
+        ) ?: throw MoodleRestException(
+            endpoint = FN_GET_QUIZ_ATTEMPT_REVIEW,
+            httpStatus = 200,
+            errorCode = "empty_review",
+            message = "Could not parse attempt review response",
+            responseSnippet = rawJson,
+        )
+    }
+
+    /**
+     * Fetches read-only question HTML for a single page of an ALREADY IN-PROGRESS attempt
+     * (`mod_quiz_get_attempt_data`). Never creates or modifies attempts.
+     */
+    suspend fun getQuizAttemptData(
+        attemptId: Long,
+        page: Int,
+    ): ParsedQuizAttemptPayload {
+        val rawJson = callRestFunction(
+            wsFunction = FN_GET_QUIZ_ATTEMPT_DATA,
+            params = listOf(
+                "attemptid" to attemptId.toString(),
+                "page" to page.toString(),
+            ),
+            requestSummary = "attemptId=$attemptId, page=$page",
+        )
+        return MoodleQuizParsers.parseAttemptDataJson(
+            rawJson = rawJson,
+            baseUrl = normalizedBaseUrl,
+        ) ?: throw MoodleRestException(
+            endpoint = FN_GET_QUIZ_ATTEMPT_DATA,
+            httpStatus = 200,
+            errorCode = "empty_attempt_data",
+            message = "Could not parse attempt data response",
+            responseSnippet = rawJson,
+        )
+    }
+
+    /**
      * Normalizes Moodle `/pluginfile.php/` URLs (such as `mod_forum_get_discussion_posts`
      * `stored_file_exporter` attachments) to `/webservice/pluginfile.php/` and appends `token=<wstoken>`.
      */
@@ -629,6 +767,12 @@ class MoodleMobileClient(
         const val FN_GET_SUBMISSION_STATUS = "mod_assign_get_submission_status"
         const val FN_GET_GRADE_ITEMS = "gradereport_user_get_grade_items"
         const val FN_GET_OVERVIEW_GRADES = "gradereport_overview_get_course_grades"
+        const val FN_GET_QUIZZES_BY_COURSES = "mod_quiz_get_quizzes_by_courses"
+        const val FN_GET_QUIZ_USER_ATTEMPTS = "mod_quiz_get_user_attempts"
+        const val FN_GET_QUIZ_USER_BEST_GRADE = "mod_quiz_get_user_best_grade"
+        const val FN_GET_QUIZ_ACCESS_INFO = "mod_quiz_get_quiz_access_information"
+        const val FN_GET_QUIZ_ATTEMPT_REVIEW = "mod_quiz_get_attempt_review"
+        const val FN_GET_QUIZ_ATTEMPT_DATA = "mod_quiz_get_attempt_data"
 
         /**
          * Identifies Akamai Edge / WAF / rate-limit blocks (HTTP 429 or HTML HTTP 403 Access Denied).

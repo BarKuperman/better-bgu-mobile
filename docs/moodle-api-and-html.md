@@ -437,6 +437,14 @@ Post/announcement HTML is converted to native Jetpack Compose blocks (no WebView
 - **Assignment detail (`/mod/assign/view.php?id=<cmid>`):** `.submissionstatustable table.generaltable` (submission status, grading status, due date, submitted files/online text) and `.feedbacktable table.generaltable` (grade, TA comments, feedback files).
 - **User grade report (`/grade/report/user/index.php?id=<cid>`):** `table.user-grade` rows with `.column-itemname` (`.category`, `.item`, `.baggt` / course total), `.column-weight`, `.column-grade`, `.column-range`, `.column-percentage`, `.column-average`, `.column-feedback`.
 
+### 5.7 Quizzes (`mod_quiz`) — Strictly Read-Only REST + HTML Fallbacks
+- **Read-only REST endpoints used (never calls `mod_quiz_start_attempt`, `mod_quiz_save_attempt`, or `mod_quiz_process_attempt`):**
+  - `mod_quiz_get_quizzes_by_courses`: single-course or cross-course batch fetch of quiz metadata (`timeopen`, `timeclose`, `timelimit`, `attempts`, `grademethod`, `grade`, `sumgrades`, `intro`, `introfiles`).
+  - `mod_quiz_get_user_attempts` (`status=all`, `includepreviews=0`, explicit `userid`) + `mod_quiz_get_user_best_grade`: bounded (`Semaphore(2)` + WAF short-circuit) student attempt summary & best grade.
+  - `mod_quiz_get_quiz_access_information`: on-demand access rules, review capability, and prevent-access reasons on Quiz Detail open.
+  - `mod_quiz_get_attempt_review` (`page=-1` for all questions in 1 call) & `mod_quiz_get_attempt_data` (paginated, strictly for an already in-progress attempt): returns Boost `<div class="que ...">` question HTML parsed via Jsoup (`MoodleQuizParsers.parseQuestionHtml`) into native read-only cards and cached offline in Room (`quiz_attempt_details`).
+- **HTML fallbacks:** `/course/view.php?id=<cid>` (`li.activity.modtype_quiz`), `/mod/quiz/view.php?id=<cmid>` (`table.quizattemptsummary`, `.quizinfo`), `/mod/quiz/review.php?attempt=<id>&showall=1`, and `/mod/quiz/attempt.php?attempt=<id>` (`div.que`).
+
 ---
 
 ## 6. BGU-Custom Plugins (Non-Upstream)
@@ -464,6 +472,8 @@ These endpoints are specific to Ben-Gurion University's Moodle installation (`bl
 | Courses AJAX & BGU video HTML parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleParsers.kt` | `MoodleParsersTest.kt` |
 | Forums/Announcements REST, HTML & rich blocks | `app/src/main/java/com/betterbgu/app/core/network/MoodleAnnouncementParsers.kt` | `MoodleAnnouncementParsersTest.kt` |
 | Course Files/Folders/URLs REST & HTML parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleCourseFilesParsers.kt` | `MoodleCourseFilesParsersTest.kt` |
+| Course Page outline & `mod_page` parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleCoursePageParsers.kt` | `MoodleCoursePageParsersTest.kt` |
 | Assignments & Grades REST + HTML parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleAssignmentsGradesParsers.kt` | `MoodleAssignmentsGradesParsersTest.kt` |
-| Local due-soon assignment reminder rules | `app/src/main/java/com/betterbgu/app/core/notifications/AssignmentReminderRules.kt` | `AssignmentReminderRulesTest.kt` |
+| Quizzes read-only REST, HTML & question parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleQuizParsers.kt` | `MoodleQuizParsersTest.kt` |
+| Local due-soon assignment & quiz reminder rules | `app/src/main/java/com/betterbgu/app/core/notifications/AssignmentReminderRules.kt` | `AssignmentReminderRulesTest.kt` |
 | Attachment & offline file downloaders | `AttachmentOpener.kt`, `CourseFileManager.kt` | `CourseFileSyncRulesTest.kt` |

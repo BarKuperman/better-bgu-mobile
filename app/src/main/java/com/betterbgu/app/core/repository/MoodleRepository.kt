@@ -15,6 +15,8 @@ import com.betterbgu.app.core.database.CourseSectionSyncEntity
 import com.betterbgu.app.core.database.ForumDiscussionEntity
 import com.betterbgu.app.core.database.ForumNotifyMode
 import com.betterbgu.app.core.database.LectureEntity
+import com.betterbgu.app.core.database.QuizAttemptDetailEntity
+import com.betterbgu.app.core.database.QuizEntity
 import com.betterbgu.app.core.database.WatchProgressEntity
 import com.betterbgu.app.core.database.WatchlistEntity
 import com.betterbgu.app.core.database.WatchlistVideoItem
@@ -23,11 +25,14 @@ import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.CoursePageSyncRules
 import com.betterbgu.app.core.network.MoodleApiClient
+import com.betterbgu.app.core.network.MoodleQuizParsers
 import com.betterbgu.app.core.network.MoodleRestException
 import com.betterbgu.app.core.network.ParsedAnnouncement
 import com.betterbgu.app.core.network.ParsedAssignment
 import com.betterbgu.app.core.network.ParsedAssignmentStatus
 import com.betterbgu.app.core.network.ParsedForumInfo
+import com.betterbgu.app.core.network.ParsedQuiz
+import com.betterbgu.app.core.network.ParsedQuizStatus
 import com.betterbgu.app.core.network.ResolvedVideoSources
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import kotlinx.coroutines.Dispatchers
@@ -177,6 +182,7 @@ class MoodleRepository(
     private val watchlistDao = database.watchlistDao()
     private val courseSectionSyncDao = database.courseSectionSyncDao()
     private val coursePageDao = database.coursePageDao()
+    private val quizDao = database.quizDao()
     private val json = Json { ignoreUnknownKeys = true }
 
     fun observeAssignmentsForCourse(courseId: Long): Flow<List<AssignmentEntity>> =
@@ -190,6 +196,25 @@ class MoodleRepository(
 
     suspend fun setAssignmentMuted(assignId: Long, muted: Boolean) {
         assignmentDao.setMuted(assignId, muted)
+    }
+
+    fun observeQuizzesForCourse(courseId: Long): Flow<List<QuizEntity>> =
+        quizDao.observeByCourse(courseId)
+
+    fun observeAllQuizzes(): Flow<List<QuizEntity>> =
+        quizDao.observeAll()
+
+    fun observeQuiz(quizId: Long): Flow<QuizEntity?> =
+        quizDao.observeById(quizId)
+
+    fun observeQuizAttemptDetail(attemptId: Long): Flow<QuizAttemptDetailEntity?> =
+        quizDao.observeAttemptDetail(attemptId)
+
+    fun observeQuizAttemptDetailsForQuiz(quizId: Long): Flow<List<QuizAttemptDetailEntity>> =
+        quizDao.observeAttemptDetailsForQuiz(quizId)
+
+    suspend fun setQuizMuted(quizId: Long, muted: Boolean) {
+        quizDao.setMuted(quizId, muted)
     }
 
     fun observeGradeItemsForCourse(courseId: Long): Flow<List<CourseGradeItemEntity>> =
@@ -1513,9 +1538,305 @@ class MoodleRepository(
     }
 
     /**
+     * Refreshes all visible quizzes for a course (`mod_quiz_get_quizzes_by_courses`, HTML fallback)
+     * and optionally updates student attempt/grade statuses with bounded concurrency (2) & WAF protection.
+     */
+    suspend fun refreshCourseQuizzes(
+        courseId: Long,
+        refreshStatuses: Boolean = true,
+        forceAllStatuses: Boolean = false,
+    ): Result<CourseQuizzesRefreshSummary> = runCatching {
+        val course = courseDao.getCourseById(courseId)
+        val courseName = course?.fullname.orEmpty()
+        val fetched = apiClient.fetchCourseQuizzes(courseId = courseId, courseName = courseName)
+        val now = System.currentTimeMillis()
+        val existingById = quizDao.getByCourseOnce(courseId).associateBy { it.quizId }
+        val existingByCmId = existingById.values.filter { it.cmId > 0L }.associateBy { it.cmId }
+
+        val merged = fetched.quizzes.map { parsed ->
+            val prev = existingById[parsed.quizId] ?: existingByCmId[parsed.cmId]
+            mergeQuizEntity(
+                parsed = parsed,
+                prev = prev,
+                fallbackCourseName = courseName,
+                nowMs = now,
+            )
+        }
+
+        if (merged.isEmpty()) {
+            quizDao.deleteAllForCourse(courseId)
+        } else {
+            quizDao.upsertAll(merged)
+            quizDao.deleteMissingForCourse(courseId, merged.map { it.quizId })
+        }
+
+        if (refreshStatuses && merged.isNotEmpty()) {
+            val candidates = merged.filter { item ->
+                forceAllStatuses ||
+                    item.statusSyncedAt <= 0L ||
+                    item.hasInProgressAttempt ||
+                    item.bestGradeRaw == null ||
+                    item.timeCloseMs == 0L ||
+                    item.timeCloseMs > now - 14L * 24L * 60L * 60L * 1000L
+            }.sortedWith(
+                compareBy<QuizEntity>(
+                    { !it.hasInProgressAttempt },
+                    { it.bestGradeRaw != null },
+                    { it.timeCloseMs == 0L || it.timeCloseMs < now - 14L * 24L * 60L * 60L * 1000L },
+                    { if (it.timeCloseMs > 0L) it.timeCloseMs else Long.MAX_VALUE },
+                ),
+            )
+            val toRefresh = if (forceAllStatuses) candidates else candidates.take(8)
+            refreshQuizStatusesBounded(toRefresh)
+        }
+
+        recordSectionSynced(courseId, "quizzes", now)
+        CourseQuizzesRefreshSummary(
+            totalCount = merged.size,
+            usedHtmlFallback = fetched.usedHtmlFallback,
+        )
+    }
+
+    /**
+     * Batch-fetches quizzes across multiple courses in 1 Mobile REST call (used by global Deadlines).
+     */
+    suspend fun refreshAllQuizzesBatch(
+        courseIds: List<Long>,
+        refreshOpenStatuses: Boolean = true,
+    ): Result<Int> = runCatching {
+        if (courseIds.isEmpty()) return@runCatching 0
+        val coursesById = courseDao.getAllCoursesOnce().associateBy { it.id }
+        val courseNamesById = coursesById.mapValues { it.value.fullname }
+        val batch = apiClient.fetchQuizzesBatch(courseIds, courseNamesById)
+            ?: throw IllegalStateException("Failed to fetch quizzes from Moodle Mobile API")
+        val now = System.currentTimeMillis()
+        val existingAll = quizDao.getAllOnce()
+        val existingById = existingAll.associateBy { it.quizId }
+        val existingByCmId = existingAll.filter { it.cmId > 0L }.associateBy { it.cmId }
+
+        val byCourse = batch.groupBy { it.courseId }
+        val allMerged = mutableListOf<QuizEntity>()
+        for (cid in courseIds) {
+            val fallbackName = coursesById[cid]?.fullname.orEmpty()
+            val remoteForCourse = byCourse[cid].orEmpty()
+            val mergedForCourse = remoteForCourse.map { parsed ->
+                val prev = existingById[parsed.quizId] ?: existingByCmId[parsed.cmId]
+                mergeQuizEntity(
+                    parsed = parsed,
+                    prev = prev,
+                    fallbackCourseName = fallbackName,
+                    nowMs = now,
+                )
+            }
+            if (mergedForCourse.isEmpty()) {
+                quizDao.deleteAllForCourse(cid)
+            } else {
+                quizDao.upsertAll(mergedForCourse)
+                quizDao.deleteMissingForCourse(cid, mergedForCourse.map { it.quizId })
+            }
+            recordSectionSynced(cid, "quizzes", now)
+            allMerged += mergedForCourse
+        }
+
+        if (refreshOpenStatuses && allMerged.isNotEmpty()) {
+            val statusTargets = allMerged.filter { item ->
+                item.hasInProgressAttempt ||
+                    item.statusSyncedAt <= 0L ||
+                    (item.bestGradeRaw == null && (item.timeCloseMs == 0L || item.timeCloseMs >= now - 10L * 24L * 60L * 60L * 1000L))
+            }.sortedWith(
+                compareBy<QuizEntity>(
+                    { !it.hasInProgressAttempt },
+                    { it.timeCloseMs == 0L || it.timeCloseMs < now - 10L * 24L * 60L * 60L * 1000L },
+                    { if (it.timeCloseMs > 0L) it.timeCloseMs else Long.MAX_VALUE },
+                ),
+            ).take(10)
+            refreshQuizStatusesBounded(statusTargets)
+        }
+        allMerged.size
+    }
+
+    /**
+     * On-demand detail refresh for a single quiz: fetches attempts, best grade, AND access rules.
+     * If the quiz is not yet cached (e.g., opened straight from Course Page), syncs the course's quizzes first.
+     */
+    suspend fun refreshQuizDetail(
+        quizId: Long,
+        courseIdHint: Long = -1L,
+    ): Result<QuizEntity> = runCatching {
+        var current = quizDao.getById(quizId) ?: quizDao.getByCmId(quizId)
+        if (current == null && courseIdHint > 0L) {
+            refreshCourseQuizzes(courseId = courseIdHint, refreshStatuses = false).getOrThrow()
+            current = quizDao.getById(quizId) ?: quizDao.getByCmId(quizId)
+        }
+        val entity = current ?: throw IllegalStateException("Quiz #$quizId not found in cache")
+        val status = apiClient.fetchQuizStatus(
+            quizId = entity.quizId,
+            cmId = entity.cmId,
+            maxGrade = entity.maxGrade,
+            sumGrades = entity.sumGrades,
+            includeAccessInfo = true,
+        )
+        val now = System.currentTimeMillis()
+        val updated = applyQuizStatus(entity, status, now)
+        quizDao.upsert(updated)
+        updated
+    }
+
+    /**
+     * Strictly read-only: fetches questions for an ALREADY EXISTING attempt (in-progress or finished review)
+     * and caches the parsed questions in Room for offline viewing. Never starts or submits an attempt.
+     */
+    suspend fun loadQuizAttemptQuestions(
+        quizId: Long,
+        attemptId: Long,
+        isReview: Boolean,
+        forceRefresh: Boolean = false,
+    ): Result<QuizAttemptDetailEntity> = runCatching {
+        val cached = quizDao.getAttemptDetail(attemptId)
+        if (!forceRefresh && cached != null && cached.isReview && isReview && cached.questionsJson.isNotBlank()) {
+            return@runCatching cached
+        }
+        val quiz = quizDao.getById(quizId)
+        val payload = apiClient.fetchQuizAttemptQuestions(
+            attemptId = attemptId,
+            isReview = isReview,
+            maxGrade = quiz?.maxGrade ?: 0.0,
+        )
+        val now = System.currentTimeMillis()
+        val detail = QuizAttemptDetailEntity(
+            attemptId = attemptId,
+            quizId = quiz?.quizId ?: quizId,
+            courseId = quiz?.courseId ?: 0L,
+            attemptNumber = payload.attemptNumber,
+            state = payload.state,
+            isReview = isReview,
+            gradeFormatted = payload.gradeFormatted,
+            overallFeedbackHtml = payload.overallFeedbackHtml,
+            questionsJson = MoodleQuizParsers.encodeQuestions(payload.questions),
+            lastSyncedAt = now,
+        )
+        quizDao.upsertAttemptDetail(detail)
+        detail
+    }
+
+    private suspend fun refreshQuizStatusesBounded(items: List<QuizEntity>) = coroutineScope {
+        if (items.isEmpty()) return@coroutineScope
+        val sem = Semaphore(permits = 2)
+        val rateLimited = AtomicBoolean(false)
+        val now = System.currentTimeMillis()
+        val updated = items.map { item ->
+            async(Dispatchers.IO) {
+                sem.withPermit {
+                    if (rateLimited.get()) return@withPermit null
+                    val res = runCatching {
+                        val status = apiClient.fetchQuizStatus(
+                            quizId = item.quizId,
+                            cmId = item.cmId,
+                            maxGrade = item.maxGrade,
+                            sumGrades = item.sumGrades,
+                            includeAccessInfo = false,
+                        )
+                        applyQuizStatus(item, status, now)
+                    }
+                    if ((res.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                        rateLimited.set(true)
+                    }
+                    res.getOrNull()
+                }
+            }
+        }.awaitAll().filterNotNull()
+        if (updated.isNotEmpty()) {
+            quizDao.upsertAll(updated)
+        }
+    }
+
+    private fun mergeQuizEntity(
+        parsed: ParsedQuiz,
+        prev: QuizEntity?,
+        fallbackCourseName: String,
+        nowMs: Long,
+    ): QuizEntity {
+        val attachmentsJson = if (parsed.introAttachments.isNotEmpty()) {
+            json.encodeToString(parsed.introAttachments)
+        } else {
+            prev?.introAttachmentsJson
+        }
+        return QuizEntity(
+            quizId = parsed.quizId,
+            cmId = if (parsed.cmId > 0L) parsed.cmId else (prev?.cmId ?: 0L),
+            courseId = if (parsed.courseId > 0L) parsed.courseId else (prev?.courseId ?: 0L),
+            courseName = parsed.courseName.ifBlank { fallbackCourseName.ifBlank { prev?.courseName.orEmpty() } },
+            name = parsed.name.ifBlank { prev?.name.orEmpty() },
+            introHtml = parsed.introHtml.ifBlank { prev?.introHtml.orEmpty() },
+            introAttachmentsJson = attachmentsJson,
+            timeOpenMs = if (parsed.timeOpenMs > 0L) parsed.timeOpenMs else (prev?.timeOpenMs ?: 0L),
+            timeCloseMs = if (parsed.timeCloseMs > 0L) parsed.timeCloseMs else (prev?.timeCloseMs ?: 0L),
+            timeLimitSec = if (parsed.timeLimitSec > 0) parsed.timeLimitSec else (prev?.timeLimitSec ?: 0),
+            overdueHandling = parsed.overdueHandling.ifBlank { prev?.overdueHandling.orEmpty() },
+            gracePeriodSec = if (parsed.gracePeriodSec > 0) parsed.gracePeriodSec else (prev?.gracePeriodSec ?: 0),
+            maxAttempts = parsed.maxAttempts,
+            gradeMethod = parsed.gradeMethod,
+            maxGrade = if (parsed.maxGrade > 0.0) parsed.maxGrade else (prev?.maxGrade ?: 0.0),
+            sumGrades = if (parsed.sumGrades > 0.0) parsed.sumGrades else (prev?.sumGrades ?: 0.0),
+            hasQuestions = parsed.hasQuestions,
+            hasPassword = parsed.hasPassword || (prev?.hasPassword ?: false),
+            attemptCount = prev?.attemptCount ?: 0,
+            hasInProgressAttempt = prev?.hasInProgressAttempt ?: false,
+            inProgressAttemptId = prev?.inProgressAttemptId ?: 0L,
+            inProgressTimeStartMs = prev?.inProgressTimeStartMs ?: 0L,
+            bestGradeRaw = prev?.bestGradeRaw,
+            bestGradeFormatted = prev?.bestGradeFormatted.orEmpty(),
+            latestAttemptState = prev?.latestAttemptState.orEmpty(),
+            latestFinishedAtMs = prev?.latestFinishedAtMs ?: 0L,
+            attemptsJson = prev?.attemptsJson,
+            accessRulesJson = prev?.accessRulesJson,
+            preventAccessReasonsJson = prev?.preventAccessReasonsJson,
+            canReviewMyAttempts = prev?.canReviewMyAttempts ?: true,
+            quizUrl = parsed.quizUrl.ifBlank { prev?.quizUrl.orEmpty() },
+            statusSyncedAt = prev?.statusSyncedAt ?: 0L,
+            lastSyncedAt = nowMs,
+            lastRemindedCloseMs = prev?.lastRemindedCloseMs ?: 0L,
+            isMuted = prev?.isMuted ?: false,
+        )
+    }
+
+    private fun applyQuizStatus(
+        current: QuizEntity,
+        status: ParsedQuizStatus,
+        nowMs: Long,
+    ): QuizEntity {
+        val inProgress = status.attempts.lastOrNull { it.state == "inprogress" || it.state == "overdue" }
+        val latest = status.attempts.lastOrNull()
+        val latestFinished = status.attempts.lastOrNull { it.state == "finished" }
+        val bestFormatted = status.bestGradeFormatted.ifBlank {
+            status.attempts.mapNotNull { it.scaledGradeFormatted.takeIf(String::isNotBlank) }.lastOrNull().orEmpty()
+        }
+        val access = status.accessInfo
+        return current.copy(
+            introHtml = current.introHtml.ifBlank { status.introHtmlFallback.orEmpty() },
+            attemptCount = status.attempts.size,
+            hasInProgressAttempt = inProgress != null,
+            inProgressAttemptId = inProgress?.attemptId ?: 0L,
+            inProgressTimeStartMs = inProgress?.timeStartMs ?: 0L,
+            bestGradeRaw = status.bestGradeRaw ?: current.bestGradeRaw,
+            bestGradeFormatted = bestFormatted.ifBlank { current.bestGradeFormatted },
+            latestAttemptState = latest?.state.orEmpty(),
+            latestFinishedAtMs = latestFinished?.timeFinishMs ?: current.latestFinishedAtMs,
+            attemptsJson = MoodleQuizParsers.encodeAttempts(status.attempts),
+            accessRulesJson = access?.let { MoodleQuizParsers.encodeStringList(it.accessRules) }
+                ?: current.accessRulesJson,
+            preventAccessReasonsJson = access?.let { MoodleQuizParsers.encodeStringList(it.preventAccessReasons) }
+                ?: current.preventAccessReasonsJson,
+            canReviewMyAttempts = access?.canReviewMyAttempts ?: current.canReviewMyAttempts,
+            statusSyncedAt = nowMs,
+            lastSyncedAt = maxOf(current.lastSyncedAt, nowMs),
+        )
+    }
+
+    /**
      * Refreshes ALL data for a course with bounded concurrency (2 sections at a time)
      * so Akamai Edge WAF burst thresholds are never tripped:
-     * recordings, file index, announcements, forums/discussions, assignments, and grades.
+     * recordings, file index, announcements, forums/discussions, assignments, quizzes, and grades.
      */
     suspend fun refreshEverythingForCourse(courseId: Long): Result<CourseFullRefreshSummary> = runCatching {
         coroutineScope {
@@ -1560,6 +1881,11 @@ class MoodleRepository(
                     refreshCourseAssignments(courseId = courseId, refreshStatuses = true)
                 }
             }
+            val quizzesDeferred = async(Dispatchers.IO) {
+                sectionSem.withPermit {
+                    refreshCourseQuizzes(courseId = courseId, refreshStatuses = true)
+                }
+            }
             val gradesDeferred = async(Dispatchers.IO) {
                 sectionSem.withPermit {
                     refreshCourseGrades(courseId = courseId)
@@ -1571,9 +1897,10 @@ class MoodleRepository(
             val announcementsRes = announcementsDeferred.await()
             val forumsRes = forumsDeferred.await()
             val assignmentsRes = assignmentsDeferred.await()
+            val quizzesRes = quizzesDeferred.await()
             val gradesRes = gradesDeferred.await()
 
-            val allResults = listOf(lecturesRes, filesRes, announcementsRes, forumsRes, assignmentsRes, gradesRes)
+            val allResults = listOf(lecturesRes, filesRes, announcementsRes, forumsRes, assignmentsRes, quizzesRes, gradesRes)
             val failures = allResults.count { it.isFailure }
             if (failures == allResults.size) {
                 throw lecturesRes.exceptionOrNull()
@@ -1581,6 +1908,7 @@ class MoodleRepository(
                     ?: announcementsRes.exceptionOrNull()
                     ?: forumsRes.exceptionOrNull()
                     ?: assignmentsRes.exceptionOrNull()
+                    ?: quizzesRes.exceptionOrNull()
                     ?: gradesRes.exceptionOrNull()
                     ?: IllegalStateException("Failed to sync course")
             }
@@ -1592,6 +1920,7 @@ class MoodleRepository(
                 forumsCount = forumCount,
                 forumThreadsCount = threadCount,
                 assignmentsCount = assignmentsRes.getOrNull()?.totalCount ?: 0,
+                quizzesCount = quizzesRes.getOrNull()?.totalCount ?: 0,
                 gradesCount = gradesRes.getOrNull()?.itemCount ?: 0,
                 partialFailures = failures,
             )
@@ -1614,6 +1943,8 @@ class MoodleRepository(
         courseSectionSyncDao.clearAll()
         coursePageDao.clearAllSections()
         coursePageDao.clearAllModules()
+        quizDao.clearAll()
+        quizDao.clearAllAttemptDetails()
     }
 
     companion object {
@@ -1654,6 +1985,11 @@ data class CourseAssignmentsRefreshSummary(
     val usedHtmlFallback: Boolean,
 )
 
+data class CourseQuizzesRefreshSummary(
+    val totalCount: Int,
+    val usedHtmlFallback: Boolean,
+)
+
 data class CourseGradesRefreshSummary(
     val itemCount: Int,
     val courseTotalFormatted: String,
@@ -1666,6 +2002,7 @@ data class CourseFullRefreshSummary(
     val forumsCount: Int,
     val forumThreadsCount: Int,
     val assignmentsCount: Int = 0,
+    val quizzesCount: Int = 0,
     val gradesCount: Int = 0,
     val partialFailures: Int = 0,
 )

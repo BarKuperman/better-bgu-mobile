@@ -31,6 +31,7 @@ data class CoursePageModuleUi(
     val matchedFile: CourseFileEntity? = null,
     val folderFiles: List<CourseFileEntity> = emptyList(),
     val matchedAssignmentId: Long? = null,
+    val matchedQuizId: Long? = null,
     val matchedForumId: Long? = null,
     val isNewsForum: Boolean = false,
     val isVideoModule: Boolean = false,
@@ -105,6 +106,8 @@ class CoursePageViewModel(
         val filesByCmId: Map<Long, List<CourseFileEntity>>,
         val assignmentIdByCmId: Map<Long, Long>,
         val assignmentIdByInstance: Map<Long, Long>,
+        val quizIdByCmId: Map<Long, Long>,
+        val quizIdByInstance: Map<Long, Long>,
         val forumIdByCmId: Map<Long, Long>,
         val forumIdByInstance: Map<Long, Long>,
     )
@@ -115,14 +118,17 @@ class CoursePageViewModel(
         repository.observeCourse(courseId),
         repository.observeCourseFiles(courseId),
         repository.observeAssignmentsForCourse(courseId),
+        repository.observeQuizzesForCourse(courseId),
         repository.observeCourseForums(courseId),
-    ) { course, files, assignments, forums ->
+    ) { course, files, assignments, quizzes, forums ->
         CrossSectionLinks(
             newsForumCmId = course?.announcementsForumCmId,
             newsForumId = course?.announcementsForumId,
             filesByCmId = files.groupBy { it.moduleId },
             assignmentIdByCmId = assignments.filter { it.cmId > 0L }.associate { it.cmId to it.assignId },
             assignmentIdByInstance = assignments.associate { it.assignId to it.assignId },
+            quizIdByCmId = quizzes.filter { it.cmId > 0L }.associate { it.cmId to it.quizId },
+            quizIdByInstance = quizzes.associate { it.quizId to it.quizId },
             forumIdByCmId = forums.filter { it.cmId > 0L }.associate { it.cmId to it.forumId },
             forumIdByInstance = forums.associate { it.forumId to it.forumId },
         )
@@ -151,6 +157,14 @@ class CoursePageViewModel(
             } else {
                 null
             }
+            val quizId = if (entity.modName == "quiz") {
+                links.quizIdByCmId[entity.cmId]
+                    ?: links.quizIdByInstance[entity.instanceId]
+                    ?: entity.instanceId.takeIf { it > 0L }
+                    ?: entity.cmId.takeIf { it > 0L }
+            } else {
+                null
+            }
             val isNews = entity.modName == "forum" && (
                 (links.newsForumCmId != null && links.newsForumCmId == entity.cmId) ||
                     (links.newsForumId != null && links.newsForumId == entity.instanceId) ||
@@ -170,6 +184,7 @@ class CoursePageViewModel(
                 matchedFile = singleFile,
                 folderFiles = folderFiles,
                 matchedAssignmentId = assignId,
+                matchedQuizId = quizId,
                 matchedForumId = forumId,
                 isNewsForum = isNews,
                 isVideoModule = CoursePageSyncRules.isVideoModule(

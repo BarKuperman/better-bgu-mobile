@@ -45,7 +45,13 @@ class AssignmentReminderWorker(
             nowMs = nowMs,
             leadHours = settings.assignmentReminderHoursBefore,
         )
-        if (dueSoon.isEmpty()) return Result.success()
+        val allCachedQuizzes = container.database.quizDao().getAllOnce()
+        val quizzesDueSoon = AssignmentReminderRules.selectQuizzesDueSoonToRemind(
+            quizzes = allCachedQuizzes,
+            nowMs = nowMs,
+            leadHours = settings.assignmentReminderHoursBefore,
+        )
+        if (dueSoon.isEmpty() && quizzesDueSoon.isEmpty()) return Result.success()
 
         val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(
@@ -88,6 +94,39 @@ class AssignmentReminderWorker(
                 nm.notify((NOTIFICATION_BASE_ID + (item.assignId % 50_000L)).toInt(), notification)
                 container.database.assignmentDao().markReminded(item.assignId, effectiveDue)
             }
+
+            for (quiz in quizzesDueSoon.take(6)) {
+                val closeMs = quiz.timeCloseMs
+                val countdown = com.betterbgu.app.core.network.MoodleQuizParsers.formatCloseCountdown(
+                    timeCloseMs = closeMs,
+                    nowMs = nowMs,
+                )
+                val closeStr = MoodleAssignmentsGradesParsers.formatDueDate(closeMs)
+                val intent = Intent(applicationContext, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(EXTRA_OPEN_QUIZ_ID, quiz.quizId)
+                }
+                val pending = PendingIntent.getActivity(
+                    applicationContext,
+                    (90_000 + (quiz.quizId % 20_000L)).toInt(),
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val notification = NotificationCompat.Builder(applicationContext, ASSIGNMENTS_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setContentTitle("${quiz.courseName.ifBlank { "Quiz" }} · $countdown")
+                    .setContentText("${quiz.name} ($closeStr)")
+                    .setStyle(
+                        NotificationCompat.BigTextStyle()
+                            .bigText("${quiz.name}\nCloses: $closeStr ($countdown)"),
+                    )
+                    .setContentIntent(pending)
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .build()
+                nm.notify((QUIZ_NOTIFICATION_BASE_ID + (quiz.quizId % 50_000L)).toInt(), notification)
+                container.database.quizDao().markReminded(quiz.quizId, closeMs)
+            }
         }
         return Result.success()
     }
@@ -95,6 +134,8 @@ class AssignmentReminderWorker(
     companion object {
         const val ASSIGNMENTS_CHANNEL_ID = "better_bgu_assignments"
         const val EXTRA_OPEN_ASSIGNMENT_ID = "extra_open_assignment_id"
+        const val EXTRA_OPEN_QUIZ_ID = "extra_open_quiz_id"
         private const val NOTIFICATION_BASE_ID = 60_000
+        private const val QUIZ_NOTIFICATION_BASE_ID = 120_000
     }
 }

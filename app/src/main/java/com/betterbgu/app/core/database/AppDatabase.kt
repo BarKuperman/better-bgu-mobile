@@ -25,8 +25,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CourseSectionSyncEntity::class,
         CoursePageSectionEntity::class,
         CoursePageModuleEntity::class,
+        QuizEntity::class,
+        QuizAttemptDetailEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,6 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun watchlistDao(): WatchlistDao
     abstract fun courseSectionSyncDao(): CourseSectionSyncDao
     abstract fun coursePageDao(): CoursePageDao
+    abstract fun quizDao(): QuizDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -375,6 +378,74 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `quizzes` (
+                        `quizId` INTEGER NOT NULL,
+                        `cmId` INTEGER NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `courseName` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `introHtml` TEXT NOT NULL,
+                        `introAttachmentsJson` TEXT,
+                        `timeOpenMs` INTEGER NOT NULL,
+                        `timeCloseMs` INTEGER NOT NULL,
+                        `timeLimitSec` INTEGER NOT NULL,
+                        `overdueHandling` TEXT NOT NULL,
+                        `gracePeriodSec` INTEGER NOT NULL,
+                        `maxAttempts` INTEGER NOT NULL,
+                        `gradeMethod` INTEGER NOT NULL,
+                        `maxGrade` REAL NOT NULL,
+                        `sumGrades` REAL NOT NULL,
+                        `hasQuestions` INTEGER NOT NULL,
+                        `hasPassword` INTEGER NOT NULL,
+                        `attemptCount` INTEGER NOT NULL,
+                        `hasInProgressAttempt` INTEGER NOT NULL,
+                        `inProgressAttemptId` INTEGER NOT NULL,
+                        `inProgressTimeStartMs` INTEGER NOT NULL,
+                        `bestGradeRaw` REAL,
+                        `bestGradeFormatted` TEXT NOT NULL,
+                        `latestAttemptState` TEXT NOT NULL,
+                        `latestFinishedAtMs` INTEGER NOT NULL,
+                        `attemptsJson` TEXT,
+                        `accessRulesJson` TEXT,
+                        `preventAccessReasonsJson` TEXT,
+                        `canReviewMyAttempts` INTEGER NOT NULL,
+                        `quizUrl` TEXT NOT NULL,
+                        `statusSyncedAt` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        `lastRemindedCloseMs` INTEGER NOT NULL,
+                        `isMuted` INTEGER NOT NULL,
+                        PRIMARY KEY(`quizId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_quizzes_courseId` ON `quizzes` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_quizzes_timeCloseMs` ON `quizzes` (`timeCloseMs`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `quiz_attempt_details` (
+                        `attemptId` INTEGER NOT NULL,
+                        `quizId` INTEGER NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `attemptNumber` INTEGER NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `isReview` INTEGER NOT NULL,
+                        `gradeFormatted` TEXT NOT NULL,
+                        `overallFeedbackHtml` TEXT NOT NULL,
+                        `questionsJson` TEXT NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`attemptId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_quiz_attempt_details_quizId` ON `quiz_attempt_details` (`quizId`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -388,6 +459,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .build()
         }

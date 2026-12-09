@@ -760,3 +760,88 @@ interface CoursePageDao {
     @Query("DELETE FROM course_page_modules")
     suspend fun clearAllModules()
 }
+
+@Dao
+interface QuizDao {
+    @Query(
+        """
+        SELECT * FROM quizzes
+        WHERE courseId = :courseId
+        ORDER BY
+            CASE WHEN hasInProgressAttempt = 1 THEN 0 ELSE 1 END ASC,
+            CASE WHEN timeCloseMs > 0 THEN 0 ELSE 1 END ASC,
+            timeCloseMs ASC,
+            quizId ASC
+        """,
+    )
+    fun observeByCourse(courseId: Long): Flow<List<QuizEntity>>
+
+    @Query(
+        """
+        SELECT * FROM quizzes
+        ORDER BY
+            CASE WHEN timeCloseMs > 0 THEN 0 ELSE 1 END ASC,
+            timeCloseMs ASC,
+            quizId ASC
+        """,
+    )
+    fun observeAll(): Flow<List<QuizEntity>>
+
+    @Query("SELECT * FROM quizzes WHERE quizId = :quizId LIMIT 1")
+    fun observeById(quizId: Long): Flow<QuizEntity?>
+
+    @Query("SELECT * FROM quizzes WHERE cmId = :cmId LIMIT 1")
+    fun observeByCmId(cmId: Long): Flow<QuizEntity?>
+
+    @Query("SELECT * FROM quizzes WHERE courseId = :courseId")
+    suspend fun getByCourseOnce(courseId: Long): List<QuizEntity>
+
+    @Query("SELECT * FROM quizzes")
+    suspend fun getAllOnce(): List<QuizEntity>
+
+    @Query("SELECT * FROM quizzes WHERE quizId = :quizId LIMIT 1")
+    suspend fun getById(quizId: Long): QuizEntity?
+
+    @Query("SELECT * FROM quizzes WHERE cmId = :cmId LIMIT 1")
+    suspend fun getByCmId(cmId: Long): QuizEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(quizzes: List<QuizEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(quiz: QuizEntity)
+
+    @Query("UPDATE quizzes SET isMuted = :isMuted WHERE quizId = :quizId")
+    suspend fun setMuted(quizId: Long, isMuted: Boolean)
+
+    @Query("UPDATE quizzes SET lastRemindedCloseMs = :closeMs WHERE quizId = :quizId")
+    suspend fun markReminded(quizId: Long, closeMs: Long)
+
+    @Query("DELETE FROM quizzes WHERE courseId = :courseId AND quizId NOT IN (:keepIds)")
+    suspend fun deleteMissingForCourse(courseId: Long, keepIds: List<Long>)
+
+    @Query("DELETE FROM quizzes WHERE courseId = :courseId")
+    suspend fun deleteAllForCourse(courseId: Long)
+
+    @Query("DELETE FROM quizzes")
+    suspend fun clearAll()
+
+    @Query("SELECT * FROM quiz_attempt_details WHERE attemptId = :attemptId LIMIT 1")
+    fun observeAttemptDetail(attemptId: Long): Flow<QuizAttemptDetailEntity?>
+
+    @Query("SELECT * FROM quiz_attempt_details WHERE quizId = :quizId")
+    fun observeAttemptDetailsForQuiz(quizId: Long): Flow<List<QuizAttemptDetailEntity>>
+
+    @Query("SELECT * FROM quiz_attempt_details WHERE attemptId = :attemptId LIMIT 1")
+    suspend fun getAttemptDetail(attemptId: Long): QuizAttemptDetailEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAttemptDetail(detail: QuizAttemptDetailEntity)
+
+    @Query("DELETE FROM quiz_attempt_details WHERE quizId = :quizId")
+    suspend fun deleteAttemptDetailsForQuiz(quizId: Long)
+
+    @Query("DELETE FROM quiz_attempt_details")
+    suspend fun clearAllAttemptDetails()
+}
+

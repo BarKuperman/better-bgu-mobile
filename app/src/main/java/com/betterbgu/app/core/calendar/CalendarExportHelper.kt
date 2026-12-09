@@ -6,8 +6,11 @@ import android.content.Intent
 import android.provider.CalendarContract
 import androidx.core.content.FileProvider
 import com.betterbgu.app.core.database.AssignmentEntity
+import com.betterbgu.app.core.database.QuizEntity
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
+import com.betterbgu.app.core.network.MoodleQuizParsers
+import com.betterbgu.app.core.network.QuizDisplayState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -26,7 +29,7 @@ data class CalendarEventSpec(
 )
 
 /**
- * Pure Kotlin RFC 5545 `.ics` builder and event formatter for Moodle assignments.
+ * Pure Kotlin RFC 5545 `.ics` builder and event formatter for Moodle assignments and quizzes.
  */
 object IcsCalendarBuilder {
     const val EVENT_DURATION_MS: Long = 30L * 60L * 1000L
@@ -70,6 +73,44 @@ object IcsCalendarBuilder {
         )
     }
 
+    fun buildQuizEventSpec(quiz: QuizEntity): CalendarEventSpec? {
+        val closeMs = quiz.timeCloseMs
+        if (closeMs <= 0L) return null
+
+        val courseName = quiz.courseName.trim()
+        val title = if (courseName.isNotBlank()) {
+            "${quiz.name.trim()} (Quiz) — $courseName"
+        } else {
+            "${quiz.name.trim()} (Quiz)"
+        }
+
+        val closeFormatted = MoodleAssignmentsGradesParsers.formatDueDate(closeMs)
+        val descLines = buildList {
+            if (courseName.isNotBlank()) add("Course: $courseName")
+            add("Closes: $closeFormatted")
+            add("Time limit: ${MoodleQuizParsers.formatTimeLimit(quiz.timeLimitSec)}")
+            if (quiz.quizUrl.isNotBlank()) {
+                add("")
+                add("Open in Moodle: ${quiz.quizUrl}")
+            }
+        }
+
+        val durationMs = if (quiz.timeLimitSec > 0) {
+            (quiz.timeLimitSec * 1000L).coerceIn(15L * 60_000L, 4L * 60L * 60_000L)
+        } else {
+            EVENT_DURATION_MS
+        }
+        val startMs = (closeMs - durationMs).coerceAtLeast(0L)
+        return CalendarEventSpec(
+            uid = "betterbgu-quiz-${quiz.quizId}@moodle.bgu.ac.il",
+            title = title,
+            description = descLines.joinToString("\n"),
+            startMs = startMs,
+            endMs = closeMs,
+            url = quiz.quizUrl.trim(),
+        )
+    }
+
     /**
      * Selects active (unmuted, unsubmitted, ungraded) assignments whose effective due date
      * is strictly in the future, ordered chronologically.
@@ -97,14 +138,43 @@ object IcsCalendarBuilder {
     }
 
     /**
-     * Builds an RFC 5545 iCalendar document containing all provided assignments that have a valid due date.
+     * Selects active (unmuted, not completed/graded) quizzes whose close date is strictly in the future.
+     */
+    fun selectExportableUpcomingQuizzes(
+        quizzes: List<QuizEntity>,
+        nowMs: Long,
+    ): List<QuizEntity> {
+        return quizzes
+            .filter { entity ->
+                if (entity.isMuted) return@filter false
+                if (entity.timeCloseMs <= nowMs) return@filter false
+                val state = MoodleQuizParsers.classifyQuizState(
+                    hasInProgressAttempt = entity.hasInProgressAttempt,
+                    attemptCount = entity.attemptCount,
+                    maxAttempts = entity.maxAttempts,
+                    latestAttemptState = entity.latestAttemptState,
+                    bestGradeRaw = entity.bestGradeRaw,
+                    bestGradeFormatted = entity.bestGradeFormatted,
+                    timeOpenMs = entity.timeOpenMs,
+                    timeCloseMs = entity.timeCloseMs,
+                    nowMs = nowMs,
+                )
+                state != QuizDisplayState.COMPLETED && state != QuizDisplayState.GRADED
+            }
+            .sortedBy { it.timeCloseMs }
+    }
+
+    /**
+     * Builds an RFC 5545 iCalendar document containing all provided assignments and quizzes with valid deadlines.
      */
     fun buildIcsContent(
         assignments: List<AssignmentEntity>,
+        quizzes: List<QuizEntity> = emptyList(),
         reminderHoursBefore: Int = 24,
         generatedAtMs: Long = System.currentTimeMillis(),
     ): String {
-        val specs = assignments.mapNotNull { buildEventSpec(it) }
+        val specs = (assignments.mapNotNull { buildEventSpec(it) } + quizzes.mapNotNull { buildQuizEventSpec(it) })
+            .sortedBy { it.endMs }
         val dtStamp = formatUtcTimestamp(generatedAtMs)
         val primaryAlarmHours = reminderHoursBefore.coerceIn(1, 168)
 
@@ -222,21 +292,51 @@ object CalendarExportHelper {
         }
     }
 
+    fun openInsertQuizEventIntent(
+        activityContext: Context,
+        quiz: QuizEntity,
+    ): Result<Unit> = runCatching {
+        val spec = IcsCalendarBuilder.buildQuizEventSpec(quiz)
+            ?: throw IllegalStateException("This quiz has no close date")
+
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, spec.title)
+            putExtra(CalendarContract.Events.DESCRIPTION, spec.description)
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, spec.startMs)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, spec.endMs)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            activityContext.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw IllegalStateException("No calendar app found on this device")
+        }
+    }
+
     suspend fun exportAndShareIcs(
         activityContext: Context,
         assignments: List<AssignmentEntity>,
+        quizzes: List<QuizEntity> = emptyList(),
         reminderHoursBefore: Int = 24,
     ): Result<Int> = runCatching {
-        val exportable = IcsCalendarBuilder.selectExportableUpcoming(
+        val nowMs = System.currentTimeMillis()
+        val exportableAssignments = IcsCalendarBuilder.selectExportableUpcoming(
             assignments = assignments,
-            nowMs = System.currentTimeMillis(),
+            nowMs = nowMs,
         )
-        if (exportable.isEmpty()) {
+        val exportableQuizzes = IcsCalendarBuilder.selectExportableUpcomingQuizzes(
+            quizzes = quizzes,
+            nowMs = nowMs,
+        )
+        val totalCount = exportableAssignments.size + exportableQuizzes.size
+        if (totalCount == 0) {
             return@runCatching 0
         }
 
         val icsText = IcsCalendarBuilder.buildIcsContent(
-            assignments = exportable,
+            assignments = exportableAssignments,
+            quizzes = exportableQuizzes,
             reminderHoursBefore = reminderHoursBefore,
         )
 
@@ -275,6 +375,6 @@ object CalendarExportHelper {
             }
         }
 
-        exportable.size
+        totalCount
     }
 }

@@ -444,3 +444,68 @@ data class CoursePageModuleEntity(
     val sortOrder: Int,
     val lastSyncedAt: Long,
 )
+
+@Entity(
+    tableName = "quizzes",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["timeCloseMs"]),
+    ],
+)
+data class QuizEntity(
+    @PrimaryKey val quizId: Long,
+    val cmId: Long,
+    val courseId: Long,
+    val courseName: String,
+    val name: String,
+    val introHtml: String,
+    val introAttachmentsJson: String?,
+    val timeOpenMs: Long,
+    val timeCloseMs: Long,
+    val timeLimitSec: Int,
+    val overdueHandling: String,
+    val gracePeriodSec: Int,
+    val maxAttempts: Int,
+    val gradeMethod: Int,
+    val maxGrade: Double,
+    val sumGrades: Double,
+    val hasQuestions: Boolean,
+    val hasPassword: Boolean,
+    val attemptCount: Int,
+    val hasInProgressAttempt: Boolean,
+    val inProgressAttemptId: Long,
+    val inProgressTimeStartMs: Long,
+    val bestGradeRaw: Double?,
+    val bestGradeFormatted: String,
+    val latestAttemptState: String,
+    val latestFinishedAtMs: Long,
+    val attemptsJson: String?,
+    val accessRulesJson: String?,
+    val preventAccessReasonsJson: String?,
+    val canReviewMyAttempts: Boolean,
+    val quizUrl: String,
+    val statusSyncedAt: Long,
+    val lastSyncedAt: Long,
+    val lastRemindedCloseMs: Long,
+    val isMuted: Boolean = false,
+)
+
+@Entity(
+    tableName = "quiz_attempt_details",
+    indices = [
+        Index(value = ["quizId"]),
+    ],
+)
+data class QuizAttemptDetailEntity(
+    @PrimaryKey val attemptId: Long,
+    val quizId: Long,
+    val courseId: Long,
+    val attemptNumber: Int,
+    val state: String,
+    val isReview: Boolean,
+    val gradeFormatted: String,
+    val overallFeedbackHtml: String,
+    val questionsJson: String,
+    val lastSyncedAt: Long,
+)
+

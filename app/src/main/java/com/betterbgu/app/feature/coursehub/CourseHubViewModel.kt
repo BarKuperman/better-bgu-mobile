@@ -5,8 +5,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.AssignmentEntity
 import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.QuizEntity
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
+import com.betterbgu.app.core.network.MoodleQuizParsers
+import com.betterbgu.app.core.network.QuizDisplayState
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
@@ -72,6 +75,7 @@ class CourseHubViewModel(
 
     private data class AssignGradesMeta(
         val assignments: List<AssignmentEntity>,
+        val quizzes: List<QuizEntity>,
         val gradeSummaryText: String?,
         val gradedItemsCount: Int,
         val totalGradeItemsCount: Int,
@@ -119,9 +123,10 @@ class CourseHubViewModel(
 
     private val assignGradesFlow = combine(
         repository.observeAssignmentsForCourse(courseId),
+        repository.observeQuizzesForCourse(courseId),
         repository.observeGradeItemsForCourse(courseId),
         repository.observeGradeSummaryForCourse(courseId),
-    ) { assignments, gradeItems, gradeSummary ->
+    ) { assignments, quizzes, gradeItems, gradeSummary ->
         val visibleGrades = gradeItems.filterNot { it.isHidden }
         val courseTotal = visibleGrades.firstOrNull { it.itemType == "course" }
         val leafItems = visibleGrades.filter { it.itemType != "course" && it.itemType != "category" }
@@ -133,11 +138,13 @@ class CourseHubViewModel(
             ?: gradeSummary?.gradeFormatted?.takeIf { it.isNotBlank() && it != "-" }
         val synced = maxOf(
             assignments.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            quizzes.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             gradeItems.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             gradeSummary?.lastSyncedAt ?: 0L,
         )
         AssignGradesMeta(
             assignments = assignments,
+            quizzes = quizzes,
             gradeSummaryText = summaryText,
             gradedItemsCount = gradedItems,
             totalGradeItemsCount = leafItems.size,
@@ -255,6 +262,41 @@ class CourseHubViewModel(
             else -> "${vf.coursePageSections} sections"
         }
 
+        val activeQuizzes = ag.quizzes.filterNot { it.isMuted }
+        val classifiedQuizzes = activeQuizzes.map { entity ->
+            entity to MoodleQuizParsers.classifyQuizState(
+                hasInProgressAttempt = entity.hasInProgressAttempt,
+                attemptCount = entity.attemptCount,
+                maxAttempts = entity.maxAttempts,
+                latestAttemptState = entity.latestAttemptState,
+                bestGradeRaw = entity.bestGradeRaw,
+                bestGradeFormatted = entity.bestGradeFormatted,
+                timeOpenMs = entity.timeOpenMs,
+                timeCloseMs = entity.timeCloseMs,
+                nowMs = now,
+            )
+        }
+        val quizInProgressCount = classifiedQuizzes.count { it.second == QuizDisplayState.IN_PROGRESS }
+        val quizDueSoonCount = classifiedQuizzes.count { it.second == QuizDisplayState.DUE_SOON }
+        val quizOpenCount = classifiedQuizzes.count {
+            it.second == QuizDisplayState.IN_PROGRESS ||
+                it.second == QuizDisplayState.DUE_SOON ||
+                it.second == QuizDisplayState.UPCOMING ||
+                it.second == QuizDisplayState.OPEN
+        }
+        val quizzesSubtitle = when {
+            activeQuizzes.isEmpty() && ag.quizzes.isEmpty() -> "Tap to sync"
+            activeQuizzes.isEmpty() -> "All muted"
+            quizInProgressCount > 0 -> "$quizInProgressCount in progress · ${activeQuizzes.size} total"
+            quizOpenCount > 0 -> "$quizOpenCount open · ${activeQuizzes.size} total"
+            else -> "${activeQuizzes.size} quiz${if (activeQuizzes.size == 1) "" else "zes"}"
+        }
+        val quizzesBadge = when {
+            quizInProgressCount > 0 -> "In progress"
+            quizDueSoonCount > 0 -> "$quizDueSoonCount due soon"
+            else -> null
+        }
+
         val tiles = listOf(
             CourseSectionTileMeta(
                 section = CourseSection.COURSE_PAGE,
@@ -274,6 +316,12 @@ class CourseHubViewModel(
                 subtitle = assignSubtitle,
                 badgeText = assignBadge,
                 isUrgentBadge = overdueCount > 0 || dueSoonCount > 0,
+            ),
+            CourseSectionTileMeta(
+                section = CourseSection.QUIZZES,
+                subtitle = quizzesSubtitle,
+                badgeText = quizzesBadge,
+                isUrgentBadge = quizInProgressCount > 0 || quizDueSoonCount > 0,
             ),
             CourseSectionTileMeta(
                 section = CourseSection.GRADES,
@@ -333,6 +381,7 @@ class CourseHubViewModel(
                         add("${summary.lecturesCount} videos")
                         add("${summary.filesCount} files")
                         add("${summary.assignmentsCount} assignments")
+                        if (summary.quizzesCount > 0) add("${summary.quizzesCount} quizzes")
                         if (summary.gradesCount > 0) add("${summary.gradesCount} grades")
                     }.joinToString(" · ")
                     val suffix = if (summary.partialFailures > 0) " (partial)" else ""

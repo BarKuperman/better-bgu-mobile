@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.assignments.AssignmentCard
+import com.betterbgu.app.feature.quizzes.QuizCard
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
@@ -58,6 +60,7 @@ import com.betterbgu.app.ui.theme.DetailEmptyPlaceholder
 import com.betterbgu.app.ui.theme.ListDetailPane
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
+import com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets
 import com.betterbgu.app.ui.theme.formatLastUpdated
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,31 +69,45 @@ fun AcademicOverviewScreen(
     viewModel: AcademicOverviewViewModel,
     onNavigateBack: () -> Unit,
     onOpenAssignment: (Long) -> Unit,
+    onOpenQuiz: (Long) -> Unit,
     assignmentDetailPane: (@Composable (Long) -> Unit)? = null,
+    quizDetailPane: (@Composable (Long) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val layoutInfo = LocalWindowLayoutInfo.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val useTwoPane = layoutInfo.useTwoPane && assignmentDetailPane != null
-    var selectedAssignId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val useTwoPane = layoutInfo.useTwoPane && assignmentDetailPane != null && quizDetailPane != null
+    // Encoded as "assign:<id>" or "quiz:<id>" for rememberSaveable compatibility
+    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
 
     val hasExportableUpcoming = remember(uiState.dueSoon, uiState.upcoming) {
-        (uiState.dueSoon + uiState.upcoming).any { it.entity.effectiveDueDateMs > 0L }
+        (uiState.dueSoon + uiState.upcoming).any { it.effectiveDueMs > 0L }
     }
 
-    val handleSelectAssignment: (Long) -> Unit = { assignId ->
-        if (useTwoPane) {
-            selectedAssignId = assignId
-        } else {
-            onOpenAssignment(assignId)
+    val handleSelectItem: (DeadlineItemUi) -> Unit = { item ->
+        when (item) {
+            is DeadlineItemUi.AssignmentItem -> {
+                if (useTwoPane) {
+                    selectedKey = item.stableKey
+                } else {
+                    onOpenAssignment(item.row.entity.assignId)
+                }
+            }
+            is DeadlineItemUi.QuizItem -> {
+                if (useTwoPane) {
+                    selectedKey = item.stableKey
+                } else {
+                    onOpenQuiz(item.row.entity.quizId)
+                }
+            }
         }
     }
 
     Scaffold(
-        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
+        contentWindowInsets = appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -138,25 +155,36 @@ fun AcademicOverviewScreen(
                     }
 
                     item(key = "meta_filter") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = if (uiState.deadlinesLastSyncedMs > 0L) {
-                                    "Updated ${formatLastUpdated(uiState.deadlinesLastSyncedMs)}"
-                                } else {
-                                    "Pull to sync all active courses"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FilterChip(
-                                selected = uiState.onlyActiveCourses,
-                                onClick = viewModel::toggleOnlyActiveCourses,
-                                label = { Text("Active courses") },
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (uiState.deadlinesLastSyncedMs > 0L) {
+                                        "Updated ${formatLastUpdated(uiState.deadlinesLastSyncedMs)}"
+                                    } else {
+                                        "Pull to sync all active courses"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FilterChip(
+                                    selected = uiState.onlyActiveCourses,
+                                    onClick = viewModel::toggleOnlyActiveCourses,
+                                    label = { Text("Active courses") },
+                                )
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(DeadlineTypeFilter.entries) { filter ->
+                                    FilterChip(
+                                        selected = uiState.typeFilter == filter,
+                                        onClick = { viewModel.setTypeFilter(filter) },
+                                        label = { Text(filter.label) },
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -180,7 +208,7 @@ fun AcademicOverviewScreen(
                                     )
                                     Text(
                                         text = if (uiState.deadlinesLastSyncedMs == 0L) {
-                                            "Sync to see upcoming deadlines across your courses"
+                                            "Sync to see upcoming assignments & quizzes across your courses"
                                         } else {
                                             "No active deadlines found"
                                         },
@@ -199,17 +227,17 @@ fun AcademicOverviewScreen(
                         if (uiState.overdue.isNotEmpty()) {
                             item(key = "header_overdue") {
                                 DeadlineSectionHeader(
-                                    title = "Overdue (${uiState.overdue.size})",
+                                    title = "Overdue & Closed (${uiState.overdue.size})",
                                     isError = true,
                                 )
                             }
-                            items(uiState.overdue, key = { "overdue_${it.entity.assignId}" }) { row ->
-                                AssignmentCard(
-                                    row = row,
-                                    showCourseName = true,
-                                    onClick = { handleSelectAssignment(row.entity.assignId) },
-                                    onToggleMute = { viewModel.muteAssignment(row.entity) },
-                                    isSelected = useTwoPane && selectedAssignId == row.entity.assignId,
+                            items(uiState.overdue, key = { "overdue_${it.stableKey}" }) { item ->
+                                DeadlineItemCard(
+                                    item = item,
+                                    isSelected = useTwoPane && selectedKey == item.stableKey,
+                                    onClick = { handleSelectItem(item) },
+                                    onMuteAssignment = viewModel::muteAssignment,
+                                    onMuteQuiz = viewModel::muteQuiz,
                                 )
                             }
                         }
@@ -221,13 +249,13 @@ fun AcademicOverviewScreen(
                                     isError = false,
                                 )
                             }
-                            items(uiState.dueSoon, key = { "duesoon_${it.entity.assignId}" }) { row ->
-                                AssignmentCard(
-                                    row = row,
-                                    showCourseName = true,
-                                    onClick = { handleSelectAssignment(row.entity.assignId) },
-                                    onToggleMute = { viewModel.muteAssignment(row.entity) },
-                                    isSelected = useTwoPane && selectedAssignId == row.entity.assignId,
+                            items(uiState.dueSoon, key = { "duesoon_${it.stableKey}" }) { item ->
+                                DeadlineItemCard(
+                                    item = item,
+                                    isSelected = useTwoPane && selectedKey == item.stableKey,
+                                    onClick = { handleSelectItem(item) },
+                                    onMuteAssignment = viewModel::muteAssignment,
+                                    onMuteQuiz = viewModel::muteQuiz,
                                 )
                             }
                         }
@@ -239,13 +267,13 @@ fun AcademicOverviewScreen(
                                     isError = false,
                                 )
                             }
-                            items(uiState.upcoming, key = { "upcoming_${it.entity.assignId}" }) { row ->
-                                AssignmentCard(
-                                    row = row,
-                                    showCourseName = true,
-                                    onClick = { handleSelectAssignment(row.entity.assignId) },
-                                    onToggleMute = { viewModel.muteAssignment(row.entity) },
-                                    isSelected = useTwoPane && selectedAssignId == row.entity.assignId,
+                            items(uiState.upcoming, key = { "upcoming_${it.stableKey}" }) { item ->
+                                DeadlineItemCard(
+                                    item = item,
+                                    isSelected = useTwoPane && selectedKey == item.stableKey,
+                                    onClick = { handleSelectItem(item) },
+                                    onMuteAssignment = viewModel::muteAssignment,
+                                    onMuteQuiz = viewModel::muteQuiz,
                                 )
                             }
                         }
@@ -267,7 +295,7 @@ fun AcademicOverviewScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         Text(
-                                            text = "Submitted & Graded (${uiState.completed.size})",
+                                            text = "Completed & Graded (${uiState.completed.size})",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -278,7 +306,7 @@ fun AcademicOverviewScreen(
                                             } else {
                                                 Icons.Outlined.ExpandMore
                                             },
-                                            contentDescription = "Toggle completed assignments",
+                                            contentDescription = "Toggle completed items",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -286,12 +314,13 @@ fun AcademicOverviewScreen(
                             }
 
                             if (uiState.showCompleted) {
-                                items(uiState.completed, key = { "done_${it.entity.assignId}" }) { row ->
-                                    AssignmentCard(
-                                        row = row,
-                                        showCourseName = true,
-                                        onClick = { handleSelectAssignment(row.entity.assignId) },
-                                        isSelected = useTwoPane && selectedAssignId == row.entity.assignId,
+                                items(uiState.completed, key = { "done_${it.stableKey}" }) { item ->
+                                    DeadlineItemCard(
+                                        item = item,
+                                        isSelected = useTwoPane && selectedKey == item.stableKey,
+                                        onClick = { handleSelectItem(item) },
+                                        onMuteAssignment = null,
+                                        onMuteQuiz = null,
                                     )
                                 }
                             }
@@ -312,15 +341,23 @@ fun AcademicOverviewScreen(
                     .consumeWindowInsets(innerPadding),
                 listPane = listContent,
                 detailPane = {
-                    AnimatedDetailPane(targetKey = selectedAssignId) { activeId ->
-                        if (activeId != null) {
-                            assignmentDetailPane!!(activeId)
-                        } else {
-                            DetailEmptyPlaceholder(
-                                icon = Icons.AutoMirrored.Outlined.Assignment,
-                                title = "Select an assignment",
-                                subtitle = "Choose a deadline from the list to view instructions, files, and submission details.",
-                            )
+                    AnimatedDetailPane(targetKey = selectedKey) { activeKey ->
+                        when {
+                            activeKey != null && activeKey.startsWith("assign_") -> {
+                                val id = activeKey.removePrefix("assign_").toLongOrNull()
+                                if (id != null) assignmentDetailPane!!(id)
+                            }
+                            activeKey != null && activeKey.startsWith("quiz_") -> {
+                                val id = activeKey.removePrefix("quiz_").toLongOrNull()
+                                if (id != null) quizDetailPane!!(id)
+                            }
+                            else -> {
+                                DetailEmptyPlaceholder(
+                                    icon = Icons.AutoMirrored.Outlined.Assignment,
+                                    title = "Select a deadline",
+                                    subtitle = "Choose an assignment or quiz from the list to view details, schedule, and review options.",
+                                )
+                            }
                         }
                     }
                 },
@@ -334,6 +371,36 @@ fun AcademicOverviewScreen(
             ) {
                 listContent()
             }
+        }
+    }
+}
+
+@Composable
+private fun DeadlineItemCard(
+    item: DeadlineItemUi,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onMuteAssignment: ((com.betterbgu.app.core.database.AssignmentEntity) -> Unit)?,
+    onMuteQuiz: ((com.betterbgu.app.core.database.QuizEntity) -> Unit)?,
+) {
+    when (item) {
+        is DeadlineItemUi.AssignmentItem -> {
+            AssignmentCard(
+                row = item.row,
+                showCourseName = true,
+                onClick = onClick,
+                onToggleMute = onMuteAssignment?.let { fn -> { fn(item.row.entity) } },
+                isSelected = isSelected,
+            )
+        }
+        is DeadlineItemUi.QuizItem -> {
+            QuizCard(
+                row = item.row,
+                showCourseName = true,
+                onClick = onClick,
+                onToggleMute = onMuteQuiz?.let { fn -> { fn(item.row.entity) } },
+                isSelected = isSelected,
+            )
         }
     }
 }

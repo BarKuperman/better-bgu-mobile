@@ -1228,6 +1228,351 @@ class MoodleApiClient(
         }
     }
 
+    /**
+     * Batch-fetches quizzes across multiple courses in 1 Mobile REST call (`mod_quiz_get_quizzes_by_courses`).
+     */
+    suspend fun fetchQuizzesBatch(
+        courseIds: List<Long>,
+        courseNamesById: Map<Long, String> = emptyMap(),
+    ): List<ParsedQuiz>? {
+        val mobile = mobileClient ?: return null
+        if (courseIds.isEmpty()) return emptyList()
+        return try {
+            mobile.getQuizzesByCourses(courseIds, courseNamesById)
+        } catch (restError: Exception) {
+            mobile.logFailure(
+                error = restError,
+                fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZZES_BY_COURSES,
+                requestSummary = "batch courseIds=${courseIds.size}",
+                usedFallback = false,
+            )
+            if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                throw restError
+            }
+            null
+        }
+    }
+
+    /**
+     * Fetches visible quizzes for a single course (REST primary, `/course/view.php` HTML fallback).
+     */
+    suspend fun fetchCourseQuizzes(
+        courseId: Long,
+        courseName: String,
+    ): CourseQuizzesFetchResult {
+        val mobile = mobileClient
+        if (mobile != null) {
+            try {
+                val quizzes = mobile.getQuizzesByCourses(
+                    courseIds = listOf(courseId),
+                    courseNamesById = mapOf(courseId to courseName),
+                ).filter { it.courseId == courseId }
+                return CourseQuizzesFetchResult(
+                    quizzes = quizzes,
+                    usedHtmlFallback = false,
+                )
+            } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZZES_BY_COURSES,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
+                return try {
+                    val fallback = fetchCourseQuizzesHtml(courseId, courseName)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZZES_BY_COURSES,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = true,
+                    )
+                    CourseQuizzesFetchResult(
+                        quizzes = fallback,
+                        usedHtmlFallback = true,
+                    )
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZZES_BY_COURSES,
+                        requestSummary = "courseId=$courseId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+        return CourseQuizzesFetchResult(
+            quizzes = fetchCourseQuizzesHtml(courseId, courseName),
+            usedHtmlFallback = true,
+        )
+    }
+
+    /**
+     * Fetches the current student's attempts, best grade, and optional access rules for a quiz
+     * (strictly read-only; REST primary, `/mod/quiz/view.php` HTML fallback).
+     */
+    suspend fun fetchQuizStatus(
+        quizId: Long,
+        cmId: Long,
+        maxGrade: Double,
+        sumGrades: Double,
+        includeAccessInfo: Boolean,
+    ): ParsedQuizStatus {
+        val mobile = mobileClient
+        if (mobile != null && quizId > 0L) {
+            try {
+                val attempts = mobile.getQuizUserAttempts(
+                    quizId = quizId,
+                    maxGrade = maxGrade,
+                    sumGradesMax = sumGrades,
+                )
+                val bestGrade = runCatching {
+                    mobile.getQuizUserBestGrade(quizId = quizId, maxGrade = maxGrade)
+                }.getOrElse { err ->
+                    if (err is MoodleRestException && err.isWafOrRateLimit) throw err
+                    ParsedQuizBestGrade(hasGrade = false, grade = null, gradeFormatted = "")
+                }
+                val accessInfo = if (includeAccessInfo) {
+                    runCatching {
+                        mobile.getQuizAccessInformation(quizId = quizId)
+                    }.getOrElse { err ->
+                        if (err is MoodleRestException && err.isWafOrRateLimit) throw err
+                        null
+                    }
+                } else {
+                    null
+                }
+                return ParsedQuizStatus(
+                    attempts = attempts,
+                    bestGradeRaw = bestGrade.grade,
+                    bestGradeFormatted = bestGrade.gradeFormatted,
+                    accessInfo = accessInfo,
+                )
+            } catch (restError: Exception) {
+                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZ_USER_ATTEMPTS,
+                        requestSummary = "quizId=$quizId, cmId=$cmId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
+                if (cmId <= 0L) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZ_USER_ATTEMPTS,
+                        requestSummary = "quizId=$quizId",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
+                return try {
+                    val fallback = fetchQuizDetailHtml(cmId)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZ_USER_ATTEMPTS,
+                        requestSummary = "quizId=$quizId, cmId=$cmId",
+                        usedFallback = true,
+                    )
+                    fallback
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZ_USER_ATTEMPTS,
+                        requestSummary = "quizId=$quizId, cmId=$cmId",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+        if (cmId <= 0L) {
+            throw IOException("Missing course module ID for quiz HTML fallback")
+        }
+        return fetchQuizDetailHtml(cmId)
+    }
+
+    /**
+     * Fetches read-only questions for an ALREADY EXISTING attempt:
+     * - `isReview = true`: `mod_quiz_get_attempt_review(page = -1)` (fallback `/mod/quiz/review.php?attempt=<id>&showall=1`)
+     * - `isReview = false`: paginated `mod_quiz_get_attempt_data` (fallback `/mod/quiz/attempt.php?attempt=<id>`)
+     * Never creates, saves, or submits an attempt.
+     */
+    suspend fun fetchQuizAttemptQuestions(
+        attemptId: Long,
+        isReview: Boolean,
+        maxGrade: Double = 0.0,
+    ): ParsedQuizAttemptPayload {
+        val mobile = mobileClient
+        if (mobile != null) {
+            try {
+                if (isReview) {
+                    return mobile.getQuizAttemptReview(attemptId = attemptId, maxGrade = maxGrade)
+                } else {
+                    val allQuestions = linkedMapOf<Int, ParsedQuizQuestion>()
+                    var page = 0
+                    var pagesFetched = 0
+                    var lastPayload: ParsedQuizAttemptPayload? = null
+                    while (page >= 0 && pagesFetched < MAX_QUIZ_INPROGRESS_PAGES) {
+                        val payload = mobile.getQuizAttemptData(attemptId = attemptId, page = page)
+                        lastPayload = payload
+                        for (q in payload.questions) {
+                            allQuestions[q.slot] = q
+                        }
+                        pagesFetched++
+                        val next = payload.nextPage
+                        if (next < 0 || next <= page) break
+                        page = next
+                    }
+                    val base = lastPayload ?: throw IOException("No questions returned for attempt #$attemptId")
+                    return base.copy(
+                        nextPage = -1,
+                        questions = allQuestions.values.sortedBy { it.slot },
+                    )
+                }
+            } catch (restError: Exception) {
+                val errCode = (restError as? MoodleRestException)?.errorCode.orEmpty().lowercase()
+                val isPermissionDenied = errCode.contains("noreview") ||
+                    errCode.contains("cannotreview") ||
+                    errCode.contains("attemptnotclosed") ||
+                    errCode.contains("attemptalreadyclosed")
+                if ((restError is MoodleRestException && restError.isWafOrRateLimit) || isPermissionDenied) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = if (isReview) {
+                            MoodleMobileClient.FN_GET_QUIZ_ATTEMPT_REVIEW
+                        } else {
+                            MoodleMobileClient.FN_GET_QUIZ_ATTEMPT_DATA
+                        },
+                        requestSummary = "attemptId=$attemptId, isReview=$isReview",
+                        usedFallback = false,
+                    )
+                    throw restError
+                }
+                return try {
+                    val fallback = fetchQuizAttemptHtml(attemptId = attemptId, isReview = isReview)
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = if (isReview) {
+                            MoodleMobileClient.FN_GET_QUIZ_ATTEMPT_REVIEW
+                        } else {
+                            MoodleMobileClient.FN_GET_QUIZ_ATTEMPT_DATA
+                        },
+                        requestSummary = "attemptId=$attemptId, isReview=$isReview",
+                        usedFallback = true,
+                    )
+                    fallback
+                } catch (htmlError: Exception) {
+                    mobile.logFailure(
+                        error = restError,
+                        fallbackEndpoint = if (isReview) {
+                            MoodleMobileClient.FN_GET_QUIZ_ATTEMPT_REVIEW
+                        } else {
+                            MoodleMobileClient.FN_GET_QUIZ_ATTEMPT_DATA
+                        },
+                        requestSummary = "attemptId=$attemptId, isReview=$isReview",
+                        usedFallback = false,
+                    )
+                    throw htmlError
+                }
+            }
+        }
+        return fetchQuizAttemptHtml(attemptId = attemptId, isReview = isReview)
+    }
+
+    private suspend fun fetchCourseQuizzesHtml(
+        courseId: Long,
+        courseName: String,
+    ): List<ParsedQuiz> {
+        val url = "$normalizedBaseUrl/course/view.php?id=$courseId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch course page for quizzes (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleQuizParsers.parseQuizzesFromCourseHtml(
+                            html = html,
+                            courseId = courseId,
+                            courseName = courseName,
+                            baseUrl = normalizedBaseUrl,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchQuizDetailHtml(cmId: Long): ParsedQuizStatus {
+        val url = "$normalizedBaseUrl/mod/quiz/view.php?id=$cmId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch quiz page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleQuizParsers.parseQuizDetailFromViewHtml(
+                            html = html,
+                            baseUrl = finalUrl,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchQuizAttemptHtml(
+        attemptId: Long,
+        isReview: Boolean,
+    ): ParsedQuizAttemptPayload {
+        val url = if (isReview) {
+            "$normalizedBaseUrl/mod/quiz/review.php?attempt=$attemptId&showall=1"
+        } else {
+            "$normalizedBaseUrl/mod/quiz/attempt.php?attempt=$attemptId"
+        }
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to load quiz attempt page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleQuizParsers.parseAttemptQuestionsFromHtml(
+                            html = html,
+                            attemptId = attemptId,
+                            isReview = isReview,
+                            baseUrl = finalUrl,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     private fun deduplicatePreservingOrder(lectures: List<ParsedLecture>): List<ParsedLecture> {
         val seen = LinkedHashMap<Long, ParsedLecture>(lectures.size)
         for (lecture in lectures) {
@@ -1238,6 +1583,7 @@ class MoodleApiClient(
 
     companion object {
         private const val MAX_PAGE_CONCURRENCY = 3
+        private const val MAX_QUIZ_INPROGRESS_PAGES = 15
         const val METHOD_BLOCK_MYCOURSES = "block_mycourses_get_enrolled_courses_by_timeline_classification"
         const val METHOD_CORE_COURSES = "core_course_get_enrolled_courses_by_timeline_classification"
     }
@@ -1272,5 +1618,10 @@ data class CourseAssignmentsFetchResult(
 
 data class CourseGradesFetchResult(
     val items: List<ParsedGradeItem>,
+    val usedHtmlFallback: Boolean,
+)
+
+data class CourseQuizzesFetchResult(
+    val quizzes: List<ParsedQuiz>,
     val usedHtmlFallback: Boolean,
 )

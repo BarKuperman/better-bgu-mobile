@@ -105,6 +105,8 @@ fun CoursePageContent(
     onDownloadFolderAll: (List<CourseFileEntity>) -> Unit,
     onOpenAssignment: (assignId: Long) -> Unit,
     onJumpToAssignments: () -> Unit,
+    onOpenQuiz: (quizId: Long) -> Unit,
+    onJumpToQuizzes: () -> Unit,
     onJumpToAnnouncements: () -> Unit,
     onOpenForum: (forumId: Long) -> Unit,
     onJumpToForums: () -> Unit,
@@ -132,6 +134,14 @@ fun CoursePageContent(
                     onOpenAssignment(assignId)
                 } else {
                     onJumpToAssignments()
+                }
+            }
+            entity.modName == "quiz" -> {
+                val quizId = item.matchedQuizId
+                if (quizId != null && quizId > 0L) {
+                    onOpenQuiz(quizId)
+                } else {
+                    onJumpToQuizzes()
                 }
             }
             entity.modName == "forum" -> {
@@ -791,10 +801,10 @@ private fun moduleVisualStyle(item: CoursePageModuleUi): ModuleVisualStyle {
         )
         item.entity.modName == "quiz" -> ModuleVisualStyle(
             icon = Icons.Outlined.Quiz,
-            typeLabel = "Quiz (opens in Moodle)",
-            containerColor = scheme.errorContainer.copy(alpha = 0.7f),
-            iconColor = scheme.onErrorContainer,
-            opensExternally = true,
+            typeLabel = "Quiz",
+            containerColor = scheme.tertiaryContainer,
+            iconColor = scheme.onTertiaryContainer,
+            opensExternally = false,
         )
         else -> ModuleVisualStyle(
             icon = Icons.Outlined.Extension,

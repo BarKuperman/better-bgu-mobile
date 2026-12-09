@@ -301,9 +301,10 @@ class MoodleCoursePageParsersTest {
     @Test
     fun `CourseSection places COURSE_PAGE first and resolves route key`() {
         assertEquals(CourseSection.COURSE_PAGE, CourseSection.entries.first())
-        assertEquals(7, CourseSection.entries.size)
+        assertEquals(8, CourseSection.entries.size)
         assertEquals(CourseSection.COURSE_PAGE, CourseSection.fromRouteKey("course_page"))
         assertEquals(CourseSection.VIDEOS, CourseSection.fromRouteKey("videos"))
+        assertEquals(CourseSection.QUIZZES, CourseSection.fromRouteKey("quizzes"))
         assertTrue(CoursePageSyncRules.isNoteOrPageModule("label"))
         assertTrue(CoursePageSyncRules.isNoteOrPageModule("page"))
         assertFalse(CoursePageSyncRules.isNoteOrPageModule("assign"))

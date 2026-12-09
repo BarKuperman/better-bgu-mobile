@@ -1,17 +1,25 @@
 package com.betterbgu.app.feature.overview
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.calendar.CalendarExportHelper
 import com.betterbgu.app.core.database.AssignmentEntity
+import com.betterbgu.app.core.database.QuizEntity
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
+import com.betterbgu.app.core.network.MoodleQuizParsers
+import com.betterbgu.app.core.network.QuizDisplayState
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
 import com.betterbgu.app.feature.assignments.AssignmentRowUi
+import com.betterbgu.app.feature.quizzes.QuizRowUi
 import com.betterbgu.app.ui.theme.AppSnackbarEvent
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,12 +29,34 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class DeadlineTypeFilter(val label: String) {
+    ALL("All"),
+    ASSIGNMENTS("Assignments"),
+    QUIZZES("Quizzes"),
+}
+
+sealed interface DeadlineItemUi {
+    val stableKey: String
+    val effectiveDueMs: Long
+
+    data class AssignmentItem(val row: AssignmentRowUi) : DeadlineItemUi {
+        override val stableKey: String get() = "assign_${row.entity.assignId}"
+        override val effectiveDueMs: Long get() = row.entity.effectiveDueDateMs
+    }
+
+    data class QuizItem(val row: QuizRowUi) : DeadlineItemUi {
+        override val stableKey: String get() = "quiz_${row.entity.quizId}"
+        override val effectiveDueMs: Long get() = row.entity.timeCloseMs
+    }
+}
+
 data class AcademicOverviewUiState(
     val isInitialLoading: Boolean = true,
-    val overdue: List<AssignmentRowUi> = emptyList(),
-    val dueSoon: List<AssignmentRowUi> = emptyList(),
-    val upcoming: List<AssignmentRowUi> = emptyList(),
-    val completed: List<AssignmentRowUi> = emptyList(),
+    val overdue: List<DeadlineItemUi> = emptyList(),
+    val dueSoon: List<DeadlineItemUi> = emptyList(),
+    val upcoming: List<DeadlineItemUi> = emptyList(),
+    val completed: List<DeadlineItemUi> = emptyList(),
+    val typeFilter: DeadlineTypeFilter = DeadlineTypeFilter.ALL,
     val showCompleted: Boolean = false,
     val onlyActiveCourses: Boolean = false,
     val deadlinesLastSyncedMs: Long = 0L,
@@ -39,7 +69,8 @@ data class AcademicOverviewUiState(
 }
 
 /**
- * ViewModel for the cross-course Deadlines overview screen launched from the Courses top bar.
+ * ViewModel for the cross-course Deadlines overview screen (Assignments + Quizzes)
+ * launched from the Courses top bar.
  */
 class AcademicOverviewViewModel(
     private val repository: MoodleRepository,
@@ -48,6 +79,7 @@ class AcademicOverviewViewModel(
 ) : ViewModel() {
 
     private data class MutableUi(
+        val typeFilter: DeadlineTypeFilter = DeadlineTypeFilter.ALL,
         val showCompleted: Boolean = false,
         val onlyActiveCourses: Boolean = false,
         val isRefreshingDeadlines: Boolean = false,
@@ -59,9 +91,10 @@ class AcademicOverviewViewModel(
 
     val uiState: StateFlow<AcademicOverviewUiState> = combine(
         repository.observeAllAssignments(),
+        repository.observeAllQuizzes(),
         repository.observeCourses(CourseClassification.ALL),
         _ui,
-    ) { assignments, courses, ui ->
+    ) { assignments, quizzes, courses, ui ->
         val now = System.currentTimeMillis()
         val coursesById = courses.associateBy { it.id }
         val activeCourseIds = courses
@@ -69,14 +102,37 @@ class AcademicOverviewViewModel(
             .map { it.id }
             .toSet()
 
-        val unmuted = assignments.filterNot { it.isMuted }
-        val filteredAssignments = if (ui.onlyActiveCourses && activeCourseIds.isNotEmpty()) {
-            unmuted.filter { it.courseId in activeCourseIds }
+        val includeAssignments = ui.typeFilter == DeadlineTypeFilter.ALL || ui.typeFilter == DeadlineTypeFilter.ASSIGNMENTS
+        val includeQuizzes = ui.typeFilter == DeadlineTypeFilter.ALL || ui.typeFilter == DeadlineTypeFilter.QUIZZES
+
+        val filteredAssignments = if (!includeAssignments) {
+            emptyList()
         } else {
-            unmuted
+            val unmuted = assignments.filterNot { it.isMuted }
+            if (ui.onlyActiveCourses && activeCourseIds.isNotEmpty()) {
+                unmuted.filter { it.courseId in activeCourseIds }
+            } else {
+                unmuted
+            }
         }
 
-        val mapped = filteredAssignments.map { entity ->
+        val filteredQuizzes = if (!includeQuizzes) {
+            emptyList()
+        } else {
+            val unmuted = quizzes.filterNot { it.isMuted }
+            if (ui.onlyActiveCourses && activeCourseIds.isNotEmpty()) {
+                unmuted.filter { it.courseId in activeCourseIds }
+            } else {
+                unmuted
+            }
+        }
+
+        val overdue = mutableListOf<DeadlineItemUi>()
+        val dueSoon = mutableListOf<DeadlineItemUi>()
+        val upcoming = mutableListOf<DeadlineItemUi>()
+        val completed = mutableListOf<DeadlineItemUi>()
+
+        for (entity in filteredAssignments) {
             val state = MoodleAssignmentsGradesParsers.classifyAssignmentState(
                 submissionStatus = entity.submissionStatus,
                 isGraded = entity.isGraded,
@@ -92,57 +148,128 @@ class AcademicOverviewViewModel(
             } else {
                 entity
             }
-            AssignmentRowUi(
-                entity = resolvedEntity,
-                state = state,
-                dueText = MoodleAssignmentsGradesParsers.formatDueDate(resolvedEntity.effectiveDueDateMs),
-                countdownText = MoodleAssignmentsGradesParsers.formatDueCountdown(
-                    dueDateMs = resolvedEntity.dueDateMs,
-                    extensionDueDateMs = resolvedEntity.extensionDueDateMs,
-                    nowMs = now,
+            val item = DeadlineItemUi.AssignmentItem(
+                AssignmentRowUi(
+                    entity = resolvedEntity,
+                    state = state,
+                    dueText = MoodleAssignmentsGradesParsers.formatDueDate(resolvedEntity.effectiveDueDateMs),
+                    countdownText = MoodleAssignmentsGradesParsers.formatDueCountdown(
+                        dueDateMs = resolvedEntity.dueDateMs,
+                        extensionDueDateMs = resolvedEntity.extensionDueDateMs,
+                        nowMs = now,
+                    ),
+                    extensionText = if (resolvedEntity.extensionDueDateMs > 0L) {
+                        "Extended: ${MoodleAssignmentsGradesParsers.formatDueDate(resolvedEntity.extensionDueDateMs)}"
+                    } else {
+                        null
+                    },
+                    hasIntroAttachments = !resolvedEntity.introAttachmentsJson.isNullOrBlank() &&
+                        resolvedEntity.introAttachmentsJson != "[]",
+                    courseAccentColorHex = course?.accentColorHex,
                 ),
-                extensionText = if (resolvedEntity.extensionDueDateMs > 0L) {
-                    "Extended: ${MoodleAssignmentsGradesParsers.formatDueDate(resolvedEntity.extensionDueDateMs)}"
-                } else {
-                    null
-                },
-                hasIntroAttachments = !resolvedEntity.introAttachmentsJson.isNullOrBlank() &&
-                    resolvedEntity.introAttachmentsJson != "[]",
-                courseAccentColorHex = course?.accentColorHex,
             )
+            when (state) {
+                AssignmentDisplayState.OVERDUE -> overdue += item
+                AssignmentDisplayState.DUE_SOON -> dueSoon += item
+                AssignmentDisplayState.UPCOMING,
+                AssignmentDisplayState.DRAFT,
+                AssignmentDisplayState.NO_DUE_DATE,
+                -> upcoming += item
+                AssignmentDisplayState.SUBMITTED,
+                AssignmentDisplayState.GRADED,
+                -> completed += item
+            }
         }
 
-        val overdue = mapped
-            .filter { it.state == AssignmentDisplayState.OVERDUE }
-            .sortedByDescending { it.entity.effectiveDueDateMs }
-        val dueSoon = mapped
-            .filter { it.state == AssignmentDisplayState.DUE_SOON }
-            .sortedBy { it.entity.effectiveDueDateMs }
-        val upcoming = mapped
-            .filter {
-                it.state == AssignmentDisplayState.UPCOMING ||
-                    it.state == AssignmentDisplayState.DRAFT ||
-                    it.state == AssignmentDisplayState.NO_DUE_DATE
-            }
-            .sortedWith(
-                compareBy<AssignmentRowUi> { if (it.entity.effectiveDueDateMs > 0L) 0 else 1 }
-                    .thenBy { it.entity.effectiveDueDateMs },
+        for (entity in filteredQuizzes) {
+            val state = MoodleQuizParsers.classifyQuizState(
+                hasInProgressAttempt = entity.hasInProgressAttempt,
+                attemptCount = entity.attemptCount,
+                maxAttempts = entity.maxAttempts,
+                latestAttemptState = entity.latestAttemptState,
+                bestGradeRaw = entity.bestGradeRaw,
+                bestGradeFormatted = entity.bestGradeFormatted,
+                timeOpenMs = entity.timeOpenMs,
+                timeCloseMs = entity.timeCloseMs,
+                nowMs = now,
             )
-        val completed = mapped
-            .filter { it.state == AssignmentDisplayState.SUBMITTED || it.state == AssignmentDisplayState.GRADED }
-            .sortedByDescending {
-                maxOf(it.entity.effectiveDueDateMs, it.entity.submittedAtMs, it.entity.gradedAtMs)
+            // Skip quizzes without any close date unless currently in progress or completed
+            if (entity.timeCloseMs <= 0L && state != QuizDisplayState.IN_PROGRESS &&
+                state != QuizDisplayState.COMPLETED && state != QuizDisplayState.GRADED
+            ) {
+                continue
             }
+            val course = coursesById[entity.courseId]
+            val resolvedEntity = if (entity.courseName.isBlank()) {
+                val courseName = course?.fullname.orEmpty()
+                if (courseName.isNotBlank()) entity.copy(courseName = courseName) else entity
+            } else {
+                entity
+            }
+            val item = DeadlineItemUi.QuizItem(
+                QuizRowUi(
+                    entity = resolvedEntity,
+                    state = state,
+                    closeText = MoodleAssignmentsGradesParsers.formatDueDate(resolvedEntity.timeCloseMs),
+                    countdownText = MoodleQuizParsers.formatCloseCountdown(resolvedEntity.timeCloseMs, now),
+                    timeLimitText = MoodleQuizParsers.formatTimeLimit(resolvedEntity.timeLimitSec),
+                    attemptsText = MoodleQuizParsers.formatAttemptsSummary(resolvedEntity.attemptCount, resolvedEntity.maxAttempts),
+                    courseAccentColorHex = course?.accentColorHex,
+                ),
+            )
+            when (state) {
+                QuizDisplayState.CLOSED -> overdue += item
+                QuizDisplayState.IN_PROGRESS,
+                QuizDisplayState.DUE_SOON,
+                -> dueSoon += item
+                QuizDisplayState.UPCOMING,
+                QuizDisplayState.OPEN,
+                QuizDisplayState.NOT_YET_OPEN,
+                -> upcoming += item
+                QuizDisplayState.COMPLETED,
+                QuizDisplayState.GRADED,
+                -> completed += item
+            }
+        }
+
+        val sortedOverdue = overdue.sortedByDescending { it.effectiveDueMs }
+        val sortedDueSoon = dueSoon.sortedWith(
+            compareBy<DeadlineItemUi> { if (it.effectiveDueMs > 0L) 0 else 1 }
+                .thenBy { it.effectiveDueMs },
+        )
+        val sortedUpcoming = upcoming.sortedWith(
+            compareBy<DeadlineItemUi> { if (it.effectiveDueMs > 0L) 0 else 1 }
+                .thenBy { it.effectiveDueMs },
+        )
+        val sortedCompleted = completed.sortedByDescending { item ->
+            when (item) {
+                is DeadlineItemUi.AssignmentItem -> maxOf(
+                    item.row.entity.effectiveDueDateMs,
+                    item.row.entity.submittedAtMs,
+                    item.row.entity.gradedAtMs,
+                )
+                is DeadlineItemUi.QuizItem -> maxOf(
+                    item.row.entity.timeCloseMs,
+                    item.row.entity.latestFinishedAtMs,
+                )
+            }
+        }
+
+        val lastSynced = maxOf(
+            assignments.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            quizzes.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+        )
 
         AcademicOverviewUiState(
             isInitialLoading = false,
-            overdue = overdue,
-            dueSoon = dueSoon,
-            upcoming = upcoming,
-            completed = completed,
+            overdue = sortedOverdue,
+            dueSoon = sortedDueSoon,
+            upcoming = sortedUpcoming,
+            completed = sortedCompleted,
+            typeFilter = ui.typeFilter,
             showCompleted = ui.showCompleted,
             onlyActiveCourses = ui.onlyActiveCourses,
-            deadlinesLastSyncedMs = assignments.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            deadlinesLastSyncedMs = lastSynced,
             isRefreshingDeadlines = ui.isRefreshingDeadlines,
             errorMessage = ui.errorMessage,
             snackbarEvent = ui.snackbarEvent,
@@ -152,6 +279,10 @@ class AcademicOverviewViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AcademicOverviewUiState(),
     )
+
+    fun setTypeFilter(filter: DeadlineTypeFilter) {
+        _ui.update { it.copy(typeFilter = filter) }
+    }
 
     fun toggleShowCompleted() {
         _ui.update { it.copy(showCompleted = !it.showCompleted) }
@@ -180,6 +311,25 @@ class AcademicOverviewViewModel(
         }
     }
 
+    fun muteQuiz(entity: QuizEntity) {
+        viewModelScope.launch {
+            repository.setQuizMuted(entity.quizId, true)
+            _ui.update {
+                it.copy(
+                    snackbarEvent = AppSnackbarEvent(
+                        message = "Muted \"${entity.name}\"",
+                        actionLabel = "Undo",
+                        onAction = {
+                            viewModelScope.launch {
+                                repository.setQuizMuted(entity.quizId, false)
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+    }
+
     fun refreshDeadlines() {
         if (_ui.value.isRefreshingDeadlines) return
         viewModelScope.launch {
@@ -197,42 +347,53 @@ class AcademicOverviewViewModel(
                 _ui.update {
                     it.copy(
                         isRefreshingDeadlines = false,
-                        errorMessage = "No courses found to check for assignments.",
+                        errorMessage = "No courses found to check for deadlines.",
                     )
                 }
                 return@launch
             }
-            repository.refreshAllAssignmentsBatch(courseIds = targetIds, refreshOpenStatuses = true)
-                .onSuccess { count ->
-                    if (settingsRepository.currentSettings().assignmentRemindersEnabled) {
-                        reminderScheduler.triggerLocalCheckNow()
-                    }
-                    _ui.update {
-                        it.copy(
-                            isRefreshingDeadlines = false,
-                            snackbarEvent = AppSnackbarEvent("Synced $count assignment(s) across ${targetIds.size} course(s)"),
-                        )
-                    }
+            val (assignRes, quizRes) = coroutineScope {
+                val a = async { repository.refreshAllAssignmentsBatch(courseIds = targetIds, refreshOpenStatuses = true) }
+                val q = async { repository.refreshAllQuizzesBatch(courseIds = targetIds, refreshOpenStatuses = true) }
+                a.await() to q.await()
+            }
+            if (assignRes.isFailure && quizRes.isFailure) {
+                val err = assignRes.exceptionOrNull() ?: quizRes.exceptionOrNull()
+                _ui.update {
+                    it.copy(
+                        isRefreshingDeadlines = false,
+                        errorMessage = err?.message ?: "Failed to refresh deadlines",
+                    )
                 }
-                .onFailure { err ->
-                    _ui.update {
-                        it.copy(
-                            isRefreshingDeadlines = false,
-                            errorMessage = err.message ?: "Failed to refresh deadlines",
-                        )
-                    }
-                }
+                return@launch
+            }
+            if (settingsRepository.currentSettings().assignmentRemindersEnabled) {
+                reminderScheduler.triggerLocalCheckNow()
+            }
+            val aCount = assignRes.getOrDefault(0)
+            val qCount = quizRes.getOrDefault(0)
+            _ui.update {
+                it.copy(
+                    isRefreshingDeadlines = false,
+                    snackbarEvent = AppSnackbarEvent(
+                        "Synced $aCount assignment(s) & $qCount quiz(zes) across ${targetIds.size} course(s)",
+                    ),
+                )
+            }
         }
     }
 
-    fun exportUpcomingToCalendar(activityContext: android.content.Context) {
+    fun exportUpcomingToCalendar(activityContext: Context) {
         val state = uiState.value
-        val candidates = (state.dueSoon + state.upcoming).map { it.entity }
+        val activeItems = state.dueSoon + state.upcoming
+        val assignmentCandidates = activeItems.filterIsInstance<DeadlineItemUi.AssignmentItem>().map { it.row.entity }
+        val quizCandidates = activeItems.filterIsInstance<DeadlineItemUi.QuizItem>().map { it.row.entity }
         viewModelScope.launch {
             val reminderHours = settingsRepository.currentSettings().assignmentReminderHoursBefore
-            com.betterbgu.app.core.calendar.CalendarExportHelper.exportAndShareIcs(
+            CalendarExportHelper.exportAndShareIcs(
                 activityContext = activityContext,
-                assignments = candidates,
+                assignments = assignmentCandidates,
+                quizzes = quizCandidates,
                 reminderHoursBefore = reminderHours,
             ).fold(
                 onSuccess = { count ->

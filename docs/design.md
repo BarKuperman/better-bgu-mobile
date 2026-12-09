@@ -79,8 +79,8 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
 | **Course Page** | Full-width collapsible sections + `All` / `Notes & Pages` + Collapse All | Centered `860dp` collapsible sections | `CourseSidebar` (`260dp`) + centered `860dp` native Moodle homepage (`mod_page` reader at `760dp`) |
 | **Course Videos** | 1-col list | 2-col grid | `CourseSidebar` (`260dp`) + 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid |
 | **Course Files / Grades** | Full-width 1-col | Centered `760dp` | `CourseSidebar` (`260dp`) + centered `760dp` content |
-| **Course Assignments / Announcements / Single-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | `CourseSidebar` (**auto-collapsed to `72dp` rail on `840–1099dp`**, full `260dp` on `≥1100dp`, toggleable) + **2-Pane `ListDetailPane`** |
-| **Global Deadlines / Notifications / Multi-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | **2-Pane `ListDetailPane`** (`360–400dp` list + live detail pane right) |
+| **Course Assignments / Quizzes / Announcements / Single-Forum** | Full-screen list → push detail (Quiz Question Viewer full-screen) | Centered `760dp` list → push detail (`760dp` Question Viewer) | `CourseSidebar` (**auto-collapsed to `72dp` rail on `840–1099dp`**, full `260dp` on `≥1100dp`, toggleable) + **2-Pane `ListDetailPane`** (Question Viewer pushes full-width `760dp`) |
+| **Global Deadlines / Notifications / Multi-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | **2-Pane `ListDetailPane`** (`360–400dp` list + live Assignment/Quiz/Thread detail pane right) |
 | **Watchlist / Downloads** | 1-col list | 2-col grid | 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid |
 | **Settings / Storage Manager / API Logs** | Full-width 1-col | Centered `760dp` + `NavigationRail` | Centered `760dp` + `NavigationRail` |
 | **Login** | Full-width form | Centered `460dp` elevated card | Centered `460dp` elevated card |

@@ -86,6 +86,7 @@ sealed interface DeepLinkRequest {
     data object OpenWatchedForums : DeepLinkRequest
     data class OpenForumDiscussion(val discussionId: Long) : DeepLinkRequest
     data class OpenAssignmentDetail(val assignId: Long) : DeepLinkRequest
+    data class OpenQuizDetail(val quizId: Long) : DeepLinkRequest
     data class OpenCourseAnnouncements(
         val courseId: Long,
         val discussionId: Long = -1L,
@@ -103,6 +104,8 @@ private object Routes {
     const val COURSE_SECTION = "course/{courseId}/section/{section}"
     const val COURSE_PAGE_DETAIL = "course/{courseId}/page/{cmId}"
     const val ASSIGNMENT_DETAIL = "assignment/{assignId}?showCourseJump={showCourseJump}"
+    const val QUIZ_DETAIL = "quiz/{quizId}?courseId={courseId}&showCourseJump={showCourseJump}"
+    const val QUIZ_ATTEMPT_QUESTIONS = "quiz/{quizId}/attempt/{attemptId}?isReview={isReview}"
     const val ANNOUNCEMENT_DETAIL = "announcement/{discussionId}?showCourseJump={showCourseJump}"
     const val FORUM_DISCUSSIONS = "forum/{forumId}"
     const val FORUM_DISCUSSION_DETAIL = "forum_discussion/{discussionId}?showCourseJump={showCourseJump}"
@@ -119,6 +122,12 @@ private object Routes {
 
     fun assignmentDetail(assignId: Long, showCourseJump: Boolean): String =
         "assignment/$assignId?showCourseJump=$showCourseJump"
+
+    fun quizDetail(quizId: Long, courseId: Long = -1L, showCourseJump: Boolean = false): String =
+        "quiz/$quizId?courseId=$courseId&showCourseJump=$showCourseJump"
+
+    fun quizAttemptQuestions(quizId: Long, attemptId: Long, isReview: Boolean): String =
+        "quiz/$quizId/attempt/$attemptId?isReview=$isReview"
 
     fun announcementDetail(discussionId: Long, showCourseJump: Boolean): String =
         "announcement/$discussionId?showCourseJump=$showCourseJump"
@@ -216,6 +225,14 @@ fun AppNavHost(
                 navController.navigate(
                     Routes.assignmentDetail(
                         assignId = link.assignId,
+                        showCourseJump = true,
+                    ),
+                ) { launchSingleTop = true }
+            }
+            is DeepLinkRequest.OpenQuizDetail -> {
+                navController.navigate(
+                    Routes.quizDetail(
+                        quizId = link.quizId,
                         showCourseJump = true,
                     ),
                 ) { launchSingleTop = true }
@@ -454,12 +471,34 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    onOpenQuiz = { quizId ->
+                        navController.navigate(
+                            Routes.quizDetail(
+                                quizId = quizId,
+                                showCourseJump = true,
+                            ),
+                        )
+                    },
                     assignmentDetailPane = { assignId ->
                         EmbeddedAssignmentDetail(
                             assignId = assignId,
                             showCourseJump = true,
                             appContainer = appContainer,
                             onOpenCourse = { courseId -> openCourse(courseId) },
+                        )
+                    },
+                    quizDetailPane = { quizId ->
+                        EmbeddedQuizDetail(
+                            quizId = quizId,
+                            courseIdHint = -1L,
+                            showCourseJump = true,
+                            appContainer = appContainer,
+                            onOpenCourse = { courseId -> openCourse(courseId) },
+                            onOpenAttemptQuestions = { qId, attemptId, isReview ->
+                                navController.navigate(
+                                    Routes.quizAttemptQuestions(qId, attemptId, isReview),
+                                )
+                            },
                         )
                     },
                 )
@@ -490,6 +529,72 @@ fun AppNavHost(
                     showCourseJump = showCourseJump,
                     onNavigateBack = { navController.popBackStack() },
                     onOpenCourse = { courseId -> openCourse(courseId) },
+                )
+            }
+
+            composable(
+                route = Routes.QUIZ_DETAIL,
+                arguments = listOf(
+                    navArgument("quizId") { type = NavType.LongType },
+                    navArgument("courseId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                    navArgument("showCourseJump") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
+                ),
+            ) { backStackEntry ->
+                val quizId = backStackEntry.arguments?.getLong("quizId") ?: return@composable
+                val courseIdHint = backStackEntry.arguments?.getLong("courseId") ?: -1L
+                val showCourseJump = backStackEntry.arguments?.getBoolean("showCourseJump") ?: false
+                val detailVm: com.betterbgu.app.feature.quizzes.QuizDetailViewModel = viewModel(
+                    key = "quiz_detail_$quizId",
+                    factory = com.betterbgu.app.feature.quizzes.QuizDetailViewModel.Factory(
+                        quizId = quizId,
+                        courseIdHint = courseIdHint,
+                        repository = appContainer.repository,
+                        attachmentOpener = appContainer.attachmentOpener,
+                    ),
+                )
+                com.betterbgu.app.feature.quizzes.QuizDetailScreen(
+                    viewModel = detailVm,
+                    showCourseJump = showCourseJump,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenCourse = { courseId -> openCourse(courseId) },
+                    onOpenAttemptQuestions = { qId, attemptId, isReview ->
+                        navController.navigate(Routes.quizAttemptQuestions(qId, attemptId, isReview))
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.QUIZ_ATTEMPT_QUESTIONS,
+                arguments = listOf(
+                    navArgument("quizId") { type = NavType.LongType },
+                    navArgument("attemptId") { type = NavType.LongType },
+                    navArgument("isReview") {
+                        type = NavType.BoolType
+                        defaultValue = true
+                    },
+                ),
+            ) { backStackEntry ->
+                val quizId = backStackEntry.arguments?.getLong("quizId") ?: return@composable
+                val attemptId = backStackEntry.arguments?.getLong("attemptId") ?: return@composable
+                val isReview = backStackEntry.arguments?.getBoolean("isReview") ?: true
+                val attemptVm: com.betterbgu.app.feature.quizzes.QuizAttemptQuestionsViewModel = viewModel(
+                    key = "quiz_attempt_${quizId}_${attemptId}_$isReview",
+                    factory = com.betterbgu.app.feature.quizzes.QuizAttemptQuestionsViewModel.Factory(
+                        quizId = quizId,
+                        attemptId = attemptId,
+                        isReview = isReview,
+                        repository = appContainer.repository,
+                    ),
+                )
+                com.betterbgu.app.feature.quizzes.QuizAttemptQuestionsScreen(
+                    viewModel = attemptVm,
+                    onNavigateBack = { navController.popBackStack() },
                 )
             }
 
@@ -758,6 +863,17 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    quizzesViewModelProvider = {
+                        viewModel(
+                            key = "course_quizzes_$courseId",
+                            factory = com.betterbgu.app.feature.quizzes.CourseQuizzesViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                                settingsRepository = appContainer.settingsRepository,
+                                reminderScheduler = appContainer.assignmentReminderScheduler,
+                            ),
+                        )
+                    },
                     gradesViewModelProvider = {
                         viewModel(
                             key = "course_grades_$courseId",
@@ -822,6 +938,15 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    onOpenQuiz = { quizId ->
+                        navController.navigate(
+                            Routes.quizDetail(
+                                quizId = quizId,
+                                courseId = courseId,
+                                showCourseJump = false,
+                            ),
+                        )
+                    },
                     onOpenAnnouncement = { discussionId ->
                         navController.navigate(
                             Routes.announcementDetail(
@@ -847,6 +972,20 @@ fun AppNavHost(
                             showCourseJump = false,
                             appContainer = appContainer,
                             onOpenCourse = { cid -> openCourse(cid) },
+                        )
+                    },
+                    quizDetailPane = { quizId ->
+                        EmbeddedQuizDetail(
+                            quizId = quizId,
+                            courseIdHint = courseId,
+                            showCourseJump = false,
+                            appContainer = appContainer,
+                            onOpenCourse = { cid -> openCourse(cid) },
+                            onOpenAttemptQuestions = { qId, attemptId, isReview ->
+                                navController.navigate(
+                                    Routes.quizAttemptQuestions(qId, attemptId, isReview),
+                                )
+                            },
                         )
                     },
                     announcementDetailPane = { discussionId ->
@@ -1012,3 +1151,34 @@ private fun EmbeddedForumDiscussionDetail(
         )
     }
 }
+
+@Composable
+private fun EmbeddedQuizDetail(
+    quizId: Long,
+    courseIdHint: Long,
+    showCourseJump: Boolean,
+    appContainer: AppContainer,
+    onOpenCourse: (Long) -> Unit,
+    onOpenAttemptQuestions: (quizId: Long, attemptId: Long, isReview: Boolean) -> Unit,
+) {
+    key(quizId) {
+        val detailVm: com.betterbgu.app.feature.quizzes.QuizDetailViewModel = viewModel(
+            key = "embedded_quiz_$quizId",
+            factory = com.betterbgu.app.feature.quizzes.QuizDetailViewModel.Factory(
+                quizId = quizId,
+                courseIdHint = courseIdHint,
+                repository = appContainer.repository,
+                attachmentOpener = appContainer.attachmentOpener,
+            ),
+        )
+        com.betterbgu.app.feature.quizzes.QuizDetailScreen(
+            viewModel = detailVm,
+            showCourseJump = showCourseJump,
+            onNavigateBack = {},
+            onOpenCourse = onOpenCourse,
+            onOpenAttemptQuestions = onOpenAttemptQuestions,
+            isEmbedded = true,
+        )
+    }
+}
+
