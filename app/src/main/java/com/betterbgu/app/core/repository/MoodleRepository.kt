@@ -20,6 +20,7 @@ import com.betterbgu.app.core.database.QuizEntity
 import com.betterbgu.app.core.database.WatchProgressEntity
 import com.betterbgu.app.core.database.WatchlistEntity
 import com.betterbgu.app.core.database.WatchlistVideoItem
+import com.betterbgu.app.core.database.ZoomMeetingEntity
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.CourseClassification
@@ -27,6 +28,7 @@ import com.betterbgu.app.core.network.CoursePageSyncRules
 import com.betterbgu.app.core.network.MoodleApiClient
 import com.betterbgu.app.core.network.MoodleQuizParsers
 import com.betterbgu.app.core.network.MoodleRestException
+import com.betterbgu.app.core.network.MoodleZoomParsers
 import com.betterbgu.app.core.network.ParsedAnnouncement
 import com.betterbgu.app.core.network.ParsedAssignment
 import com.betterbgu.app.core.network.ParsedAssignmentStatus
@@ -183,7 +185,11 @@ class MoodleRepository(
     private val courseSectionSyncDao = database.courseSectionSyncDao()
     private val coursePageDao = database.coursePageDao()
     private val quizDao = database.quizDao()
+    private val zoomMeetingDao = database.zoomMeetingDao()
     private val json = Json { ignoreUnknownKeys = true }
+
+    fun observeZoomMeetings(courseId: Long): Flow<List<ZoomMeetingEntity>> =
+        zoomMeetingDao.observeByCourse(courseId)
 
     fun observeAssignmentsForCourse(courseId: Long): Flow<List<AssignmentEntity>> =
         assignmentDao.observeByCourse(courseId)
@@ -1834,9 +1840,114 @@ class MoodleRepository(
     }
 
     /**
+     * Discovers all `mod_zoom` activities on the course page (syncing Course Page first if requested
+     * or not yet cached/stale), fetches each `/mod/zoom/view.php?id=<cmId>` page with bounded
+     * concurrency (2), and caches the parsed upcoming meetings in Room.
+     */
+    suspend fun refreshCourseZoomLinks(
+        courseId: Long,
+        forceRefreshCoursePage: Boolean = false,
+    ): Result<CourseZoomRefreshSummary> = runCatching {
+        val now = System.currentTimeMillis()
+        val pageSyncedAt = getSectionLastSyncedAt(courseId, "course_page")
+        var pageModules = coursePageDao.getModulesByCourseOnce(courseId)
+        val shouldSyncPage = forceRefreshCoursePage ||
+            pageModules.isEmpty() ||
+            CourseSectionSyncRules.isStale(pageSyncedAt, now)
+
+        if (shouldSyncPage) {
+            val pageRes = refreshCoursePageAndFiles(courseId)
+            if (pageRes.isFailure && pageModules.isEmpty()) {
+                throw pageRes.exceptionOrNull() ?: IllegalStateException("Failed to load course modules")
+            }
+            pageModules = coursePageDao.getModulesByCourseOnce(courseId)
+        }
+
+        val zoomActivities = pageModules.filter { it.modName.equals("zoom", ignoreCase = true) && it.cmId > 0L }
+        val directZoomCount = pageModules.count { mod ->
+            MoodleZoomParsers.isDirectZoomCourseModule(
+                modName = mod.modName,
+                name = mod.name,
+                destinationUrl = mod.destinationUrl,
+                moduleViewUrl = mod.moduleViewUrl,
+            )
+        }
+
+        if (zoomActivities.isEmpty()) {
+            zoomMeetingDao.deleteAllForCourse(courseId)
+            recordSectionSynced(courseId, "zoom", now)
+            return@runCatching CourseZoomRefreshSummary(
+                zoomActivitiesCount = 0,
+                meetingsCount = 0,
+                directLinksCount = directZoomCount,
+            )
+        }
+
+        val sem = Semaphore(permits = 2)
+        val fetchResults = coroutineScope {
+            zoomActivities.map { mod ->
+                async(Dispatchers.IO) {
+                    sem.withPermit {
+                        runCatching {
+                            apiClient.fetchZoomActivityMeetings(
+                                courseId = courseId,
+                                cmId = mod.cmId,
+                                activityName = mod.name,
+                                moduleViewUrl = mod.moduleViewUrl,
+                            )
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+
+        val failures = fetchResults.mapNotNull { it.exceptionOrNull() }
+        if (failures.size == fetchResults.size) {
+            throw failures.first()
+        }
+
+        val syncedAt = System.currentTimeMillis()
+        val entities = fetchResults
+            .mapNotNull { it.getOrNull() }
+            .flatMap { page ->
+                page.meetings.map { m ->
+                    ZoomMeetingEntity(
+                        id = m.id,
+                        courseId = courseId,
+                        cmId = m.cmId,
+                        activityName = m.activityName,
+                        activityUrl = m.activityUrl,
+                        topic = m.topic,
+                        host = m.host,
+                        startTimeText = m.startTimeText,
+                        startTimeEpochMs = m.startTimeEpochMs,
+                        modeText = m.modeText,
+                        durationMinutes = m.durationMinutes,
+                        joinUrl = m.joinUrl,
+                        sortOrder = m.sortOrder,
+                        lastSyncedAt = syncedAt,
+                    )
+                }
+            }
+
+        zoomMeetingDao.deleteAllForCourse(courseId)
+        if (entities.isNotEmpty()) {
+            zoomMeetingDao.upsertAll(entities)
+        }
+        recordSectionSynced(courseId, "zoom", syncedAt)
+
+        CourseZoomRefreshSummary(
+            zoomActivitiesCount = zoomActivities.size,
+            meetingsCount = entities.size,
+            directLinksCount = directZoomCount,
+        )
+    }
+
+    /**
      * Refreshes ALL data for a course with bounded concurrency (2 sections at a time)
      * so Akamai Edge WAF burst thresholds are never tripped:
-     * recordings, file index, announcements, forums/discussions, assignments, quizzes, and grades.
+     * recordings, file index (+ course page & Zoom links), announcements, forums/discussions,
+     * assignments, quizzes, and grades.
      */
     suspend fun refreshEverythingForCourse(courseId: Long): Result<CourseFullRefreshSummary> = runCatching {
         coroutineScope {
@@ -1844,8 +1955,12 @@ class MoodleRepository(
             val lecturesDeferred = async(Dispatchers.IO) {
                 sectionSem.withPermit { refreshCourseLectures(courseId) }
             }
-            val filesDeferred = async(Dispatchers.IO) {
-                sectionSem.withPermit { refreshCourseFiles(courseId) }
+            val filesAndZoomDeferred = async(Dispatchers.IO) {
+                val filesRes = sectionSem.withPermit { refreshCourseFiles(courseId) }
+                val zoomRes = sectionSem.withPermit {
+                    refreshCourseZoomLinks(courseId = courseId, forceRefreshCoursePage = false)
+                }
+                filesRes to zoomRes
             }
             val announcementsDeferred = async(Dispatchers.IO) {
                 sectionSem.withPermit {
@@ -1893,18 +2008,28 @@ class MoodleRepository(
             }
 
             val lecturesRes = lecturesDeferred.await()
-            val filesRes = filesDeferred.await()
+            val (filesRes, zoomRes) = filesAndZoomDeferred.await()
             val announcementsRes = announcementsDeferred.await()
             val forumsRes = forumsDeferred.await()
             val assignmentsRes = assignmentsDeferred.await()
             val quizzesRes = quizzesDeferred.await()
             val gradesRes = gradesDeferred.await()
 
-            val allResults = listOf(lecturesRes, filesRes, announcementsRes, forumsRes, assignmentsRes, quizzesRes, gradesRes)
+            val allResults = listOf(
+                lecturesRes,
+                filesRes,
+                zoomRes,
+                announcementsRes,
+                forumsRes,
+                assignmentsRes,
+                quizzesRes,
+                gradesRes,
+            )
             val failures = allResults.count { it.isFailure }
             if (failures == allResults.size) {
                 throw lecturesRes.exceptionOrNull()
                     ?: filesRes.exceptionOrNull()
+                    ?: zoomRes.exceptionOrNull()
                     ?: announcementsRes.exceptionOrNull()
                     ?: forumsRes.exceptionOrNull()
                     ?: assignmentsRes.exceptionOrNull()
@@ -1922,6 +2047,7 @@ class MoodleRepository(
                 assignmentsCount = assignmentsRes.getOrNull()?.totalCount ?: 0,
                 quizzesCount = quizzesRes.getOrNull()?.totalCount ?: 0,
                 gradesCount = gradesRes.getOrNull()?.itemCount ?: 0,
+                zoomMeetingsCount = zoomRes.getOrNull()?.meetingsCount ?: 0,
                 partialFailures = failures,
             )
         }
@@ -1945,6 +2071,7 @@ class MoodleRepository(
         coursePageDao.clearAllModules()
         quizDao.clearAll()
         quizDao.clearAllAttemptDetails()
+        zoomMeetingDao.clearAll()
     }
 
     companion object {
@@ -1996,6 +2123,12 @@ data class CourseGradesRefreshSummary(
     val usedHtmlFallback: Boolean,
 )
 
+data class CourseZoomRefreshSummary(
+    val zoomActivitiesCount: Int,
+    val meetingsCount: Int,
+    val directLinksCount: Int,
+)
+
 data class CourseFullRefreshSummary(
     val lecturesCount: Int,
     val filesCount: Int,
@@ -2004,5 +2137,6 @@ data class CourseFullRefreshSummary(
     val assignmentsCount: Int = 0,
     val quizzesCount: Int = 0,
     val gradesCount: Int = 0,
+    val zoomMeetingsCount: Int = 0,
     val partialFailures: Int = 0,
 )

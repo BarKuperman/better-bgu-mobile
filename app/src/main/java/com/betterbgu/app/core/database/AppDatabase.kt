@@ -27,8 +27,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CoursePageModuleEntity::class,
         QuizEntity::class,
         QuizAttemptDetailEntity::class,
+        ZoomMeetingEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,6 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun courseSectionSyncDao(): CourseSectionSyncDao
     abstract fun coursePageDao(): CoursePageDao
     abstract fun quizDao(): QuizDao
+    abstract fun zoomMeetingDao(): ZoomMeetingDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -446,6 +448,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `zoom_meetings` (
+                        `id` TEXT NOT NULL,
+                        `courseId` INTEGER NOT NULL,
+                        `cmId` INTEGER NOT NULL,
+                        `activityName` TEXT NOT NULL,
+                        `activityUrl` TEXT NOT NULL,
+                        `topic` TEXT NOT NULL,
+                        `host` TEXT NOT NULL,
+                        `startTimeText` TEXT NOT NULL,
+                        `startTimeEpochMs` INTEGER NOT NULL,
+                        `modeText` TEXT NOT NULL,
+                        `durationMinutes` INTEGER NOT NULL,
+                        `joinUrl` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_zoom_meetings_courseId` ON `zoom_meetings` (`courseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_zoom_meetings_courseId_startTimeEpochMs` ON `zoom_meetings` (`courseId`, `startTimeEpochMs`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -460,6 +490,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .build()
         }

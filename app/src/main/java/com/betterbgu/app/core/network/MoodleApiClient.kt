@@ -1573,6 +1573,50 @@ class MoodleApiClient(
         }
     }
 
+    /**
+     * Fetches and parses upcoming Zoom meetings from a BGU Moodle `/mod/zoom/view.php?id=<cmId>` activity page.
+     */
+    suspend fun fetchZoomActivityMeetings(
+        courseId: Long,
+        cmId: Long,
+        activityName: String = "Zoom Links",
+        moduleViewUrl: String = "",
+    ): ParsedZoomActivityPage {
+        val url = moduleViewUrl.trim().takeIf {
+            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+        } ?: "$normalizedBaseUrl/mod/zoom/view.php?id=$cmId"
+
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Referer", "$normalizedBaseUrl/course/view.php?id=$courseId")
+                    .get()
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to fetch Zoom links page (HTTP ${response.code})")
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    AuthCallOutcome.Success(
+                        MoodleZoomParsers.parseZoomViewPage(
+                            html = html,
+                            courseId = courseId,
+                            cmId = cmId,
+                            fallbackActivityName = activityName,
+                            activityUrl = finalUrl,
+                            baseUrl = normalizedBaseUrl,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     private fun deduplicatePreservingOrder(lectures: List<ParsedLecture>): List<ParsedLecture> {
         val seen = LinkedHashMap<Long, ParsedLecture>(lectures.size)
         for (lecture in lectures) {

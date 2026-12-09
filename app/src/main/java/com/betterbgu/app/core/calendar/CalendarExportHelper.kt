@@ -7,9 +7,11 @@ import android.provider.CalendarContract
 import androidx.core.content.FileProvider
 import com.betterbgu.app.core.database.AssignmentEntity
 import com.betterbgu.app.core.database.QuizEntity
+import com.betterbgu.app.core.database.ZoomMeetingEntity
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
 import com.betterbgu.app.core.network.MoodleQuizParsers
+import com.betterbgu.app.core.network.MoodleZoomParsers
 import com.betterbgu.app.core.network.QuizDisplayState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -108,6 +110,46 @@ object IcsCalendarBuilder {
             startMs = startMs,
             endMs = closeMs,
             url = quiz.quizUrl.trim(),
+        )
+    }
+
+    fun buildZoomMeetingEventSpec(
+        meeting: ZoomMeetingEntity,
+        courseName: String = "",
+    ): CalendarEventSpec? {
+        val startMs = meeting.startTimeEpochMs
+        if (startMs <= 0L) return null
+
+        val cleanCourse = courseName.trim()
+        val topic = meeting.topic.trim().ifBlank { meeting.activityName.trim().ifBlank { "Zoom Meeting" } }
+        val title = if (cleanCourse.isNotBlank() && !topic.contains(cleanCourse, ignoreCase = true)) {
+            "$topic — $cleanCourse"
+        } else {
+            topic
+        }
+
+        val durationMin = if (meeting.durationMinutes > 0) meeting.durationMinutes else 60
+        val endMs = startMs + durationMin * 60_000L
+
+        val descLines = buildList {
+            if (cleanCourse.isNotBlank()) add("Course: $cleanCourse")
+            if (meeting.host.isNotBlank()) add("Host: ${meeting.host.trim()}")
+            if (meeting.modeText.isNotBlank()) add("Mode: ${meeting.modeText.trim()}")
+            val durationLabel = MoodleZoomParsers.formatDuration(meeting.durationMinutes)
+            if (durationLabel.isNotBlank()) add("Duration: $durationLabel")
+            if (meeting.joinUrl.isNotBlank()) {
+                add("")
+                add("Join Zoom: ${meeting.joinUrl.trim()}")
+            }
+        }
+
+        return CalendarEventSpec(
+            uid = "betterbgu-zoom-${meeting.id}@moodle.bgu.ac.il",
+            title = title,
+            description = descLines.joinToString("\n"),
+            startMs = startMs,
+            endMs = endMs,
+            url = meeting.joinUrl.trim(),
         )
     }
 
@@ -303,6 +345,32 @@ object CalendarExportHelper {
             data = CalendarContract.Events.CONTENT_URI
             putExtra(CalendarContract.Events.TITLE, spec.title)
             putExtra(CalendarContract.Events.DESCRIPTION, spec.description)
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, spec.startMs)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, spec.endMs)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            activityContext.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw IllegalStateException("No calendar app found on this device")
+        }
+    }
+
+    fun openInsertZoomMeetingIntent(
+        activityContext: Context,
+        meeting: ZoomMeetingEntity,
+        courseName: String = "",
+    ): Result<Unit> = runCatching {
+        val spec = IcsCalendarBuilder.buildZoomMeetingEventSpec(meeting, courseName)
+            ?: throw IllegalStateException("This meeting has no scheduled start time")
+
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, spec.title)
+            putExtra(CalendarContract.Events.DESCRIPTION, spec.description)
+            if (spec.url.isNotBlank()) {
+                putExtra(CalendarContract.Events.EVENT_LOCATION, spec.url)
+            }
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, spec.startMs)
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, spec.endMs)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

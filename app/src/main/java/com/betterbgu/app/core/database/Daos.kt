@@ -845,3 +845,32 @@ interface QuizDao {
     suspend fun clearAllAttemptDetails()
 }
 
+@Dao
+interface ZoomMeetingDao {
+    @Query(
+        """
+        SELECT * FROM zoom_meetings
+        WHERE courseId = :courseId
+        ORDER BY
+            CASE WHEN startTimeEpochMs > 0 THEN 0 ELSE 1 END ASC,
+            startTimeEpochMs ASC,
+            cmId ASC,
+            sortOrder ASC
+        """,
+    )
+    fun observeByCourse(courseId: Long): Flow<List<ZoomMeetingEntity>>
+
+    @Query("SELECT * FROM zoom_meetings WHERE courseId = :courseId")
+    suspend fun getByCourseOnce(courseId: Long): List<ZoomMeetingEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(meetings: List<ZoomMeetingEntity>)
+
+    @Query("DELETE FROM zoom_meetings WHERE courseId = :courseId")
+    suspend fun deleteAllForCourse(courseId: Long)
+
+    @Query("DELETE FROM zoom_meetings")
+    suspend fun clearAll()
+}
+
+

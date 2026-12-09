@@ -365,4 +365,74 @@ class MoodleApiClientTest {
         assertEquals(1, resolved.subtitles.size)
         assertTrue(resolved.subtitles[0].src.endsWith("/moodle/local/video_directory/subs.php?video_id=501&language=he"))
     }
+
+    @Test
+    fun `fetchZoomActivityMeetings parses meetings table and recovers from expired session redirect`() = runTest {
+        val zoomHits = AtomicInteger(0)
+        val loginPosts = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/moodle/my/" -> MockResponse().setBody(
+                        """<script>M.cfg={"sesskey":"SK_ZOOM_1"};</script><a href="/moodle/login/logout.php?sesskey=SK_ZOOM_1">Out</a>""",
+                    )
+
+                    path == "/moodle/login/index.php" && request.method == "GET" -> {
+                        MockResponse().setBody("""<form id="login"><input name="logintoken" value="Z_TOK" /></form>""")
+                    }
+
+                    path == "/moodle/login/index.php" && request.method == "POST" -> {
+                        loginPosts.incrementAndGet()
+                        MockResponse()
+                            .setResponseCode(302)
+                            .addHeader("Set-Cookie", "MoodleSession=zoomauth; Path=/moodle")
+                            .addHeader("Location", "/moodle/my/")
+                    }
+
+                    path == "/moodle/mod/zoom/view.php?id=3378739" -> {
+                        if (zoomHits.incrementAndGet() == 1) {
+                            MockResponse()
+                                .setResponseCode(302)
+                                .addHeader("Location", "/moodle/login/index.php")
+                        } else {
+                            MockResponse().setBody(
+                                """
+                                <div class="page-header-headings"><h1 class="h2">Zoom Links</h1></div>
+                                <div id="Meetings">
+                                  <table class="generaltable mod_index"><tbody>
+                                    <tr>
+                                      <td class="cell c0">Systems Lecture G1</td>
+                                      <td class="cell c1">Marina</td>
+                                      <td class="cell c2">10-12-2026 16:00</td>
+                                      <td class="cell c3">היברידי (0)</td>
+                                      <td class="cell c4">120</td>
+                                      <td class="cell c5"><a href="https://us02web.zoom.us/j/86289037181?pwd=xyz">Join</a></td>
+                                    </tr>
+                                  </tbody></table>
+                                </div>
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val (apiClient, _) = createClient()
+        val page = apiClient.fetchZoomActivityMeetings(
+            courseId = 68513L,
+            cmId = 3378739L,
+            activityName = "Zoom Links",
+        )
+
+        assertEquals(1, loginPosts.get())
+        assertEquals("Zoom Links", page.activityName)
+        assertEquals(1, page.meetings.size)
+        assertEquals("Systems Lecture G1", page.meetings[0].topic)
+        assertEquals("https://us02web.zoom.us/j/86289037181?pwd=xyz", page.meetings[0].joinUrl)
+    }
 }

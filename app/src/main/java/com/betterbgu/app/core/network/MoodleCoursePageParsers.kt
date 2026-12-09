@@ -602,6 +602,7 @@ object MoodleCoursePageParsers {
         "assign" -> "Assignment #$cmId"
         "forum" -> "Forum #$cmId"
         "quiz" -> "Quiz #$cmId"
+        "zoom" -> "Zoom Links #$cmId"
         else -> modName.replaceFirstChar { it.uppercaseChar() }
     }
 

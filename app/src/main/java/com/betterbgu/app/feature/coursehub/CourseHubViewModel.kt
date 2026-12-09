@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.AssignmentEntity
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.QuizEntity
+import com.betterbgu.app.core.database.ZoomMeetingEntity
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
 import com.betterbgu.app.core.network.MoodleQuizParsers
+import com.betterbgu.app.core.network.MoodleZoomParsers
 import com.betterbgu.app.core.network.QuizDisplayState
+import com.betterbgu.app.core.network.ZoomMeetingState
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
@@ -70,6 +73,8 @@ class CourseHubViewModel(
         val offlineFiles: Int,
         val coursePageSections: Int,
         val coursePageNotes: Int,
+        val hasZoomActivityModule: Boolean,
+        val directZoomLinksCount: Int,
         val lastSyncedMs: Long,
     )
 
@@ -86,6 +91,7 @@ class CourseHubViewModel(
         val totalAnnouncements: Int,
         val unreadAnnouncements: Int,
         val forumsCount: Int,
+        val zoomMeetings: List<ZoomMeetingEntity>,
         val lastSyncedMs: Long,
     )
 
@@ -105,6 +111,15 @@ class CourseHubViewModel(
         val notesAndPages = pageModules.count {
             com.betterbgu.app.core.network.CoursePageSyncRules.isNoteOrPageModule(it.modName)
         }
+        val hasZoomModule = pageModules.any { it.modName.equals("zoom", ignoreCase = true) && it.cmId > 0L }
+        val directZoomLinks = pageModules.count { mod ->
+            MoodleZoomParsers.isDirectZoomCourseModule(
+                modName = mod.modName,
+                name = mod.name,
+                destinationUrl = mod.destinationUrl,
+                moduleViewUrl = mod.moduleViewUrl,
+            )
+        }
         val synced = maxOf(
             lectures.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             files.maxOfOrNull { it.lastSyncedAt } ?: 0L,
@@ -117,6 +132,8 @@ class CourseHubViewModel(
             offlineFiles = offline,
             coursePageSections = topLevelSections,
             coursePageNotes = notesAndPages,
+            hasZoomActivityModule = hasZoomModule,
+            directZoomLinksCount = directZoomLinks,
             lastSyncedMs = synced,
         )
     }
@@ -156,15 +173,18 @@ class CourseHubViewModel(
         repository.observeAnnouncementsForCourse(courseId),
         repository.observeUnreadAnnouncementsForCourse(courseId),
         repository.observeCourseForums(courseId),
-    ) { announcements, unreadCount, forums ->
+        repository.observeZoomMeetings(courseId),
+    ) { announcements, unreadCount, forums, zoomMeetings ->
         val synced = maxOf(
             announcements.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             forums.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            zoomMeetings.maxOfOrNull { it.lastSyncedAt } ?: 0L,
         )
         CommsMeta(
             totalAnnouncements = announcements.size,
             unreadAnnouncements = unreadCount,
             forumsCount = forums.size,
+            zoomMeetings = zoomMeetings,
             lastSyncedMs = synced,
         )
     }
@@ -297,6 +317,33 @@ class CourseHubViewModel(
             else -> null
         }
 
+        val zoomStates = comms.zoomMeetings.map { entity ->
+            MoodleZoomParsers.classifyMeetingState(
+                startTimeEpochMs = entity.startTimeEpochMs,
+                durationMinutes = entity.durationMinutes,
+                nowMs = now,
+            )
+        }
+        val zoomLiveCount = zoomStates.count { it == ZoomMeetingState.LIVE }
+        val zoomStartingSoonCount = zoomStates.count { it == ZoomMeetingState.STARTING_SOON }
+        val zoomTodayCount = zoomStates.count { it == ZoomMeetingState.TODAY }
+        val zoomActiveCount = zoomStates.count { it != ZoomMeetingState.PAST }
+        val zoomSubtitle = when {
+            zoomActiveCount > 0 && vf.directZoomLinksCount > 0 ->
+                "$zoomActiveCount upcoming · ${vf.directZoomLinksCount} course link${if (vf.directZoomLinksCount == 1) "" else "s"}"
+            zoomActiveCount > 0 -> "$zoomActiveCount upcoming"
+            vf.directZoomLinksCount > 0 ->
+                "${vf.directZoomLinksCount} course link${if (vf.directZoomLinksCount == 1) "" else "s"}"
+            vf.hasZoomActivityModule -> "Tap to load meetings"
+            else -> "Tap to browse"
+        }
+        val zoomBadge = when {
+            zoomLiveCount > 0 -> "Live"
+            zoomStartingSoonCount > 0 -> "Soon"
+            zoomTodayCount > 0 -> "Today"
+            else -> null
+        }
+
         val tiles = listOf(
             CourseSectionTileMeta(
                 section = CourseSection.COURSE_PAGE,
@@ -337,6 +384,12 @@ class CourseHubViewModel(
             CourseSectionTileMeta(
                 section = CourseSection.FORUMS,
                 subtitle = forumsSubtitle,
+            ),
+            CourseSectionTileMeta(
+                section = CourseSection.ZOOM,
+                subtitle = zoomSubtitle,
+                badgeText = zoomBadge,
+                isUrgentBadge = zoomLiveCount > 0 || zoomStartingSoonCount > 0,
             ),
         )
 
@@ -383,6 +436,7 @@ class CourseHubViewModel(
                         add("${summary.assignmentsCount} assignments")
                         if (summary.quizzesCount > 0) add("${summary.quizzesCount} quizzes")
                         if (summary.gradesCount > 0) add("${summary.gradesCount} grades")
+                        if (summary.zoomMeetingsCount > 0) add("${summary.zoomMeetingsCount} Zoom")
                     }.joinToString(" · ")
                     val suffix = if (summary.partialFailures > 0) " (partial)" else ""
                     _ui.update {

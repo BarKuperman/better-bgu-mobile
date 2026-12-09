@@ -196,4 +196,40 @@ class CalendarExportHelperTest {
         assertTrue(ics.contains("UID:betterbgu-assign-10@moodle.bgu.ac.il\r\n"))
         assertTrue(ics.contains("UID:betterbgu-quiz-301@moodle.bgu.ac.il\r\n"))
     }
+
+    @Test
+    fun buildZoomMeetingEventSpecComputesStartEndAndIncludesJoinLink() {
+        val start = 1_796_889_600_000L
+        val meeting = com.betterbgu.app.core.database.ZoomMeetingEntity(
+            id = "68513_3378739_0_abc",
+            courseId = 68513L,
+            cmId = 3378739L,
+            activityName = "Zoom Links",
+            activityUrl = "https://moodle.bgu.ac.il/moodle/mod/zoom/view.php?id=3378739",
+            topic = "High-Performance Systems - Group 02",
+            host = "Marina",
+            startTimeText = "10-12-2026 10:00",
+            startTimeEpochMs = start,
+            modeText = "היברידי (0)",
+            durationMinutes = 120,
+            joinUrl = "https://us02web.zoom.us/j/85660934732?pwd=abc",
+            sortOrder = 0,
+            lastSyncedAt = 1L,
+        )
+
+        val spec = IcsCalendarBuilder.buildZoomMeetingEventSpec(meeting, courseName = "HPSP S1")
+        assertNotNull(spec)
+        assertEquals("High-Performance Systems - Group 02 — HPSP S1", spec!!.title)
+        assertEquals(start, spec.startMs)
+        assertEquals(start + 120L * 60_000L, spec.endMs)
+        assertEquals("https://us02web.zoom.us/j/85660934732?pwd=abc", spec.url)
+        assertTrue(spec.description.contains("Host: Marina"))
+        assertTrue(spec.description.contains("Join Zoom: https://us02web.zoom.us/j/85660934732?pwd=abc"))
+
+        // Default 60m duration when durationMinutes == 0, and null when unscheduled
+        val defaultSpec = IcsCalendarBuilder.buildZoomMeetingEventSpec(meeting.copy(durationMinutes = 0))
+        assertNotNull(defaultSpec)
+        assertEquals(start + 60L * 60_000L, defaultSpec!!.endMs)
+        assertNull(IcsCalendarBuilder.buildZoomMeetingEventSpec(meeting.copy(startTimeEpochMs = 0L)))
+    }
 }

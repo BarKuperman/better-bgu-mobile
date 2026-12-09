@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Grade
 import androidx.compose.material.icons.outlined.Quiz
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -23,7 +24,8 @@ enum class CourseSection(
     QUIZZES("quizzes", "Quizzes", Icons.Outlined.Quiz),
     GRADES("grades", "Grades", Icons.Outlined.Grade),
     ANNOUNCEMENTS("announcements", "Announcements", Icons.Outlined.Campaign),
-    FORUMS("forums", "Forums", Icons.Outlined.Forum);
+    FORUMS("forums", "Forums", Icons.Outlined.Forum),
+    ZOOM("zoom", "Zoom", Icons.Outlined.Videocam);
 
     companion object {
         fun fromRouteKey(raw: String?): CourseSection {

@@ -509,3 +509,28 @@ data class QuizAttemptDetailEntity(
     val lastSyncedAt: Long,
 )
 
+@Entity(
+    tableName = "zoom_meetings",
+    indices = [
+        Index(value = ["courseId"]),
+        Index(value = ["courseId", "startTimeEpochMs"]),
+    ],
+)
+data class ZoomMeetingEntity(
+    @PrimaryKey val id: String,
+    val courseId: Long,
+    val cmId: Long,
+    val activityName: String,
+    val activityUrl: String,
+    val topic: String,
+    val host: String,
+    val startTimeText: String,
+    val startTimeEpochMs: Long,
+    val modeText: String,
+    val durationMinutes: Int,
+    val joinUrl: String,
+    val sortOrder: Int,
+    val lastSyncedAt: Long,
+)
+
+

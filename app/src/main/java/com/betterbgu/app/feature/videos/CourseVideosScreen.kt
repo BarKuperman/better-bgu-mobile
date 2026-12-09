@@ -134,6 +134,7 @@ fun CourseVideosScreen(
     gradesViewModelProvider: @Composable () -> com.betterbgu.app.feature.grades.CourseGradesViewModel,
     announcementsViewModelProvider: @Composable () -> com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
     forumsViewModelProvider: @Composable () -> com.betterbgu.app.feature.forums.CourseForumsViewModel,
+    zoomViewModelProvider: @Composable () -> com.betterbgu.app.feature.zoom.CourseZoomViewModel,
     onNavigateBack: () -> Unit,
     onOpenCourseHub: () -> Unit,
     onOpenCoursePageDetail: (Long) -> Unit,
@@ -298,6 +299,7 @@ fun CourseVideosScreen(
                                 onOpenForum = onOpenForum,
                                 onJumpToForums = { selectSectionInPlace(CourseSection.FORUMS) },
                                 onJumpToVideos = { selectSectionInPlace(CourseSection.VIDEOS) },
+                                onJumpToZoom = { selectSectionInPlace(CourseSection.ZOOM) },
                                 onDismissError = pageVm::dismissError,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -934,6 +936,50 @@ fun CourseVideosScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    CourseSection.ZOOM -> {
+                        val zoomVm = zoomViewModelProvider()
+                        val zoomState by zoomVm.uiState.collectAsStateWithLifecycle()
+                        val zoomMoodleUrl = zoomState.primaryZoomActivityUrl?.takeIf { it.isNotBlank() }
+                            ?: moodleCourseUrl
+
+                        LaunchedEffect(courseId) {
+                            zoomVm.refreshIfStale()
+                        }
+                        AppSnackbarEffect(zoomState.snackbarMessage, zoomVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                CourseSectionStandardTopBar(
+                                    section = CourseSection.ZOOM,
+                                    courseName = courseName,
+                                    useWorkspace = useWorkspace,
+                                    onNavigateBack = onNavigateBack,
+                                    onOpenSwitcher = { showSectionSwitcher = true },
+                                    onOpenInMoodle = { openInMoodleCustomTab(context, zoomMoodleUrl) },
+                                    actions = {
+                                        IconButton(onClick = zoomVm::refresh) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Zoom links")
+                                        }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            com.betterbgu.app.feature.zoom.CourseZoomContent(
+                                uiState = zoomState,
+                                onRefresh = zoomVm::refresh,
+                                onSearchChange = zoomVm::onSearchQueryChange,
+                                onToggleShowPast = zoomVm::toggleShowPastMeetings,
+                                onShowSnackbar = zoomVm::showSnackbar,
+                                onDismissError = zoomVm::dismissError,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                            )
                         }
                     }
                 }

@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.UnfoldMore
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -111,6 +112,7 @@ fun CoursePageContent(
     onOpenForum: (forumId: Long) -> Unit,
     onJumpToForums: () -> Unit,
     onJumpToVideos: () -> Unit,
+    onJumpToZoom: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -121,6 +123,7 @@ fun CoursePageContent(
         val entity = item.entity
         when {
             entity.modName == "page" -> onOpenPage(entity.cmId)
+            entity.modName == "zoom" -> onJumpToZoom()
             entity.modName == "resource" && item.matchedFile != null -> onOpenOrDownloadFile(item.matchedFile)
             entity.modName == "folder" && item.folderFiles.isNotEmpty() -> onOpenFolder(item)
             entity.modName == "url" -> {
@@ -611,6 +614,7 @@ private fun CoursePageModuleItem(
         entity.modName == "page" -> "Page"
         entity.modName == "url" && !item.isVideoModule -> "Link"
         entity.modName == "quiz" -> "Quiz"
+        entity.modName == "zoom" -> "Zoom"
         else -> null
     }
 
@@ -804,6 +808,13 @@ private fun moduleVisualStyle(item: CoursePageModuleUi): ModuleVisualStyle {
             typeLabel = "Quiz",
             containerColor = scheme.tertiaryContainer,
             iconColor = scheme.onTertiaryContainer,
+            opensExternally = false,
+        )
+        item.entity.modName == "zoom" -> ModuleVisualStyle(
+            icon = Icons.Outlined.Videocam,
+            typeLabel = "Zoom Meetings",
+            containerColor = scheme.primaryContainer,
+            iconColor = scheme.onPrimaryContainer,
             opensExternally = false,
         )
         else -> ModuleVisualStyle(

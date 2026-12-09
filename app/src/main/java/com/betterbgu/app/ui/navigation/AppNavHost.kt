@@ -938,6 +938,15 @@ fun AppNavHost(
                             ),
                         )
                     },
+                    zoomViewModelProvider = {
+                        viewModel(
+                            key = "course_zoom_$courseId",
+                            factory = com.betterbgu.app.feature.zoom.CourseZoomViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                            ),
+                        )
+                    },
                     onNavigateBack = handleCourseSectionBack,
                     onOpenCourseHub = openCourseHub,
                     onOpenCoursePageDetail = { cmId ->
