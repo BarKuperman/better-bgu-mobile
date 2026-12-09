@@ -61,6 +61,16 @@ object CourseHubRules {
         !useWorkspace && !hasCourseHubBelow -> CourseSectionBackAction.NAVIGATE_TO_COURSE_HUB
         else -> CourseSectionBackAction.POP_BACK_STACK
     }
+
+    /**
+     * When the user drilled into another section directly from an activity link on Course Page
+     * (e.g. Announcements, Zoom, Videos), pressing Back should return to that originating section
+     * in-place before popping the whole CourseSection route back to Course Hub / Courses.
+     */
+    fun resolveInPlaceSectionBackTarget(
+        activeSection: CourseSection,
+        returnSectionAfterJump: CourseSection?,
+    ): CourseSection? = returnSectionAfterJump?.takeIf { it != activeSection }
 }
 
 enum class CourseSectionBackAction {

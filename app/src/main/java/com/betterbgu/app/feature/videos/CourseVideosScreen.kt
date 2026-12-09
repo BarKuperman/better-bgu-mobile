@@ -162,8 +162,32 @@ fun CourseVideosScreen(
     val useTwoPane = layoutInfo.useTwoPane
 
     var activeSection by rememberSaveable(courseId, section) { mutableStateOf(section) }
+    var returnSectionAfterJump by rememberSaveable(courseId, section) { mutableStateOf<CourseSection?>(null) }
+    val coursePageListState = rememberSaveable(courseId, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
+        androidx.compose.foundation.lazy.LazyListState()
+    }
     val selectSectionInPlace: (CourseSection) -> Unit = { target ->
+        returnSectionAfterJump = null
         activeSection = target
+    }
+    val jumpFromCoursePage: (CourseSection) -> Unit = { target ->
+        returnSectionAfterJump = if (target != CourseSection.COURSE_PAGE) CourseSection.COURSE_PAGE else null
+        activeSection = target
+    }
+    val inPlaceBackTarget = com.betterbgu.app.feature.coursehub.CourseHubRules.resolveInPlaceSectionBackTarget(
+        activeSection = activeSection,
+        returnSectionAfterJump = returnSectionAfterJump,
+    )
+    val handleSectionBack: () -> Unit = {
+        if (inPlaceBackTarget != null) {
+            returnSectionAfterJump = null
+            activeSection = inPlaceBackTarget
+        } else {
+            onNavigateBack()
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = inPlaceBackTarget != null) {
+        handleSectionBack()
     }
 
     var selectedAssignId by rememberSaveable(courseId) { mutableStateOf<Long?>(null) }
@@ -254,7 +278,7 @@ fun CourseVideosScreen(
                                     section = CourseSection.COURSE_PAGE,
                                     courseName = courseName,
                                     useWorkspace = useWorkspace,
-                                    onNavigateBack = onNavigateBack,
+                                    onNavigateBack = handleSectionBack,
                                     onOpenSwitcher = { showSectionSwitcher = true },
                                     onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
                                     actions = {
@@ -280,27 +304,28 @@ fun CourseVideosScreen(
                                 onOpenAssignment = { assignId ->
                                     if (useTwoPane && assignmentDetailPane != null) {
                                         selectedAssignId = assignId
-                                        selectSectionInPlace(CourseSection.ASSIGNMENTS)
+                                        jumpFromCoursePage(CourseSection.ASSIGNMENTS)
                                     } else {
                                         onOpenAssignment(assignId)
                                     }
                                 },
-                                onJumpToAssignments = { selectSectionInPlace(CourseSection.ASSIGNMENTS) },
+                                onJumpToAssignments = { jumpFromCoursePage(CourseSection.ASSIGNMENTS) },
                                 onOpenQuiz = { quizId ->
                                     if (useTwoPane && quizDetailPane != null) {
                                         selectedQuizId = quizId
-                                        selectSectionInPlace(CourseSection.QUIZZES)
+                                        jumpFromCoursePage(CourseSection.QUIZZES)
                                     } else {
                                         onOpenQuiz(quizId)
                                     }
                                 },
-                                onJumpToQuizzes = { selectSectionInPlace(CourseSection.QUIZZES) },
-                                onJumpToAnnouncements = { selectSectionInPlace(CourseSection.ANNOUNCEMENTS) },
+                                onJumpToQuizzes = { jumpFromCoursePage(CourseSection.QUIZZES) },
+                                onJumpToAnnouncements = { jumpFromCoursePage(CourseSection.ANNOUNCEMENTS) },
                                 onOpenForum = onOpenForum,
-                                onJumpToForums = { selectSectionInPlace(CourseSection.FORUMS) },
-                                onJumpToVideos = { selectSectionInPlace(CourseSection.VIDEOS) },
-                                onJumpToZoom = { selectSectionInPlace(CourseSection.ZOOM) },
+                                onJumpToForums = { jumpFromCoursePage(CourseSection.FORUMS) },
+                                onJumpToVideos = { jumpFromCoursePage(CourseSection.VIDEOS) },
+                                onJumpToZoom = { jumpFromCoursePage(CourseSection.ZOOM) },
                                 onDismissError = pageVm::dismissError,
+                                listState = coursePageListState,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(innerPadding),
@@ -343,7 +368,7 @@ fun CourseVideosScreen(
                                         section = CourseSection.VIDEOS,
                                         courseName = resolvedCourseName,
                                         useWorkspace = useWorkspace,
-                                        onNavigateBack = onNavigateBack,
+                                        onNavigateBack = handleSectionBack,
                                         onOpenSwitcher = { showSectionSwitcher = true },
                                         onOpenInMoodle = { openInMoodleCustomTab(context, resolvedMoodleUrl) },
                                         actions = {
@@ -537,7 +562,7 @@ fun CourseVideosScreen(
                                         section = CourseSection.FILES,
                                         courseName = courseName,
                                         useWorkspace = useWorkspace,
-                                        onNavigateBack = onNavigateBack,
+                                        onNavigateBack = handleSectionBack,
                                         onOpenSwitcher = { showSectionSwitcher = true },
                                         onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
                                         actions = {
@@ -609,7 +634,7 @@ fun CourseVideosScreen(
                                     section = CourseSection.ASSIGNMENTS,
                                     courseName = courseName,
                                     useWorkspace = useWorkspace,
-                                    onNavigateBack = onNavigateBack,
+                                    onNavigateBack = handleSectionBack,
                                     onOpenSwitcher = { showSectionSwitcher = true },
                                     onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
                                     actions = {
@@ -678,7 +703,7 @@ fun CourseVideosScreen(
                                     section = CourseSection.QUIZZES,
                                     courseName = courseName,
                                     useWorkspace = useWorkspace,
-                                    onNavigateBack = onNavigateBack,
+                                    onNavigateBack = handleSectionBack,
                                     onOpenSwitcher = { showSectionSwitcher = true },
                                     onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
                                     actions = {
@@ -748,7 +773,7 @@ fun CourseVideosScreen(
                                     section = CourseSection.GRADES,
                                     courseName = courseName,
                                     useWorkspace = useWorkspace,
-                                    onNavigateBack = onNavigateBack,
+                                    onNavigateBack = handleSectionBack,
                                     onOpenSwitcher = { showSectionSwitcher = true },
                                     onOpenInMoodle = { openInMoodleCustomTab(context, gradesMoodleUrl) },
                                     actions = {
@@ -785,7 +810,7 @@ fun CourseVideosScreen(
                                     section = CourseSection.ANNOUNCEMENTS,
                                     courseName = courseName,
                                     useWorkspace = useWorkspace,
-                                    onNavigateBack = onNavigateBack,
+                                    onNavigateBack = handleSectionBack,
                                     onOpenSwitcher = { showSectionSwitcher = true },
                                     onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
                                     actions = {
@@ -867,7 +892,7 @@ fun CourseVideosScreen(
                                     section = CourseSection.FORUMS,
                                     courseName = courseName,
                                     useWorkspace = useWorkspace,
-                                    onNavigateBack = onNavigateBack,
+                                    onNavigateBack = handleSectionBack,
                                     onOpenSwitcher = { showSectionSwitcher = true },
                                     onOpenInMoodle = { openInMoodleCustomTab(context, moodleCourseUrl) },
                                     actions = {
@@ -958,7 +983,7 @@ fun CourseVideosScreen(
                                     section = CourseSection.ZOOM,
                                     courseName = courseName,
                                     useWorkspace = useWorkspace,
-                                    onNavigateBack = onNavigateBack,
+                                    onNavigateBack = handleSectionBack,
                                     onOpenSwitcher = { showSectionSwitcher = true },
                                     onOpenInMoodle = { openInMoodleCustomTab(context, zoomMoodleUrl) },
                                     actions = {

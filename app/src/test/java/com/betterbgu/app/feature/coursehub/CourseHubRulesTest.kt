@@ -107,4 +107,36 @@ class CourseHubRulesTest {
             CourseHubRules.resolveCourseSectionBackAction(useWorkspace = true, hasCourseHubBelow = true),
         )
     }
+
+    @Test
+    fun resolvesInPlaceSectionBackTargetForCoursePageJumps() {
+        assertEquals(
+            CourseSection.COURSE_PAGE,
+            CourseHubRules.resolveInPlaceSectionBackTarget(
+                activeSection = CourseSection.ZOOM,
+                returnSectionAfterJump = CourseSection.COURSE_PAGE,
+            ),
+        )
+        assertEquals(
+            CourseSection.COURSE_PAGE,
+            CourseHubRules.resolveInPlaceSectionBackTarget(
+                activeSection = CourseSection.ANNOUNCEMENTS,
+                returnSectionAfterJump = CourseSection.COURSE_PAGE,
+            ),
+        )
+        // Already on Course Page -> no in-place back target (pop to Course Hub / Courses)
+        assertNull(
+            CourseHubRules.resolveInPlaceSectionBackTarget(
+                activeSection = CourseSection.COURSE_PAGE,
+                returnSectionAfterJump = CourseSection.COURSE_PAGE,
+            ),
+        )
+        // Direct section entry or switcher/sidebar switch -> no in-place back target
+        assertNull(
+            CourseHubRules.resolveInPlaceSectionBackTarget(
+                activeSection = CourseSection.ZOOM,
+                returnSectionAfterJump = null,
+            ),
+        )
+    }
 }
