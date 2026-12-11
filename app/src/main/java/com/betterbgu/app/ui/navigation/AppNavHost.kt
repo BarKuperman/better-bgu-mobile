@@ -91,6 +91,7 @@ sealed interface DeepLinkRequest {
         val courseId: Long,
         val discussionId: Long = -1L,
     ) : DeepLinkRequest
+    data class OpenCourseGrades(val courseId: Long) : DeepLinkRequest
 }
 
 private object Routes {
@@ -249,6 +250,11 @@ fun AppNavHost(
                     navController.navigate(Routes.courseSection(link.courseId, CourseSection.ANNOUNCEMENTS)) {
                         launchSingleTop = true
                     }
+                }
+            }
+            is DeepLinkRequest.OpenCourseGrades -> {
+                navController.navigate(Routes.courseSection(link.courseId, CourseSection.GRADES)) {
+                    launchSingleTop = true
                 }
             }
         }

@@ -9,4 +9,6 @@
     <string name="forums_channel_description">Alerts for new topics and replies in watched BGU course forums and threads.</string>
     <string name="assignments_channel_name">Assignment Due Reminders</string>
     <string name="assignments_channel_description">Local reminders for upcoming cached BGU assignment deadlines.</string>
+    <string name="grades_channel_name">Grade Updates</string>
+    <string name="grades_channel_description">Alerts when new grades or TA feedback are posted on BGU Moodle.</string>
 </resources>

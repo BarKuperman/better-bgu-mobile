@@ -85,9 +85,18 @@ class BetterBguApplication : Application(), SingletonImageLoader.Factory {
             description = getString(R.string.assignments_channel_description)
             setShowBadge(true)
         }
+        val gradesChannel = NotificationChannel(
+            com.betterbgu.app.core.notifications.AnnouncementSyncWorker.GRADES_CHANNEL_ID,
+            getString(R.string.grades_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = getString(R.string.grades_channel_description)
+            setShowBadge(true)
+        }
         manager.createNotificationChannel(downloadChannel)
         manager.createNotificationChannel(announcementsChannel)
         manager.createNotificationChannel(forumsChannel)
         manager.createNotificationChannel(assignmentsChannel)
+        manager.createNotificationChannel(gradesChannel)
     }
 }

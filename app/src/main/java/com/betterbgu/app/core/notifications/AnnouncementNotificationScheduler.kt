@@ -68,8 +68,36 @@ class AnnouncementNotificationScheduler(
         )
     }
 
+    fun syncGradesSchedule(enabled: Boolean, intervalMinutes: Long) {
+        if (!enabled) {
+            workManager.cancelUniqueWork(AnnouncementSyncWorker.GRADE_WORK_NAME)
+            return
+        }
+        val clampedMinutes = BackgroundSyncScheduleRules.clampIntervalMinutes(intervalMinutes)
+        val request = PeriodicWorkRequestBuilder<AnnouncementSyncWorker>(
+            clampedMinutes,
+            TimeUnit.MINUTES,
+        )
+            .setInputData(
+                workDataOf(AnnouncementSyncWorker.KEY_SYNC_KIND to AnnouncementSyncWorker.KIND_GRADES),
+            )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build(),
+            )
+            .build()
+
+        workManager.enqueueUniquePeriodicWork(
+            AnnouncementSyncWorker.GRADE_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request,
+        )
+    }
+
     fun cancel() {
         workManager.cancelUniqueWork(AnnouncementSyncWorker.WORK_NAME)
         workManager.cancelUniqueWork(AnnouncementSyncWorker.FORUM_WORK_NAME)
+        workManager.cancelUniqueWork(AnnouncementSyncWorker.GRADE_WORK_NAME)
     }
 }

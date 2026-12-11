@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Grade
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
@@ -282,7 +283,67 @@ fun SettingsScreen(
                         }
                     }
 
-                    // 3. Quiet Hours (Mute at Night 00:00 - 06:00)
+                    // 3. Grade Update Alerts (independent toggle, custom interval & course scope)
+                    ListItem(
+                        headlineContent = { Text("Grade Update Alerts") },
+                        supportingContent = {
+                            Text(
+                                if (settings.gradeNotificationsEnabled) {
+                                    "Checks for new grades & feedback every ${com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.formatIntervalLabel(settings.gradeCheckIntervalMinutes)}"
+                                } else {
+                                    "Periodically check Moodle for newly published grades & TA feedback"
+                                },
+                            )
+                        },
+                        leadingContent = { Icon(Icons.Outlined.Grade, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.gradeNotificationsEnabled,
+                                onCheckedChange = viewModel::setGradeNotificationsEnabled,
+                            )
+                        },
+                    )
+
+                    AnimatedVisibility(visible = settings.gradeNotificationsEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            IntervalSelectorBlock(
+                                title = "Grade Check Interval",
+                                currentMinutes = settings.gradeCheckIntervalMinutes,
+                                onSelectMinutes = viewModel::setGradeCheckIntervalMinutes,
+                                onOpenCustom = { customIntervalTarget = "grades" },
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Courses to Monitor",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                val scopes = listOf(
+                                    AnnouncementNotificationScope.STARRED to "Starred",
+                                    AnnouncementNotificationScope.PINNED to "Pinned",
+                                    AnnouncementNotificationScope.IN_PROGRESS to "In Progress",
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    scopes.forEachIndexed { index, (scope, label) ->
+                                        SegmentedButton(
+                                            selected = settings.gradeNotificationScope == scope,
+                                            onClick = { viewModel.setGradeNotificationScope(scope) },
+                                            shape = SegmentedButtonDefaults.itemShape(index, scopes.size),
+                                            label = { Text(label) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Quiet Hours (Mute at Night 00:00 - 06:00)
                     ListItem(
                         headlineContent = { Text("Mute at Night (00:00 – 06:00)") },
                         supportingContent = {
@@ -297,7 +358,7 @@ fun SettingsScreen(
                         },
                     )
 
-                    // 4. Local Assignment Due Reminders
+                    // 5. Local Assignment Due Reminders
                     ListItem(
                         headlineContent = { Text("Assignment Due Reminders") },
                         supportingContent = { Text("Local reminders from cached deadlines (0 background Moodle requests)") },
@@ -347,19 +408,24 @@ fun SettingsScreen(
                 }
 
                 if (customIntervalTarget != null) {
-                    val isForums = customIntervalTarget == "forums"
+                    val dialogTitle = when (customIntervalTarget) {
+                        "forums" -> "Custom Forum Interval"
+                        "grades" -> "Custom Grade Check Interval"
+                        else -> "Custom Announcement Interval"
+                    }
+                    val dialogInitialMinutes = when (customIntervalTarget) {
+                        "forums" -> settings.forumCheckIntervalMinutes
+                        "grades" -> settings.gradeCheckIntervalMinutes
+                        else -> settings.announcementCheckIntervalMinutes
+                    }
                     CustomIntervalDialog(
-                        title = if (isForums) "Custom Forum Interval" else "Custom Announcement Interval",
-                        initialMinutes = if (isForums) {
-                            settings.forumCheckIntervalMinutes
-                        } else {
-                            settings.announcementCheckIntervalMinutes
-                        },
+                        title = dialogTitle,
+                        initialMinutes = dialogInitialMinutes,
                         onConfirm = { totalMinutes ->
-                            if (isForums) {
-                                viewModel.setForumCheckIntervalMinutes(totalMinutes)
-                            } else {
-                                viewModel.setAnnouncementCheckIntervalMinutes(totalMinutes)
+                            when (customIntervalTarget) {
+                                "forums" -> viewModel.setForumCheckIntervalMinutes(totalMinutes)
+                                "grades" -> viewModel.setGradeCheckIntervalMinutes(totalMinutes)
+                                else -> viewModel.setAnnouncementCheckIntervalMinutes(totalMinutes)
                             }
                             customIntervalTarget = null
                         },

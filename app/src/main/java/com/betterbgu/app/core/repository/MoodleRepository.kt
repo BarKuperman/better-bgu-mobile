@@ -1364,10 +1364,14 @@ class MoodleRepository(
     /**
      * Refreshes detailed grade items & categories for a course (`gradereport_user_get_grade_items`)
      * and updates its `CourseGradeSummaryEntity` from the `itemtype == "course"` row.
+     * Also computes any newly published/updated grades or new feedback compared to cached Room state.
      */
     suspend fun refreshCourseGrades(courseId: Long): Result<CourseGradesRefreshSummary> = runCatching {
         val course = courseDao.getCourseById(courseId)
         val courseName = course?.fullname.orEmpty()
+        val existingItems = courseGradeDao.getItemsByCourseOnce(courseId)
+        val hasSyncedBefore = getSectionLastSyncedAt(courseId, "grades") > 0L
+
         val fetched = apiClient.fetchCourseGrades(courseId = courseId, courseName = courseName)
         val now = System.currentTimeMillis()
         val entities = fetched.items.map { item ->
@@ -1398,6 +1402,14 @@ class MoodleRepository(
                 lastSyncedAt = now,
             )
         }
+
+        val notificationEvents = GradeDiffRules.diffCourseGrades(
+            existing = existingItems,
+            fetched = entities,
+            hasSyncedGradesBefore = hasSyncedBefore,
+            fallbackCourseName = courseName,
+        )
+
         courseGradeDao.deleteItemsForCourse(courseId)
         if (entities.isNotEmpty()) {
             courseGradeDao.upsertItems(entities)
@@ -1422,7 +1434,37 @@ class MoodleRepository(
             itemCount = entities.count { it.itemType != "course" && it.itemType != "category" },
             courseTotalFormatted = courseTotalRow?.gradeFormatted.orEmpty(),
             usedHtmlFallback = fetched.usedHtmlFallback,
+            notificationEvents = notificationEvents,
         )
+    }
+
+    /**
+     * Background grade check across monitored courses with bounded concurrency (2) and Akamai WAF
+     * circuit-breaker short-circuiting. First sync per course seeds silently (0 notifications).
+     */
+    suspend fun refreshMultipleCoursesGradesForNotifications(
+        scope: AnnouncementNotificationScope? = null,
+    ): Result<List<GradeNotificationEvent>> = runCatching {
+        val courses = resolveCoursesForAnnouncementScope(scope)
+        if (courses.isEmpty()) return@runCatching emptyList()
+
+        val semaphore = Semaphore(permits = 2)
+        val rateLimited = AtomicBoolean(false)
+        coroutineScope {
+            courses.map { course ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        if (rateLimited.get()) return@withPermit emptyList()
+                        val res = refreshCourseGrades(course.id)
+                        if ((res.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                            rateLimited.set(true)
+                            return@withPermit emptyList()
+                        }
+                        res.getOrNull()?.notificationEvents.orEmpty()
+                    }
+                }
+            }.awaitAll().flatten()
+        }
     }
 
     /**
@@ -2121,6 +2163,7 @@ data class CourseGradesRefreshSummary(
     val itemCount: Int,
     val courseTotalFormatted: String,
     val usedHtmlFallback: Boolean,
+    val notificationEvents: List<GradeNotificationEvent> = emptyList(),
 )
 
 data class CourseZoomRefreshSummary(

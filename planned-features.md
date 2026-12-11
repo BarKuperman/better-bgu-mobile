@@ -74,3 +74,18 @@ Larger upcoming features planned for Better BGU Mobile.
 - [x] **Phase 3 — Tablet Video Player Power Mode:**
   - Add a **Side-by-Side Split** layout option for dual-stream BGU recordings (e.g., 70% slides/board + 30% lecturer with a draggable divider instead of a floating overlay).
   - Add hardware keyboard shortcuts in `PlayerActivity` (`Space` play/pause, `←/→` seek, `[`/`]` speed, `C` captions, `F` fullscreen).
+
+---
+
+## 8. Native Course Zoom Links (`Zoom` Section)
+- [x] Dedicated **`Zoom`** section in `CourseHubScreen` (balanced 4×2 phone grid), `CourseSidebar`, and `CourseSectionSwitcherSheet`, plus native tap routing from `mod_zoom` activities on **Course Page** (with in-place Back returning to Course Page and preserving scroll position).
+- [x] Parses BGU Moodle's custom `/mod/zoom/view.php?id=<cmId>` Upcoming Meetings table (Hebrew/English `BidiText`, `Asia/Jerusalem` timestamps, live/starting-soon/today status pills, Meeting ID, 1-tap **Join** via native Zoom App Links, **Copy**, and **Add to Calendar**), cached offline in Room v9 (`zoom_meetings`).
+- [x] Surfaces direct `zoom.us` `mod_url` course page links in a clearly separated and badged **"Direct Course Page Links"** section.
+
+---
+
+## 9. Background Grade Update Push Notifications
+- [x] Pure-JVM `GradeDiffRules` engine with silent initial seeding (0 first-sync notification spam) that detects newly published grades, updated grade values, and newly added TA feedback on visible leaf grade items.
+- [x] Independent **"Grade Update Alerts"** toggle, custom check interval (`IntervalSelectorBlock` + `CustomIntervalDialog`), and monitored course scope (`Starred` / `Pinned` / `In Progress`) in `SettingsScreen`, respecting **Mute at Night (00:00–06:00)** Quiet Hours and Akamai WAF rate-limit guards.
+- [x] Dedicated `Grade Updates` notification channel (`better_bgu_grades`) with per-course single (`BigTextStyle`) and multi-item (`InboxStyle`) alerts that 1-tap deep-link directly to that course's **Grades** tab.
+

@@ -169,6 +169,34 @@ class SettingsViewModel(
         }
     }
 
+    fun setGradeNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setGradeNotificationsEnabled(enabled)
+            val current = settingsRepository.currentSettings()
+            notificationScheduler.syncGradesSchedule(
+                enabled = enabled,
+                intervalMinutes = current.gradeCheckIntervalMinutes,
+            )
+        }
+    }
+
+    fun setGradeCheckIntervalMinutes(minutes: Long) {
+        viewModelScope.launch {
+            settingsRepository.setGradeCheckIntervalMinutes(minutes)
+            val current = settingsRepository.currentSettings()
+            if (current.gradeNotificationsEnabled) {
+                notificationScheduler.syncGradesSchedule(
+                    enabled = true,
+                    intervalMinutes = current.gradeCheckIntervalMinutes,
+                )
+            }
+        }
+    }
+
+    fun setGradeNotificationScope(scope: AnnouncementNotificationScope) {
+        viewModelScope.launch { settingsRepository.setGradeNotificationScope(scope) }
+    }
+
     fun setQuietHoursEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setQuietHoursEnabled(enabled) }
     }

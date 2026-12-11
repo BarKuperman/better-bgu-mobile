@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(AnnouncementSyncWorker.EXTRA_OPEN_ALL_ANNOUNCEMENTS, false) -> {
                 pendingDeepLink = DeepLinkRequest.OpenAllAnnouncements
             }
+            intent.getLongExtra(AnnouncementSyncWorker.EXTRA_OPEN_GRADES_COURSE_ID, -1L) > 0L -> {
+                val courseId = intent.getLongExtra(AnnouncementSyncWorker.EXTRA_OPEN_GRADES_COURSE_ID, -1L)
+                pendingDeepLink = DeepLinkRequest.OpenCourseGrades(courseId)
+            }
             intent.getBooleanExtra(AnnouncementSyncWorker.EXTRA_OPEN_ANNOUNCEMENTS_TAB, false) -> {
                 val courseId = intent.getLongExtra(AnnouncementSyncWorker.EXTRA_OPEN_COURSE_ID, -1L)
                 val discussionId = intent.getLongExtra(AnnouncementSyncWorker.EXTRA_OPEN_DISCUSSION_ID, -1L)

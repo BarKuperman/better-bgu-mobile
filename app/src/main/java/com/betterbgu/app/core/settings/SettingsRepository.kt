@@ -41,6 +41,9 @@ data class AppSettings(
     val announcementNotificationScope: AnnouncementNotificationScope = AnnouncementNotificationScope.STARRED,
     val forumNotificationsEnabled: Boolean = true,
     val forumCheckIntervalMinutes: Long = 60L,
+    val gradeNotificationsEnabled: Boolean = false,
+    val gradeCheckIntervalMinutes: Long = 60L,
+    val gradeNotificationScope: AnnouncementNotificationScope = AnnouncementNotificationScope.STARRED,
     val quietHoursEnabled: Boolean = false,
     val assignmentRemindersEnabled: Boolean = false,
     val assignmentReminderHoursBefore: Int = 24,
@@ -78,6 +81,13 @@ class SettingsRepository(
             forumCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
                 prefs[KEY_FORUM_INTERVAL_MIN] ?: (prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L),
             ),
+            gradeNotificationsEnabled = prefs[KEY_GRADE_NOTIFS_ENABLED] ?: false,
+            gradeCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
+                prefs[KEY_GRADE_INTERVAL_MIN] ?: 60L,
+            ),
+            gradeNotificationScope = prefs[KEY_GRADE_SCOPE]
+                ?.let { runCatching { AnnouncementNotificationScope.valueOf(it) }.getOrNull() }
+                ?: AnnouncementNotificationScope.STARRED,
             quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: false,
             assignmentRemindersEnabled = prefs[KEY_ASSIGNMENT_REMINDERS_ENABLED] ?: false,
             assignmentReminderHoursBefore = (prefs[KEY_ASSIGNMENT_REMINDER_HOURS] ?: 24).coerceIn(3, 72),
@@ -148,6 +158,21 @@ class SettingsRepository(
         }
     }
 
+    suspend fun setGradeNotificationsEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[KEY_GRADE_NOTIFS_ENABLED] = enabled }
+    }
+
+    suspend fun setGradeCheckIntervalMinutes(minutes: Long) {
+        context.settingsDataStore.edit {
+            it[KEY_GRADE_INTERVAL_MIN] =
+                com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(minutes)
+        }
+    }
+
+    suspend fun setGradeNotificationScope(scope: AnnouncementNotificationScope) {
+        context.settingsDataStore.edit { it[KEY_GRADE_SCOPE] = scope.name }
+    }
+
     suspend fun setQuietHoursEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[KEY_QUIET_HOURS_ENABLED] = enabled }
     }
@@ -174,6 +199,9 @@ class SettingsRepository(
         private val KEY_ANNOUNCEMENT_SCOPE = stringPreferencesKey("announcement_scope")
         private val KEY_FORUM_NOTIFS_ENABLED = booleanPreferencesKey("forum_notifs_enabled")
         private val KEY_FORUM_INTERVAL_MIN = longPreferencesKey("forum_interval_min")
+        private val KEY_GRADE_NOTIFS_ENABLED = booleanPreferencesKey("grade_notifs_enabled")
+        private val KEY_GRADE_INTERVAL_MIN = longPreferencesKey("grade_interval_min")
+        private val KEY_GRADE_SCOPE = stringPreferencesKey("grade_scope")
         private val KEY_QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
         private val KEY_ASSIGNMENT_REMINDERS_ENABLED = booleanPreferencesKey("assignment_reminders_enabled")
         private val KEY_ASSIGNMENT_REMINDER_HOURS = intPreferencesKey("assignment_reminder_hours")
