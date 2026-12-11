@@ -87,7 +87,7 @@ fun CourseSidebar(
     )
     val course = hubState.course
     val courseName = course?.fullname ?: if (hubState.isInitialLoading) "" else "Course"
-    val courseAccent = rememberCourseAccent(course?.accentColorHex)
+    val courseAccent = rememberCourseAccent(course?.accentColorHex, course?.id)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,

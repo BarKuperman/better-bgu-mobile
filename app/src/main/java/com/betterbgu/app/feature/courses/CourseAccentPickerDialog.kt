@@ -55,11 +55,13 @@ import com.betterbgu.app.ui.theme.rememberCourseAccent
 fun CourseAccentPickerDialog(
     courseName: String,
     initialHex: String?,
+    courseId: Long?,
     onSave: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val startArgb = remember(initialHex) {
-        CourseAccentColors.parseArgbOrNull(initialHex) ?: CourseAccentColors.parseArgbOrNull("#2563EB")!!
+    val startArgb = remember(initialHex, courseId) {
+        CourseAccentColors.parseArgbOrNull(initialHex)
+            ?: CourseAccentColors.parseArgbOrNull(CourseAccentColors.defaultHex(courseId ?: 0L))!!
     }
     val startHsv = remember(startArgb) { CourseAccentColors.argbToHsv(startArgb) }
 

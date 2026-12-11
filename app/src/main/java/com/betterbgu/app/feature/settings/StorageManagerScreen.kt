@@ -498,7 +498,7 @@ private fun CourseStorageRowCard(
     enabled: Boolean,
     onDeleteClick: () -> Unit,
 ) {
-    val accent = rememberCourseAccent(course.accentColorHex)
+    val accent = rememberCourseAccent(course.accentColorHex, course.courseId)
 
     Card(
         shape = RoundedCornerShape(16.dp),

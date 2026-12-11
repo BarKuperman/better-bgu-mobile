@@ -76,7 +76,7 @@ fun CourseZoomContent(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val courseAccent = rememberCourseAccent(uiState.courseAccentColorHex)
+    val courseAccent = rememberCourseAccent(uiState.courseAccentColorHex, uiState.courseId)
 
     PullToRefreshBox(
         isRefreshing = uiState.isRefreshing,

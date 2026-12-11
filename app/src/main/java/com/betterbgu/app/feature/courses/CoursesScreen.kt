@@ -1,74 +1,95 @@
 package com.betterbgu.app.feature.courses
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Functions
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.CountAction
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
+import com.betterbgu.app.ui.theme.StudyCardShape
+import com.betterbgu.app.ui.theme.StudyIcon
+import com.betterbgu.app.ui.theme.StudyRow
+import com.betterbgu.app.ui.theme.StudyTab
+import com.betterbgu.app.ui.theme.StudyTabs
+import com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets
 import com.betterbgu.app.ui.theme.rememberCourseAccent
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CoursesScreen(
     viewModel: CoursesViewModel,
@@ -78,423 +99,261 @@ fun CoursesScreen(
     onOpenAcademicOverview: () -> Unit,
     onOpenAllAnnouncements: () -> Unit,
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
-    var accentPickerCourse by remember { mutableStateOf<CourseEntity?>(null) }
-    val layoutInfo = com.betterbgu.app.ui.theme.LocalWindowLayoutInfo.current
-    val courseColumns = com.betterbgu.app.ui.theme.AdaptiveLayoutRules.courseGridColumns(layoutInfo.widthDp)
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    AppSnackbarEffect(state.snackbarMessage, viewModel::consumeSnackbar, snackbar)
+    CoursesContent(
+        state = state,
+        snackbar = snackbar,
+        onOpenCourse = onOpenCourse,
+        onPlay = onContinueWatchingClick,
+        onWatchlist = onOpenWatchlist,
+        onDeadlines = onOpenAcademicOverview,
+        onUpdates = onOpenAllAnnouncements,
+        onSearch = viewModel::onSearchQueryChange,
+        onSelect = viewModel::selectFilter,
+        onRefresh = { viewModel.refresh() },
+        onDismissError = viewModel::dismissError,
+        onTogglePin = viewModel::togglePin,
+        onAccent = viewModel::setCourseAccentColor,
+        onSync = viewModel::refreshEverythingForCourse,
+    )
+}
 
-    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CoursesContent(
+    state: CoursesUiState,
+    snackbar: SnackbarHostState,
+    onOpenCourse: (Long) -> Unit,
+    onPlay: (ContinueWatchingItem) -> Unit,
+    onWatchlist: () -> Unit,
+    onDeadlines: () -> Unit,
+    onUpdates: () -> Unit,
+    onSearch: (String) -> Unit,
+    onSelect: (CourseClassification) -> Unit,
+    onRefresh: () -> Unit,
+    onDismissError: () -> Unit,
+    onTogglePin: (Long) -> Unit,
+    onAccent: (Long, String?) -> Unit,
+    onSync: (CourseEntity) -> Unit,
+) {
+    var editing by remember { mutableStateOf<CourseEntity?>(null) }
+    var searching by rememberSaveable { mutableStateOf(state.searchQuery.isNotEmpty()) }
+    val columns = AdaptiveLayoutRules.courseGridColumns(LocalWindowLayoutInfo.current.widthDp)
+    val grid = rememberLazyGridState()
+    val refresh = { if (!state.isRefreshing) onRefresh() }
+    val closeSearch = {
+        searching = false
+        onSearch("")
+    }
+    BackHandler(enabled = searching, onBack = closeSearch)
 
-    androidx.compose.material3.Scaffold(
-        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+    Scaffold(
+        contentWindowInsets = appScaffoldContentWindowInsets(),
+        snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Courses",
-                        fontWeight = FontWeight.Bold,
+            Column(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
+                if (searching) {
+                    CourseSearch(
+                        query = state.searchQuery,
+                        onChange = { query ->
+                            grid.requestScrollToItem(0)
+                            onSearch(query)
+                        },
+                        onClose = closeSearch,
                     )
-                },
-                actions = {
-                    IconButton(onClick = onOpenWatchlist) {
-                        androidx.compose.material3.BadgedBox(
-                            badge = {
-                                if (uiState.watchlistCount > 0) {
-                                    androidx.compose.material3.Badge {
-                                        Text(
-                                            if (uiState.watchlistCount > 99) "99+" else uiState.watchlistCount.toString(),
-                                        )
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Bookmarks,
-                                contentDescription = "Video watchlist",
-                            )
-                        }
-                    }
-                    IconButton(onClick = onOpenAcademicOverview) {
-                        androidx.compose.material3.BadgedBox(
-                            badge = {
-                                if (uiState.urgentDeadlinesCount > 0) {
-                                    androidx.compose.material3.Badge {
-                                        Text(
-                                            if (uiState.urgentDeadlinesCount > 99) "99+" else uiState.urgentDeadlinesCount.toString(),
-                                        )
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.EventNote,
-                                contentDescription = "Upcoming deadlines",
-                            )
-                        }
-                    }
-                    IconButton(onClick = onOpenAllAnnouncements) {
-                        androidx.compose.material3.BadgedBox(
-                            badge = {
-                                if (uiState.totalUnreadAnnouncements > 0) {
-                                    androidx.compose.material3.Badge {
-                                        Text(
-                                            if (uiState.totalUnreadAnnouncements > 99) "99+" else uiState.totalUnreadAnnouncements.toString(),
-                                        )
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "All course announcements",
-                            )
-                        }
-                    }
-                    IconButton(onClick = { viewModel.refresh(force = true) }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh courses")
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = { viewModel.refresh(force = true) },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (!uiState.errorMessage.isNullOrBlank()) {
-                    item(key = "error_banner") {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = uiState.errorMessage.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(
-                                    onClick = viewModel::dismissError,
-                                    modifier = Modifier.size(28.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Clear,
-                                        contentDescription = "Dismiss",
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (uiState.continueWatching.isNotEmpty()) {
-                    item(key = "continue_watching_header") {
-                        Text(
-                            text = "Continue Watching",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                    item(key = "continue_watching_strip") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(
-                                items = uiState.continueWatching,
-                                key = { it.lectureId },
-                            ) { item ->
-                                ContinueWatchingCard(
-                                    item = item,
-                                    onClick = { onContinueWatchingClick(item) },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "search_and_filters") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = viewModel::onSearchQueryChange,
-                            placeholder = {
-                                Text(
-                                    text = "Search courses...",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                        Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = uiState.selectedFilter == CourseClassification.FAVOURITES,
-                                onClick = { viewModel.selectFilter(CourseClassification.FAVOURITES) },
-                                label = { Text("Starred") },
-                            )
-                            FilterChip(
-                                selected = uiState.selectedFilter == CourseClassification.IN_PROGRESS,
-                                onClick = { viewModel.selectFilter(CourseClassification.IN_PROGRESS) },
-                                label = { Text("In Progress") },
-                            )
-                            FilterChip(
-                                selected = uiState.selectedFilter == CourseClassification.ALL,
-                                onClick = { viewModel.selectFilter(CourseClassification.ALL) },
-                                label = { Text("All") },
-                            )
-                        }
-                    }
-                }
-
-                if (!uiState.isInitialLoading && uiState.courses.isEmpty() && !uiState.isRefreshing) {
-                    item(key = "empty_courses") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 32.dp, vertical = 48.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.School,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = if (uiState.searchQuery.isNotBlank()) {
-                                        "No courses match \"${uiState.searchQuery}\""
-                                    } else {
-                                        "No courses found in this tab"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = "Pull down to refresh from BGU Moodle.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
                 } else {
-                    val columns = courseColumns
-                    if (columns == 1) {
-                        items(
-                            items = uiState.courses,
-                            key = { it.id },
-                        ) { course ->
-                            CourseCard(
-                                course = course,
-                                isSyncingAll = course.id in uiState.syncingCourseIds,
-                                onClick = { onOpenCourse(course.id) },
-                                onLongClick = { accentPickerCourse = course },
-                                onRefreshAll = { viewModel.refreshEverythingForCourse(course) },
-                                onTogglePin = { viewModel.togglePin(course.id) },
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                        }
-                    } else {
-                        val rows = uiState.courses.chunked(columns)
-                        items(
-                            items = rows,
-                            key = { row -> "course_row_${row.first().id}" },
-                        ) { rowCourses ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                rowCourses.forEach { course ->
-                                    CourseCard(
-                                        course = course,
-                                        isSyncingAll = course.id in uiState.syncingCourseIds,
-                                        onClick = { onOpenCourse(course.id) },
-                                        onLongClick = { accentPickerCourse = course },
-                                        onRefreshAll = { viewModel.refreshEverythingForCourse(course) },
-                                        onTogglePin = { viewModel.togglePin(course.id) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                repeat(columns - rowCourses.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                    CoursesHeader(
+                        state = state,
+                        onSearch = {
+                            grid.requestScrollToItem(0)
+                            searching = true
+                        },
+                        onWatchlist = onWatchlist,
+                        onDeadlines = onDeadlines,
+                        onUpdates = onUpdates,
+                        onRefresh = refresh,
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = refresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = grid,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                state.errorMessage?.let { message ->
+                    item("error", span = { GridItemSpan(maxLineSpan) }) {
+                        Surface(
+                            shape = StudyCardShape,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BidiText(
+                                    text = message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f).padding(14.dp),
+                                )
+                                IconButton(onClick = onDismissError) {
+                                    Icon(Icons.Outlined.Clear, contentDescription = "Dismiss error")
                                 }
                             }
                         }
                     }
+                }
+                if (!searching && state.continueWatching.isNotEmpty()) {
+                    item("resume", span = { GridItemSpan(maxLineSpan) }) {
+                        ContinueWatching(state.continueWatching, onPlay, Modifier.padding(bottom = 12.dp))
+                    }
+                }
+                item("filters", span = { GridItemSpan(maxLineSpan) }) {
+                    StudyTabs {
+                        for ((filter, title) in courseFilters) {
+                            StudyTab(title, state.selectedFilter == filter) { onSelect(filter) }
+                        }
+                    }
+                }
+                if (!state.isInitialLoading && !state.isRefreshing && state.courses.isEmpty()) {
+                    item("empty", span = { GridItemSpan(maxLineSpan) }) {
+                        val noMatch = state.searchQuery.isNotBlank()
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                if (noMatch) "No matches in this tab" else "No courses in this tab",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            TextButton(onClick = { if (noMatch) onSearch("") else refresh() }) {
+                                Text(if (noMatch) "Clear search" else "Refresh courses")
+                            }
+                        }
+                    }
+                }
+                items(state.courses, key = { it.id }) { course ->
+                    CourseRow(
+                        course = course,
+                        syncing = course.id in state.syncingCourseIds,
+                        showStar = course.isFavourite && state.selectedFilter != CourseClassification.FAVOURITES,
+                        onClick = { onOpenCourse(course.id) },
+                        onEdit = { editing = course },
+                        onSync = { onSync(course) },
+                        onPin = { onTogglePin(course.id) },
+                    )
                 }
             }
         }
     }
 
-    accentPickerCourse?.let { target ->
+    editing?.let { course ->
         CourseAccentPickerDialog(
-            courseName = target.fullname,
-            initialHex = target.accentColorHex,
+            courseName = course.fullname,
+            initialHex = course.accentColorHex,
+            courseId = course.id,
             onSave = { hex ->
-                accentPickerCourse = null
-                viewModel.setCourseAccentColor(target.id, hex)
+                editing = null
+                onAccent(course.id, hex)
             },
-            onDismiss = { accentPickerCourse = null },
+            onDismiss = { editing = null },
         )
     }
 }
 
-@Composable
-private fun ContinueWatchingCard(
-    item: ContinueWatchingItem,
-    onClick: () -> Unit,
-) {
-    val progress = if (item.durationMs > 0L) {
-        (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val remainingMs = (item.durationMs - item.positionMs).coerceAtLeast(0L)
+private val courseFilters = listOf(
+    CourseClassification.FAVOURITES to "Starred",
+    CourseClassification.IN_PROGRESS to "In progress",
+    CourseClassification.ALL to "All",
+)
 
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        modifier = Modifier.width(236.dp),
-    ) {
-        Column {
-            val cwContext = androidx.compose.ui.platform.LocalContext.current
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            ) {
-                val cwThumbUrl = item.thumbnailUrl
-                if (!cwThumbUrl.isNullOrBlank()) {
-                    val thumbKey = "lecture_thumb_${item.lectureId}"
-                    val request = remember(cwThumbUrl, thumbKey) {
-                        coil3.request.ImageRequest.Builder(cwContext)
-                            .data(cwThumbUrl)
-                            .diskCacheKey(thumbKey)
-                            .memoryCacheKey(thumbKey)
-                            .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
-                            .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.Black.copy(alpha = 0.6f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PlayArrow,
-                        contentDescription = "Resume",
-                        tint = Color.White,
-                    )
-                }
-                if (remainingMs > 0L) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.72f),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(8.dp),
-                    ) {
-                        Text(
-                            text = "${formatMinutesLeft(remainingMs)} left",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .align(Alignment.BottomCenter),
-                )
+@Composable
+private fun CourseSearch(query: String, onChange: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+        placeholder = { Text("Search courses") },
+        leadingIcon = {
+            IconButton(onClick = onClose) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Close search")
             }
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
+                }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focus),
+    )
+    LaunchedEffect(focus) { focus.requestFocus() }
+}
+
+@Composable
+private fun CoursesHeader(
+    state: CoursesUiState,
+    onSearch: () -> Unit,
+    onWatchlist: () -> Unit,
+    onDeadlines: () -> Unit,
+    onUpdates: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp)) {
+        val spaceForTitle = 132.dp * LocalDensity.current.fontScale
+        val inlineDeadlines = maxWidth >= spaceForTitle + 192.dp
+        val separateTitle = maxWidth < spaceForTitle + 144.dp
+        val title = @Composable { Text("Courses", style = MaterialTheme.typography.headlineLarge) }
+        Column {
+            if (separateTitle) title()
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = if (separateTitle) 48.dp else 76.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (item.courseName.isNotBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(6.dp),
-                    ) {
-                        BidiText(
-                            text = item.courseName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                Box(Modifier.weight(1f)) { if (!separateTitle) title() }
+                IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, contentDescription = "Search courses") }
+                if (inlineDeadlines) {
+                    CountAction(Icons.AutoMirrored.Outlined.EventNote, "Deadlines", state.urgentDeadlinesCount, onDeadlines)
+                }
+                CountAction(Icons.Outlined.Notifications, "Announcements and forums", state.totalUnreadAnnouncements, onUpdates)
+                Box {
+                    IconButton(onClick = { expanded = true }) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "More actions")
+                    }
+                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                        if (!inlineDeadlines) {
+                            DropdownMenuItem(
+                                text = { Text("Deadlines (${state.urgentDeadlinesCount} urgent)") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.EventNote, contentDescription = null) },
+                                onClick = { expanded = false; onDeadlines() },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Watchlist (${state.watchlistCount})") },
+                            leadingIcon = { Icon(Icons.Outlined.Bookmarks, contentDescription = null) },
+                            onClick = { expanded = false; onWatchlist() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Refresh courses") },
+                            leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                            enabled = !state.isRefreshing,
+                            onClick = { expanded = false; onRefresh() },
                         )
                     }
                 }
-                BidiText(
-                    text = item.lectureTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -502,172 +361,81 @@ private fun ContinueWatchingCard(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CourseCard(
+private fun CourseRow(
     course: CourseEntity,
-    isSyncingAll: Boolean,
+    syncing: Boolean,
+    showStar: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onRefreshAll: () -> Unit,
-    onTogglePin: () -> Unit,
-    modifier: Modifier = Modifier,
+    onEdit: () -> Unit,
+    onSync: () -> Unit,
+    onPin: () -> Unit,
 ) {
-    val courseAccent = rememberCourseAccent(course.accentColorHex)
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (course.isPinned) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (courseAccent != null) {
-                Box(
-                    modifier = Modifier
-                        .width(5.dp)
-                        .height(82.dp)
-                        .background(courseAccent.accent),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val courseContext = androidx.compose.ui.platform.LocalContext.current
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.School,
-                        contentDescription = null,
-                        tint = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    val imgUrl = course.courseImage
-                    val isRasterUrl = !imgUrl.isNullOrBlank() &&
-                        !imgUrl.endsWith("noimg.jpg", ignoreCase = true) &&
-                        !imgUrl.startsWith("data:", ignoreCase = true)
-                    if (isRasterUrl) {
-                        val imgKey = "course_img_${course.id}"
-                        val request = remember(imgUrl, imgKey) {
-                            coil3.request.ImageRequest.Builder(courseContext)
-                                .data(imgUrl)
-                                .diskCacheKey(imgKey)
-                                .memoryCacheKey(imgKey)
-                                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
-                                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
-                                .build()
+    var expanded by remember { mutableStateOf(false) }
+    val accent = requireNotNull(rememberCourseAccent(course.accentColorHex, course.id))
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StudyRow(
+                title = course.fullname,
+                subtitle = course.teachers.ifBlank { course.courseCategory },
+                modifier = Modifier.weight(1f).combinedClickable(
+                    onClick = onClick,
+                    onLongClickLabel = "Change course color",
+                    onLongClick = onEdit,
+                ),
+                leading = {
+                    StudyIcon(accent) {
+                        val subject = remember(course.fullname) { CourseSubject.fromTitle(course.fullname) }
+                        val symbol = when (subject) {
+                            CourseSubject.STRUCTURES -> Icons.Outlined.Hub
+                            CourseSubject.DATABASES -> Icons.Outlined.Storage
+                            CourseSubject.PROGRAMMING -> Icons.Outlined.Code
+                            CourseSubject.MATH -> Icons.Outlined.Functions
+                            CourseSubject.SCIENCE -> Icons.Outlined.Science
+                            CourseSubject.GENERAL -> Icons.Outlined.Layers
                         }
-                        AsyncImage(
-                            model = request,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        Icon(symbol, contentDescription = null)
                     }
-                }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                BidiText(
-                    text = course.fullname,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (course.teachers.isNotBlank()) {
-                    BidiText(
-                        text = course.teachers,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                } else if (course.courseCategory.isNotBlank()) {
-                    BidiText(
-                        text = course.courseCategory,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (course.isFavourite) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription = "Starred",
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onRefreshAll,
-                    enabled = !isSyncingAll,
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    if (isSyncingAll) {
-                        androidx.compose.material3.CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                },
+                trailing = {
+                    if (course.isPinned) {
+                        Icon(Icons.Filled.PushPin, "Pinned", Modifier.size(16.dp), tint = accent.accent)
+                    }
+                    if (showStar) {
+                        Icon(Icons.Filled.Star, "Starred", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+                    }
+                },
+            )
+            Box {
+                IconButton(onClick = { expanded = true }) {
+                    if (syncing) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp).semantics { contentDescription = "Syncing course, more options" },
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Refresh everything for this course",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Icon(Icons.Outlined.MoreVert, "Course options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                IconButton(
-                    onClick = onTogglePin,
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Icon(
-                        imageVector = if (course.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        contentDescription = if (course.isPinned) "Unpin course" else "Pin course",
-                        tint = if (course.isPinned) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(20.dp),
+                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (course.isPinned) "Unpin course" else "Pin course") },
+                        leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                        onClick = { expanded = false; onPin() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Course color") },
+                        leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null) },
+                        onClick = { expanded = false; onEdit() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (syncing) "Syncing course…" else "Refresh entire course") },
+                        leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                        enabled = !syncing,
+                        onClick = { expanded = false; onSync() },
                     )
                 }
             }
         }
-        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
-}
-
-private fun formatMinutesLeft(remainingMs: Long): String {
-    val totalMinutes = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-    val hours = totalMinutes / 60L
-    val mins = totalMinutes % 60L
-    return if (hours > 0L) "${hours}h ${mins}m" else "${mins}m"
 }

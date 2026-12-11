@@ -7,11 +7,11 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
 ## 1. Visual Tokens & Theme (`ui/theme/`)
 
 ### Color System ([`Color.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/Color.kt) & [`Theme.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/Theme.kt))
-- **Brand Palette (Fallback when Dynamic Color is off or API < 31):**
-  - Primary: **BGU Indigo** (`#3949AB` light / `#9FA8DA` dark)
-  - Secondary: **Slate** (`#4F5D75` light / `#B7C4DC` dark)
-  - Tertiary: **Amber** (`#D97706` light / `#FBBF24` dark)
-- **Theme Modes:** `System`, `Light`, `Dark`, plus optional **Pure Black AMOLED** (`background = #000000`, `surface = #000000`, lifted container steps `#0A0A0D → #20232E`) and **Dynamic Color (Material You)** on Android 12+.
+- **Brand palette** when Dynamic Color is off or unavailable
+  - Primary actions and selection use green `#36680C` in light mode and lime `#BAFA72` in dark mode.
+  - Tertiary emphasis uses `#AA3A0E` in light mode and `#FF986E` in dark mode.
+  - Light mode pairs a `#F6F7F9` canvas with white cards. Regular dark pairs `#101113` with `#191A1D`.
+- **Theme modes** include System, Light and Dark. Optional Pure Black AMOLED sets dark canvas and surface to `#000000`, cards to `#131415` and dividers to `#28292C`. Dynamic Color on Android 12+ keeps the user's system accents even with OLED enabled.
 - **Surface Hierarchy (Material 3 Tonal Ladder):**
   - Page canvas: `background` / `surface`
   - Standard cards & panels: `surfaceContainerLow`
@@ -21,14 +21,15 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
 
 ### Course Accent Colors ([`CourseAccentColors.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/CourseAccentColors.kt))
 - Persisted per course on `CourseEntity.accentColorHex` (`#RRGGBB` or `null`).
-- Always resolved through `rememberCourseAccent(hex)` to derive accessible `accent`, `container`, and `onContainer` colors for both Light and Dark themes.
+- Resolve through `rememberCourseAccent(hex, courseId)`. Missing or reset colors use a stable palette entry derived from the Moodle course ID without writing a default to Room. Foreground contrast is computed against the active app surface and tinted container, independent of the device theme override.
 - Applied consistently to:
-  - Top accent strip (`4–5dp`) on course cards (`CoursesScreen`), At-a-Glance card (`CourseHubScreen`), and `CourseSidebar`
+  - Tinted course icon in `CoursesScreen` and top accent strip on the At-a-Glance card and `CourseSidebar`
   - Left accent bar (`4dp`) on `StorageManagerScreen` rows
   - Course name pills on cross-course cards (`AcademicOverviewScreen`, `WatchlistScreen`)
   - Icon containers / total grade chips inside a course
 
 ### Shape & Spacing Scale
+- The redesigned Courses screen uses a 32sp heading, 20sp lecture title, 16sp course titles and 13sp supporting text. Use 20dp gutters, 18dp cards, a 22dp resume banner and at least 48dp tap targets.
 - **Spacing grid:** `4dp` / `8dp` / `10dp` / `12dp` / `16dp` / `24dp`
 - **Corner radii:**
   - Compact badges / tags: `6dp – 8dp`
@@ -39,6 +40,14 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
 - **Readable Measure:** Prose, settings, forms, and gradebooks cap at **`760dp`** centered on `Medium` and `Expanded` screens so line lengths stay comfortable.
 
 ---
+
+### Courses screen
+
+The [interactive design](design-preview.html) shows the target navigation. Phase 1 retains the existing bottom bar and rail. Watchlist and refresh are in the top menu. Deadlines moves into that menu when the heading needs extra space. Search filters the selected course tab. Each row exposes pinning, color and course sync from its menu. Long press still opens the color picker.
+
+The latest unfinished recording gets a locally drawn wave banner and a resume action. With multiple recordings, **All** opens the rest in a sheet. Unknown durations omit the progress track and countdown. With no unfinished recordings, the filters move up. Android Studio previews in `app/src/debug/java/com/betterbgu/app/feature/courses/CoursesPreview.kt` use sample data without Moodle access.
+
+The course list uses local subject icons derived from common Hebrew and English title terms, with a layers icon for other titles. Icons are decorative. The Starred filter omits the repetitive star on each row. Other filters show stars on favorites, and pinned courses keep a separate pin marker.
 
 ## 2. Hebrew / English Bidi Rules ([`BidiText.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/BidiText.kt))
 
@@ -97,7 +106,7 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
 
 ## 8. Motion & Navigation Transitions (`AppMotion`)
 - **Opaque Canvas Rule (Zero White Flash):**
-  - `res/values/themes.xml` (`#F8F9FC`) and `res/values-night/themes.xml` (`#10131C`) match the active light/dark backgrounds for cold launches.
+  - `res/values/themes.xml` (`#F6F7F9`) and `res/values-night/themes.xml` (`#101113`) match the default light and dark backgrounds for cold launches.
   - `Theme.kt` synchronizes `window.setBackgroundDrawable(ColorDrawable(colorScheme.background.toArgb()))` whenever Light, Dark, Dynamic Color, or AMOLED Dark (`#000000`) changes.
   - `MainActivity.kt` wraps `AppNavHost` inside an opaque `Surface(color = MaterialTheme.colorScheme.background)`.
 - **Material 3 Shared Axis X Navigation (`AppMotion.kt`):**

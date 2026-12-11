@@ -220,7 +220,7 @@ internal fun AssignmentCard(
     } else {
         assignmentBadgeColors(row.state)
     }
-    val courseAccent = com.betterbgu.app.ui.theme.rememberCourseAccent(row.courseAccentColorHex)
+    val courseAccent = com.betterbgu.app.ui.theme.rememberCourseAccent(row.courseAccentColorHex, row.entity.courseId)
 
     Card(
         onClick = onClick,

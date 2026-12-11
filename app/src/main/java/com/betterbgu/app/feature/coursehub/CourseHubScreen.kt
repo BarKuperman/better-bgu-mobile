@@ -78,7 +78,7 @@ fun CourseHubScreen(
 
     val course = uiState.course
     val courseName = course?.fullname ?: if (uiState.isInitialLoading) "" else "Course"
-    val courseAccent = rememberCourseAccent(course?.accentColorHex)
+    val courseAccent = rememberCourseAccent(course?.accentColorHex, course?.id)
     val moodleCourseUrl = course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
 
@@ -252,6 +252,7 @@ fun CourseHubScreen(
         CourseAccentPickerDialog(
             courseName = courseName,
             initialHex = course?.accentColorHex,
+            courseId = course?.id,
             onSave = { hex ->
                 showAccentPicker = false
                 viewModel.setAccentColor(hex)

@@ -1030,6 +1030,7 @@ fun CourseVideosScreen(
         CourseAccentPickerDialog(
             courseName = courseName,
             initialHex = hubState.course?.accentColorHex,
+            courseId = hubState.course?.id,
             onSave = { hex ->
                 showAccentPicker = false
                 hubViewModel.setAccentColor(hex)

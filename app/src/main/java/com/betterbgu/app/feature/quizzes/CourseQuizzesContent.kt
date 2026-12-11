@@ -225,7 +225,7 @@ internal fun QuizCard(
     } else {
         quizBadgeColors(row.state)
     }
-    val courseAccent = rememberCourseAccent(row.courseAccentColorHex)
+    val courseAccent = rememberCourseAccent(row.courseAccentColorHex, row.entity.courseId)
 
     Card(
         onClick = onClick,

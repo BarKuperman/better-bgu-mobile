@@ -211,7 +211,7 @@ private fun WatchlistLectureCard(
     onRemove: () -> Unit,
 ) {
     val context = LocalContext.current
-    val courseAccent = rememberCourseAccent(item.courseAccentColorHex)
+    val courseAccent = rememberCourseAccent(item.courseAccentColorHex, item.courseId)
     val watchFraction = if (item.durationMs > 0L) {
         (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {

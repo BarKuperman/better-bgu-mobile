@@ -1,6 +1,8 @@
 package com.betterbgu.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -13,6 +15,11 @@ import kotlin.math.roundToInt
  * Pure JVM + Compose helpers for per-course custom accent colors (palette presets, HSV free-choice, and hex).
  */
 object CourseAccentColors {
+
+    // Derive the default from the Moodle ID, independent of list order, pinning and filters.
+    private val defaults = listOf("#9969EF", "#259DDE", "#E78C32", "#11AD89", "#DF608F", "#607DE1")
+
+    fun defaultHex(courseId: Long): String = defaults[courseId.mod(defaults.size)]
 
     val PRESET_PALETTE: List<Pair<String, String>> = listOf(
         "#2563EB" to "Blue",
@@ -116,37 +123,37 @@ data class ResolvedCourseAccent(
     val onAccent: Color,
 )
 
-@Composable
-fun rememberCourseAccent(hex: String?): ResolvedCourseAccent? {
-    val base = CourseAccentColors.toComposeColorOrNull(hex) ?: return null
-    val isDark = isSystemInDarkTheme()
-    val container = if (isDark) {
-        base.copy(alpha = 0.24f)
-    } else {
-        base.copy(alpha = 0.14f)
+internal fun resolveCourseAccent(base: Color, surface: Color): ResolvedCourseAccent {
+    val dark = surface.luminance() < 0.18f
+    val target = if (dark) Color.White else Color.Black
+    val container = base.copy(alpha = if (dark) 0.20f else 0.12f).compositeOver(surface)
+
+    // Blend toward the foreground until even extreme user colors are legible.
+    fun readableOn(background: Color): Color {
+        val bg = background.luminance()
+        for (step in 0..20) {
+            val candidate = target.copy(alpha = step / 20f).compositeOver(base)
+            val fg = candidate.luminance()
+            if ((max(fg, bg) + 0.05f) / (min(fg, bg) + 0.05f) >= 4.5f) return candidate
+        }
+        return if (bg > 0.179f) Color.Black else Color.White
     }
-    val onContainer = if (isDark) {
-        // Lighten slightly for dark backgrounds so text/icons stay crisp
-        Color(
-            red = (base.red * 0.55f + 0.45f).coerceIn(0f, 1f),
-            green = (base.green * 0.55f + 0.45f).coerceIn(0f, 1f),
-            blue = (base.blue * 0.55f + 0.45f).coerceIn(0f, 1f),
-            alpha = 1f,
-        )
-    } else {
-        // Darken slightly for light surfaces
-        Color(
-            red = (base.red * 0.72f).coerceIn(0f, 1f),
-            green = (base.green * 0.72f).coerceIn(0f, 1f),
-            blue = (base.blue * 0.72f).coerceIn(0f, 1f),
-            alpha = 1f,
-        )
-    }
-    val onAccent = if (base.luminance() > 0.52f) Color(0xFF111827) else Color.White
+
+    val accent = readableOn(surface)
     return ResolvedCourseAccent(
-        accent = base,
+        accent = accent,
         container = container,
-        onContainer = onContainer,
-        onAccent = onAccent,
+        onContainer = readableOn(container),
+        onAccent = if (accent.luminance() > 0.179f) Color.Black else Color.White,
     )
+}
+
+@Composable
+fun rememberCourseAccent(hex: String?, courseId: Long? = null): ResolvedCourseAccent? {
+    val surface = MaterialTheme.colorScheme.surface
+    return remember(hex, courseId, surface) {
+        val base = CourseAccentColors.toComposeColorOrNull(hex)
+            ?: courseId?.let { CourseAccentColors.toComposeColorOrNull(CourseAccentColors.defaultHex(it)) }
+        base?.let { resolveCourseAccent(it, surface) }
+    }
 }
