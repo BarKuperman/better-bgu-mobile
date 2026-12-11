@@ -59,7 +59,8 @@ class MoodleQuizParsersTest {
             rawJson = raw,
             baseUrl = baseUrl,
             courseNamesById = mapOf(68800L to "Algorithms"),
-        )
+            requestedCourseIds = listOf(68800L),
+        ).getValue(68800L)
 
         assertEquals(1, parsed.size)
         val q = parsed.first()

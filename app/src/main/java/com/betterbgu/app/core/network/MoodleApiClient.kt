@@ -942,9 +942,9 @@ class MoodleApiClient(
     /**
      * Batch-fetches assignments across multiple courses in 1 Mobile REST call.
      */
-    suspend fun fetchAssignmentsBatch(courseIds: List<Long>): List<ParsedAssignment>? {
+    suspend fun fetchAssignmentsBatch(courseIds: List<Long>): Map<Long, List<ParsedAssignment>>? {
         val mobile = mobileClient ?: return null
-        if (courseIds.isEmpty()) return emptyList()
+        if (courseIds.isEmpty()) return emptyMap()
         return try {
             mobile.getAssignmentsByCourses(courseIds)
         } catch (err: Exception) {
@@ -971,14 +971,16 @@ class MoodleApiClient(
         val mobile = mobileClient
         if (mobile != null) {
             try {
-                val assignments = mobile.getAssignmentsByCourses(listOf(courseId))
-                    .filter { it.courseId == courseId }
+                val assignments = mobile.getAssignmentsByCourses(listOf(courseId))[courseId]
+                    ?: throw IncompleteDeadlineResponse()
                 return CourseAssignmentsFetchResult(
                     assignments = assignments,
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
-                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                if (restError is IncompleteDeadlineResponse ||
+                    (restError is MoodleRestException && restError.isWafOrRateLimit)
+                ) {
                     mobile.logFailure(
                         error = restError,
                         fallbackEndpoint = MoodleMobileClient.FN_GET_ASSIGNMENTS,
@@ -1234,9 +1236,9 @@ class MoodleApiClient(
     suspend fun fetchQuizzesBatch(
         courseIds: List<Long>,
         courseNamesById: Map<Long, String> = emptyMap(),
-    ): List<ParsedQuiz>? {
+    ): Map<Long, List<ParsedQuiz>>? {
         val mobile = mobileClient ?: return null
-        if (courseIds.isEmpty()) return emptyList()
+        if (courseIds.isEmpty()) return emptyMap()
         return try {
             mobile.getQuizzesByCourses(courseIds, courseNamesById)
         } catch (restError: Exception) {
@@ -1266,13 +1268,15 @@ class MoodleApiClient(
                 val quizzes = mobile.getQuizzesByCourses(
                     courseIds = listOf(courseId),
                     courseNamesById = mapOf(courseId to courseName),
-                ).filter { it.courseId == courseId }
+                )[courseId] ?: throw IncompleteDeadlineResponse()
                 return CourseQuizzesFetchResult(
                     quizzes = quizzes,
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
-                if (restError is MoodleRestException && restError.isWafOrRateLimit) {
+                if (restError is IncompleteDeadlineResponse ||
+                    (restError is MoodleRestException && restError.isWafOrRateLimit)
+                ) {
                     mobile.logFailure(
                         error = restError,
                         fallbackEndpoint = MoodleMobileClient.FN_GET_QUIZZES_BY_COURSES,

@@ -52,6 +52,7 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
 1. **Zero Initial Empty-State Flash (`isInitialLoading`):**
    - Every Room-backed `*UiState` MUST include `val isInitialLoading: Boolean = true` (set to `false` on the first real Room `combine` emission).
    - Screens MUST suppress empty-state placeholders and `"Not synced yet"` labels while `isInitialLoading == true`.
+   - During a partial Deadlines refresh, keep cached items visible for unverified courses and report the incomplete refresh through the existing error message. Show the success count only after both lists cover every requested course.
 2. **Upgraded Snackbars ([`AppSnackbarHost.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/AppSnackbarHost.kt)):**
    - Every `Scaffold` uses `AppSnackbarHost(snackbarHostState)` and `AppSnackbarEffect(...)` (composition-scoped coroutine so immediate state consumption never cancels the active snackbar).
    - New snackbars immediately replace active ones (never queue), support horizontal swipe-to-dismiss, auto-dismiss info messages in ~2.2s, and provide **1-tap Undo** (~4s) for reversible destructive/hiding actions (Mute Assignment, Watchlist Remove / Mark Watched).

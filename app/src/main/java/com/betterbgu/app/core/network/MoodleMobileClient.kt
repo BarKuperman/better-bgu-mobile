@@ -388,7 +388,7 @@ class MoodleMobileClient(
     /**
      * Fetches all assignments across one or more courses in 1 batch JSON request (`mod_assign_get_assignments`).
      */
-    suspend fun getAssignmentsByCourses(courseIds: List<Long>): List<ParsedAssignment> {
+    suspend fun getAssignmentsByCourses(courseIds: List<Long>): Map<Long, List<ParsedAssignment>> {
         val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
         val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
         val rawJson = callRestFunction(
@@ -398,6 +398,7 @@ class MoodleMobileClient(
         )
         return MoodleAssignmentsGradesParsers.parseAssignmentsByCoursesJson(
             rawJson = rawJson,
+            requestedCourseIds = courseIds,
             baseUrl = normalizedBaseUrl,
         )
     }
@@ -457,7 +458,7 @@ class MoodleMobileClient(
     suspend fun getQuizzesByCourses(
         courseIds: List<Long>,
         courseNamesById: Map<Long, String> = emptyMap(),
-    ): List<ParsedQuiz> {
+    ): Map<Long, List<ParsedQuiz>> {
         val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
         val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
         val rawJson = callRestFunction(
@@ -467,6 +468,7 @@ class MoodleMobileClient(
         )
         return MoodleQuizParsers.parseQuizzesByCoursesJson(
             rawJson = rawJson,
+            requestedCourseIds = courseIds,
             baseUrl = normalizedBaseUrl,
             courseNamesById = courseNamesById,
         )

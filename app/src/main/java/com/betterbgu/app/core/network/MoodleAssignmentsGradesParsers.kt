@@ -141,21 +141,29 @@ object MoodleAssignmentsGradesParsers {
     fun parseAssignmentsByCoursesJson(
         rawJson: String,
         baseUrl: String = MoodleHttpClient.BASE_URL,
-    ): List<ParsedAssignment> {
-        val root = runCatching { json.parseToJsonElement(rawJson).jsonObject }.getOrNull() ?: return emptyList()
-        val courses = root["courses"] as? JsonArray ?: return emptyList()
+        requestedCourseIds: List<Long>,
+    ): Map<Long, List<ParsedAssignment>> {
+        val response = DeadlineResponse(rawJson, "courses", requestedCourseIds)
         val normalizedBase = baseUrl.trimEnd('/')
-        val results = mutableListOf<ParsedAssignment>()
+        val byCourse = mutableMapOf<Long, List<ParsedAssignment>>()
+        val seenIds = mutableSetOf<Long>()
 
-        for (courseEl in courses) {
-            val courseObj = courseEl as? JsonObject ?: continue
-            val courseId = courseObj.longField("id") ?: continue
+        for (courseEl in response.rows) {
+            val courseObj = courseEl as? JsonObject ?: throw IncompleteDeadlineResponse()
+            val courseId = courseObj.deadlineId("id")
+            if (courseId !in requestedCourseIds || courseId in byCourse) throw IncompleteDeadlineResponse()
+            if (courseId !in response.eligibleCourses) continue
             val courseName = cleanHtmlText(courseObj.strField("fullname").orEmpty())
-            val assignments = courseObj["assignments"] as? JsonArray ?: continue
-
+            val assignments = courseObj["assignments"] as? JsonArray ?: throw IncompleteDeadlineResponse()
+            // Only an explicit course with an assignments array authorizes replacement.
+            val results = mutableListOf<ParsedAssignment>()
+            byCourse[courseId] = results
             for (assignEl in assignments) {
-                val obj = assignEl as? JsonObject ?: continue
-                val assignId = obj.longField("id") ?: continue
+                val obj = assignEl as? JsonObject ?: throw IncompleteDeadlineResponse()
+                val assignId = obj.deadlineId("id")
+                if (!seenIds.add(assignId) || ("course" in obj && obj.deadlineId("course") != courseId)) {
+                    throw IncompleteDeadlineResponse()
+                }
                 val cmId = obj.longField("cmid") ?: 0L
                 val name = cleanHtmlText(obj.strField("name").orEmpty()).ifBlank { "Assignment #$assignId" }
                 val introHtml = obj.strField("intro").orEmpty().trim()
@@ -197,7 +205,7 @@ object MoodleAssignmentsGradesParsers {
                 )
             }
         }
-        return results
+        return byCourse
     }
 
     /**

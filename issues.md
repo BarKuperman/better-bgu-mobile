@@ -2,6 +2,9 @@
 
 Tracked improvements and feature requests to tackle next.
 
+## Deadline sync reliability
+- [x] Protect cached assignments, quizzes, mute settings and reminder history from incomplete Moodle responses. Skip unverified courses, preserve their last sync times and report a partial refresh. Confirmed empty results still clear stale deadlines.
+
 ---
 
 ## 1. Video Watchlist (Replace Unwatched Video Counts)

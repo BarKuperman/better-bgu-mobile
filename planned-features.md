@@ -9,6 +9,7 @@ Larger upcoming features planned for Better BGU Mobile.
   - Fetch course quizzes via `mod_quiz_get_quizzes_by_courses` (supports single-course and cross-course batch fetch) with Moodle 4.5 Boost HTML fallback (`/course/view.php` `modtype_quiz` + `/mod/quiz/view.php?id=<cmid>`).
   - Fetch student attempt status, best grade & access rules via `mod_quiz_get_user_attempts`, `mod_quiz_get_user_best_grade`, and on-demand `mod_quiz_get_quiz_access_information`.
   - Strictly read-only native **Question Viewer** (`QuizAttemptQuestionsScreen`) for already **in-progress** (`mod_quiz_get_attempt_data`) and **finished reviewable** (`mod_quiz_get_attempt_review`, cached offline in Room v8) attempts — never starts quizzes, timers, or submissions.
+- [x] **Deadline cache protection** for single-course and cross-course refreshes. Keep the previous snapshot when Moodle cannot confirm coverage.
 - [x] **Quiz Details Screen (Read-Only):**
   - Display quiz title, course pill, intro/instructions (rendered natively via `HtmlBlocksRenderer` + attachments), open date (`timeopen`), close/due date (`timeclose`), time limit (`timelimit`), grading method & max grade, allowed attempts (`attempts`), access rules, and student attempt history/best grade.
   - Primary **"Open Quiz in Moodle"** / **"Continue in Moodle"** button launching the quiz directly in a Custom Tab, plus 1-tap **"Add to Calendar"** and per-quiz mute toggle with Undo.

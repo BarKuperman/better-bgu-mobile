@@ -387,6 +387,24 @@ class MoodleMobileClientTest {
         }
 
     @Test
+    fun `incomplete deadline responses do not trigger destructive HTML fallback`() = runTest {
+        val jar = MoodleCookieJar()
+        val http = MoodleHttpClient.create(jar)
+        val creds = FakeMobileCredentials(token = "fixture")
+        val base = server.url("/moodle").toString()
+        val mobile = MoodleMobileClient(http, creds, baseUrl = base, minRequestSpacingMs = 0)
+        val api = MoodleApiClient(http, MoodleAuthManager(http, jar, creds, base), mobile, base)
+        server.enqueue(MockResponse().setBody("""{"courses":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"quizzes":[],"warnings":[{"item":"course","itemid":1}]}"""))
+        server.enqueue(MockResponse().setBody("<html>Unavailable</html>"))
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertTrue(runCatching { api.fetchCourseAssignments(1, "Test") }.exceptionOrNull() is IncompleteDeadlineResponse)
+        assertTrue(runCatching { api.fetchCourseQuizzes(1, "Test") }.exceptionOrNull() is IncompleteDeadlineResponse)
+        assertTrue(runCatching { api.fetchCourseQuizzes(1, "Test") }.exceptionOrNull() is IncompleteDeadlineResponse)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
     fun `isWafOrRateLimitResponse detects Akamai 403 and HTTP 429 accurately`() {
         assertTrue(MoodleMobileClient.isWafOrRateLimitResponse(429, "Too Many Requests"))
         assertTrue(
