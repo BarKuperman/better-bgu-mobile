@@ -289,6 +289,10 @@ class MoodleMobileClient(
             params = listOf("courseid" to courseId.toString()),
             requestSummary = "courseId=$courseId",
         )
+        val parsedRoot = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(rawJson) }.getOrNull()
+        if (parsedRoot !is kotlinx.serialization.json.JsonArray) {
+            throw IOException("Invalid course contents response from Moodle")
+        }
         return ParsedCourseContentsBundle(
             coursePage = MoodleCoursePageParsers.parseCoursePageJson(
                 rawJson = rawJson,
@@ -433,6 +437,19 @@ class MoodleMobileClient(
             ),
             requestSummary = "courseId=$courseId, userId=$userId",
         )
+        val root = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(rawJson) }.getOrNull()
+            as? kotlinx.serialization.json.JsonObject
+            ?: throw IOException("Invalid grade items response from Moodle")
+        val userGrades = root["usergrades"] as? kotlinx.serialization.json.JsonArray
+            ?: throw IOException("Missing usergrades array in Moodle grade items response")
+        val firstUser = userGrades.firstOrNull()
+        if (firstUser != null) {
+            val userObj = firstUser as? kotlinx.serialization.json.JsonObject
+                ?: throw IOException("Malformed usergrades entry in Moodle grade items response")
+            if (userObj["gradeitems"] !is kotlinx.serialization.json.JsonArray) {
+                throw IOException("Missing gradeitems array in Moodle grade items response")
+            }
+        }
         return MoodleAssignmentsGradesParsers.parseCourseGradeItemsJson(
             rawJson = rawJson,
             courseId = courseId,

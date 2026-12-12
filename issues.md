@@ -17,6 +17,9 @@ Tracked improvements and feature requests to tackle next.
 ## Background alert schedule reconciliation
 - [x] Reconcile unique periodic WorkManager jobs (announcements, watched forums, grades, and local deadline reminders) once per authenticated session via application-scoped `AlertScheduleReconciler` on startup and post-login, respecting persisted enabled flags, watched-forum scope, custom intervals, and quiet hours without rescheduling on recomposition.
 
+## Transactional course page & grades refreshes
+- [x] Validate course contents and grade item responses before DB writes, execute all Course Page/Files and Course Grades deletes, upserts, summary updates, and sync timestamps inside single Room transactions (`CoursePageRefreshWriter`, `CourseGradesRefreshWriter`), and delete stale `CourseGradeSummaryEntity` rows when a course total is no longer present.
+
 ---
 
 ## 1. Video Watchlist (Replace Unwatched Video Counts)

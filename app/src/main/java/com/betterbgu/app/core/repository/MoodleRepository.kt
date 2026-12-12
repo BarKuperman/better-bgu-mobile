@@ -733,62 +733,49 @@ class MoodleRepository(
             val fetchResult = apiClient.fetchCoursePageAndFiles(courseId)
             val nowMs = System.currentTimeMillis()
 
-            // 1) Update Course Page sections & modules (preserving cached mod_page HTML)
-            val existingPageModules = coursePageDao.getModulesByCourseOnce(courseId)
-            val sectionEntities = fetchResult.coursePage.sections.map { sec ->
-                CoursePageSectionEntity(
-                    sectionKey = sec.sectionKey,
-                    courseId = sec.courseId,
-                    sectionId = sec.sectionId,
-                    sectionNumber = sec.sectionNumber,
-                    parentSectionKey = sec.parentSectionKey,
-                    sortOrder = sec.sortOrder,
-                    name = sec.name,
-                    summaryHtml = sec.summaryHtml,
-                    lastSyncedAt = nowMs,
-                )
-            }
-            val mergedModules = CoursePageSyncRules.mergeModules(
-                remoteModules = fetchResult.coursePage.modules,
-                existingModules = existingPageModules,
-                nowMs = nowMs,
-            )
-            coursePageDao.deleteSectionsForCourse(courseId)
-            coursePageDao.deleteModulesForCourse(courseId)
-            if (sectionEntities.isNotEmpty()) {
-                coursePageDao.upsertSections(sectionEntities)
-            }
-            if (mergedModules.isNotEmpty()) {
-                coursePageDao.upsertModules(mergedModules)
-            }
-
-            // 2) Update Course Files from the exact same payload
-            val existingFiles = courseFileDao.getByCourseOnce(courseId)
-            val fileMerge = CourseFileSyncRules.mergeRemoteWithLocal(
+            CoursePageRefreshWriter.replaceAtomically(
+                store = coursePageRefreshStore,
+                courseId = courseId,
                 courseName = courseName,
-                remoteFiles = fetchResult.files,
-                existingLocal = existingFiles,
+                coursePage = fetchResult.coursePage,
+                files = fetchResult.files,
+                usedHtmlFallback = fetchResult.usedHtmlFallback,
                 nowMs = nowMs,
                 localFileExists = { path -> java.io.File(path).exists() },
             )
-            if (fileMerge.mergedEntities.isNotEmpty()) {
-                courseFileDao.upsertAll(fileMerge.mergedEntities)
-            }
-            if (fileMerge.staleRemoteIdsToDelete.isNotEmpty()) {
-                courseFileDao.deleteByIds(courseId, fileMerge.staleRemoteIdsToDelete)
-            }
-
-            recordSectionSynced(courseId, "course_page", nowMs)
-            recordSectionSynced(courseId, "files", nowMs)
-
-            CoursePageAndFilesRefreshSummary(
-                sectionCount = sectionEntities.count { it.parentSectionKey == null },
-                moduleCount = mergedModules.count { it.modName != "subsection" },
-                filesCount = fileMerge.mergedEntities.size,
-                updatedOfflineFilesCount = fileMerge.updatedOfflineCount,
-                usedHtmlFallback = fetchResult.usedHtmlFallback,
-            )
         }
+    }
+
+    private val coursePageRefreshStore = object : CoursePageRefreshStore {
+        override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+            database.withTransaction { block() }
+
+        override suspend fun getPageModulesByCourseOnce(courseId: Long): List<CoursePageModuleEntity> =
+            coursePageDao.getModulesByCourseOnce(courseId)
+
+        override suspend fun deleteSectionsForCourse(courseId: Long) =
+            coursePageDao.deleteSectionsForCourse(courseId)
+
+        override suspend fun deleteModulesForCourse(courseId: Long) =
+            coursePageDao.deleteModulesForCourse(courseId)
+
+        override suspend fun upsertSections(sections: List<CoursePageSectionEntity>) =
+            coursePageDao.upsertSections(sections)
+
+        override suspend fun upsertModules(modules: List<CoursePageModuleEntity>) =
+            coursePageDao.upsertModules(modules)
+
+        override suspend fun getFilesByCourseOnce(courseId: Long): List<CourseFileEntity> =
+            courseFileDao.getByCourseOnce(courseId)
+
+        override suspend fun upsertFiles(files: List<CourseFileEntity>) =
+            courseFileDao.upsertAll(files)
+
+        override suspend fun deleteFilesByIds(courseId: Long, ids: List<String>) =
+            courseFileDao.deleteByIds(courseId, ids)
+
+        override suspend fun recordSectionSynced(courseId: Long, sectionKey: String, syncedAtMs: Long) =
+            this@MoodleRepository.recordSectionSynced(courseId, sectionKey, syncedAtMs)
     }
 
     suspend fun refreshCourseFiles(courseId: Long): Result<CourseFilesRefreshSummary> {
@@ -1358,73 +1345,43 @@ class MoodleRepository(
     suspend fun refreshCourseGrades(courseId: Long): Result<CourseGradesRefreshSummary> = runCatching {
         val course = courseDao.getCourseById(courseId)
         val courseName = course?.fullname.orEmpty()
-        val existingItems = courseGradeDao.getItemsByCourseOnce(courseId)
-        val hasSyncedBefore = getSectionLastSyncedAt(courseId, "grades") > 0L
-
         val fetched = apiClient.fetchCourseGrades(courseId = courseId, courseName = courseName)
         val now = System.currentTimeMillis()
-        val entities = fetched.items.map { item ->
-            CourseGradeItemEntity(
-                id = item.id,
-                gradeItemId = item.gradeItemId,
-                courseId = item.courseId,
-                courseName = item.courseName.ifBlank { courseName },
-                itemName = item.itemName,
-                itemType = item.itemType,
-                itemModule = item.itemModule,
-                cmId = item.cmId,
-                categoryId = item.categoryId,
-                categoryName = item.categoryName,
-                sortOrder = item.sortOrder,
-                gradeRaw = item.gradeRaw,
-                gradeFormatted = item.gradeFormatted,
-                gradeMin = item.gradeMin,
-                gradeMax = item.gradeMax,
-                rangeFormatted = item.rangeFormatted,
-                percentageFormatted = item.percentageFormatted,
-                letterGradeFormatted = item.letterGradeFormatted,
-                weightFormatted = item.weightFormatted,
-                averageFormatted = item.averageFormatted,
-                feedbackHtml = item.feedbackHtml,
-                isHidden = item.isHidden,
-                isLocked = item.isLocked,
-                lastSyncedAt = now,
-            )
-        }
 
-        val notificationEvents = GradeDiffRules.diffCourseGrades(
-            existing = existingItems,
-            fetched = entities,
-            hasSyncedGradesBefore = hasSyncedBefore,
-            fallbackCourseName = courseName,
-        )
-
-        courseGradeDao.deleteItemsForCourse(courseId)
-        if (entities.isNotEmpty()) {
-            courseGradeDao.upsertItems(entities)
-        }
-
-        val courseTotalRow = entities.firstOrNull { it.itemType == "course" }
-        if (courseTotalRow != null) {
-            courseGradeDao.upsertSummary(
-                CourseGradeSummaryEntity(
-                    courseId = courseId,
-                    courseName = courseName.ifBlank { courseTotalRow.courseName },
-                    gradeFormatted = courseTotalRow.gradeFormatted.ifBlank { "-" },
-                    rawGrade = courseTotalRow.gradeRaw?.toString().orEmpty(),
-                    rank = null,
-                    lastSyncedAt = now,
-                ),
-            )
-        }
-
-        recordSectionSynced(courseId, "grades", now)
-        CourseGradesRefreshSummary(
-            itemCount = entities.count { it.itemType != "course" && it.itemType != "category" },
-            courseTotalFormatted = courseTotalRow?.gradeFormatted.orEmpty(),
+        CourseGradesRefreshWriter.replaceAtomically(
+            store = courseGradesRefreshStore,
+            courseId = courseId,
+            courseName = courseName,
+            fetchedItems = fetched.items,
             usedHtmlFallback = fetched.usedHtmlFallback,
-            notificationEvents = notificationEvents,
+            nowMs = now,
         )
+    }
+
+    private val courseGradesRefreshStore = object : CourseGradesRefreshStore {
+        override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+            database.withTransaction { block() }
+
+        override suspend fun getGradeItemsByCourseOnce(courseId: Long): List<CourseGradeItemEntity> =
+            courseGradeDao.getItemsByCourseOnce(courseId)
+
+        override suspend fun getSectionLastSyncedAt(courseId: Long, sectionKey: String): Long =
+            this@MoodleRepository.getSectionLastSyncedAt(courseId, sectionKey)
+
+        override suspend fun deleteItemsForCourse(courseId: Long) =
+            courseGradeDao.deleteItemsForCourse(courseId)
+
+        override suspend fun upsertItems(items: List<CourseGradeItemEntity>) =
+            courseGradeDao.upsertItems(items)
+
+        override suspend fun upsertSummary(summary: CourseGradeSummaryEntity) =
+            courseGradeDao.upsertSummary(summary)
+
+        override suspend fun deleteSummaryForCourse(courseId: Long) =
+            courseGradeDao.deleteSummaryForCourse(courseId)
+
+        override suspend fun recordSectionSynced(courseId: Long, sectionKey: String, syncedAtMs: Long) =
+            this@MoodleRepository.recordSectionSynced(courseId, sectionKey, syncedAtMs)
     }
 
     /**
