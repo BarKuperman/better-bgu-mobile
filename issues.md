@@ -8,6 +8,9 @@ Tracked improvements and feature requests to tackle next.
 ## Sign-out & offline storage cleanup
 - [x] State full sign-out consequences in Settings confirmation dialog (credentials, cookies, cached data, watch progress/watchlist/colors/mutes, active downloads, and app-private offline videos/files; exported Movies/Downloads copies kept untouched). Stop all background workers and active downloads before strict disk cleanup, clear all Room tables atomically, and run sign-out on an application-scoped coroutine so leaving Settings cannot abort cleanup mid-flight.
 
+## Auth session routing & login lifecycle
+- [x] Make `AuthSessionController.sessionState` the single source of truth for auth routing, remove the sticky `loginSucceeded` flag from `LoginViewModel`, clear transient input and dispose `LoginViewModel` on success via per-session `ViewModelStore`s (`AuthUiSessionViewModel`), dispose signed-in ViewModels on sign-out/invalidation, and keep expired sessions on `LoginScreen` across rotation and reopen until a fresh sign-in succeeds.
+
 ---
 
 ## 1. Video Watchlist (Replace Unwatched Video Counts)

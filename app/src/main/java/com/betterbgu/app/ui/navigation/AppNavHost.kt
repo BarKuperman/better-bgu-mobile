@@ -29,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,9 +43,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.betterbgu.app.core.security.AuthSessionState
 import com.betterbgu.app.ui.theme.AppMotion
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -155,43 +158,60 @@ fun AppNavHost(
     pendingDeepLink: DeepLinkRequest? = null,
     onDeepLinkConsumed: () -> Unit = {},
 ) {
-    var authResolved by remember { mutableStateOf(false) }
-    var isAuthenticated by remember { mutableStateOf(false) }
+    val authState by appContainer.authSessionController.sessionState.collectAsStateWithLifecycle()
+    val authUiSessionVm: AuthUiSessionViewModel = viewModel()
 
-    val hasCredentials by appContainer.credentialStore.hasCredentialsFlow
-        .collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(authState) {
+        authUiSessionVm.onAuthStateCommitted(authState)
+    }
 
-    LaunchedEffect(hasCredentials) {
-        if (hasCredentials != null) {
-            isAuthenticated = hasCredentials == true
-            authResolved = true
+    when (val state = authState) {
+        AuthSessionState.Loading -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+
+        is AuthSessionState.Unauthenticated -> {
+            key(state.loginSessionId) {
+                val loginOwner = remember(state.loginSessionId) {
+                    authUiSessionVm.loginStoreOwner(state.loginSessionId)
+                }
+                CompositionLocalProvider(LocalViewModelStoreOwner provides loginOwner) {
+                    val loginViewModel: LoginViewModel = viewModel(
+                        factory = LoginViewModel.Factory(appContainer.authManager),
+                    )
+                    LoginScreen(
+                        viewModel = loginViewModel,
+                        sessionExpiredMessage = state.expiredMessage,
+                    )
+                }
+            }
+        }
+
+        is AuthSessionState.Authenticated -> {
+            key(state.sessionGeneration) {
+                val authOwner = remember(state.sessionGeneration) {
+                    authUiSessionVm.authenticatedStoreOwner(state.sessionGeneration)
+                }
+                CompositionLocalProvider(LocalViewModelStoreOwner provides authOwner) {
+                    AuthenticatedNavHost(
+                        appContainer = appContainer,
+                        pendingDeepLink = pendingDeepLink,
+                        onDeepLinkConsumed = onDeepLinkConsumed,
+                    )
+                }
+            }
         }
     }
+}
 
-    LaunchedEffect(Unit) {
-        appContainer.authManager.sessionInvalidated.collect {
-            isAuthenticated = false
-        }
-    }
-
-    if (!authResolved) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        return
-    }
-
-    if (!isAuthenticated) {
-        val loginViewModel: LoginViewModel = viewModel(
-            factory = LoginViewModel.Factory(appContainer.authManager),
-        )
-        LoginScreen(
-            viewModel = loginViewModel,
-            onLoginSuccess = { isAuthenticated = true },
-        )
-        return
-    }
-
+@Composable
+private fun AuthenticatedNavHost(
+    appContainer: AppContainer,
+    pendingDeepLink: DeepLinkRequest?,
+    onDeepLinkConsumed: () -> Unit,
+) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val layoutInfo = LocalWindowLayoutInfo.current
@@ -204,9 +224,8 @@ fun AppNavHost(
         }
     }
 
-    LaunchedEffect(pendingDeepLink, isAuthenticated) {
+    LaunchedEffect(pendingDeepLink) {
         val link = pendingDeepLink ?: return@LaunchedEffect
-        if (!isAuthenticated) return@LaunchedEffect
         when (link) {
             DeepLinkRequest.OpenAllAnnouncements -> {
                 navController.navigate(Routes.allAnnouncements(tab = 0)) { launchSingleTop = true }
@@ -422,7 +441,6 @@ fun AppNavHost(
                                     viewModel = settingsVm,
                                     onOpenStorageManager = { navController.navigate(Routes.STORAGE_MANAGER) },
                                     onOpenApiErrorLogs = { navController.navigate(Routes.API_ERROR_LOGS) },
-                                    onSignedOut = { isAuthenticated = false },
                                 )
                             }
                         }

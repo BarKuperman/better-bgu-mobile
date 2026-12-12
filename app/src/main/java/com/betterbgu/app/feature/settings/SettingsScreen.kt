@@ -68,7 +68,6 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenStorageManager: () -> Unit,
     onOpenApiErrorLogs: () -> Unit,
-    onSignedOut: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
@@ -625,7 +624,7 @@ fun SettingsScreen(
                     enabled = !uiState.isSigningOut,
                     onClick = {
                         showSignOutDialog = false
-                        viewModel.signOut(onSignedOut)
+                        viewModel.signOut()
                     },
                 ) {
                     Text("Sign Out", color = MaterialTheme.colorScheme.error)

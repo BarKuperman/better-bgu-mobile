@@ -48,6 +48,9 @@ class MoodleAuthManager(
     private val _sessionInvalidated = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val sessionInvalidated: SharedFlow<String> = _sessionInvalidated.asSharedFlow()
 
+    private val _loginSucceeded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val loginSucceeded: SharedFlow<Unit> = _loginSucceeded.asSharedFlow()
+
     private val normalizedBaseUrl: String = baseUrl.trimEnd('/')
 
     suspend fun login(
@@ -63,6 +66,9 @@ class MoodleAuthManager(
                 }
                 cachedSesskey = session.sesskey
                 sessionGeneration.incrementAndGet()
+                if (saveCredentials) {
+                    _loginSucceeded.tryEmit(Unit)
+                }
                 session
             }
         }
@@ -176,6 +182,10 @@ class MoodleAuthManager(
             performLoginLocked(creds.username, creds.password)
         } catch (e: AuthenticationException) {
             if (e.isInvalidCredentials) {
+                cachedSesskey = null
+                sessionGeneration.incrementAndGet()
+                cookieJar.clear()
+                credentialProvider.clear()
                 _sessionInvalidated.tryEmit(e.message ?: "Invalid BGU credentials")
             }
             throw e

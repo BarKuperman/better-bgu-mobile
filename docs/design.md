@@ -59,6 +59,7 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
 3. **Explicit Sign-Out Confirmation & Cleanup Policy:**
    - The Settings sign-out dialog must disclose all removed local state (credentials/tokens/cookies, cached courses/grades/announcements/forums/deadlines/Zoom, watch progress/watchlist/colors/mutes, active downloads, and app-private offline videos, subtitles & course files — with live offline size / active download counts when present) and reassure users that files already exported to public `Movies/` or `Downloads/` are untouched.
    - Sign-out executes on an application-scoped coroutine (`SignOutCoordinator`) so leaving or rotating Settings never aborts cleanup, stopping all background workers before deleting files and clearing Room, and surfacing any failure via `AppSnackbarHost` while resetting the busy state.
+   - Auth routing is driven solely by `AuthSessionController.sessionState` (`Loading` / `Unauthenticated` / `Authenticated`). Login form state has no sticky success flag, clears transient input on success, and is disposed per session via `AuthUiSessionViewModel` so sign-out or session invalidation always returns to an empty `LoginScreen` (with an expired-session banner when invalidated) and never flashes previous-account screens.
 4. **Pull-to-Refresh & Stale Auto-Sync:**
    - Course sections silently refresh when opened if `lastSyncedAt` is older than 5 minutes (`CourseSectionSyncRules`), showing cached Room content immediately.
 

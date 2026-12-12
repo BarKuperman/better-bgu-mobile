@@ -250,19 +250,16 @@ class SettingsViewModel(
         snackbarEvent.value = null
     }
 
-    fun signOut(onSignedOut: () -> Unit) {
+    fun signOut() {
         if (signOutCoordinator.isSigningOut.value) return
         viewModelScope.launch {
             val result = signOutCoordinator.signOut()
-            result.fold(
-                onSuccess = { onSignedOut() },
-                onFailure = { error ->
-                    snackbarEvent.value = AppSnackbarEvent(
-                        message = error.message?.takeIf { it.isNotBlank() }
-                            ?: "Could not finish clearing offline data. Please try again.",
-                    )
-                },
-            )
+            result.onFailure { error ->
+                snackbarEvent.value = AppSnackbarEvent(
+                    message = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Could not finish clearing offline data. Please try again.",
+                )
+            }
         }
     }
 

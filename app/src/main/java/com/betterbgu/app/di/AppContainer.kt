@@ -170,6 +170,15 @@ class AppContainer(context: Context) {
         )
     }
 
+    val authSessionController: com.betterbgu.app.core.security.AuthSessionController by lazy {
+        com.betterbgu.app.core.security.AuthSessionController(
+            appScope = applicationScope,
+            hasCredentialsFlow = credentialStore.hasCredentialsFlow,
+            loginSucceededFlow = authManager.loginSucceeded,
+            sessionInvalidatedFlow = authManager.sessionInvalidated,
+        )
+    }
+
     val signOutCoordinator: com.betterbgu.app.core.security.SignOutCoordinator by lazy {
         com.betterbgu.app.core.security.SignOutCoordinator(
             appScope = applicationScope,
@@ -204,6 +213,7 @@ class AppContainer(context: Context) {
                 override suspend fun clearAuthState() {
                     mobileClient.clearCachedToken()
                     authManager.logout()
+                    authSessionController.onSignedOut()
                 }
             },
         )
