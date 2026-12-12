@@ -11,6 +11,9 @@ Tracked improvements and feature requests to tackle next.
 ## Auth session routing & login lifecycle
 - [x] Make `AuthSessionController.sessionState` the single source of truth for auth routing, remove the sticky `loginSucceeded` flag from `LoginViewModel`, clear transient input and dispose `LoginViewModel` on success via per-session `ViewModelStore`s (`AuthUiSessionViewModel`), dispose signed-in ViewModels on sign-out/invalidation, and keep expired sessions on `LoginScreen` across rotation and reopen until a fresh sign-in succeeds.
 
+## Offline lecture download validation
+- [x] Enforce streaming-only for HLS `.m3u8` sources in offline MP4 downloads, reject playlist and HTML/XML payloads before modifying or finalizing files, strictly validate HTTP `206` `Content-Range` start/end/total and received byte counts, keep valid short/interrupted ranges resumable in `.part`, and never mark incomplete files completed.
+
 ---
 
 ## 1. Video Watchlist (Replace Unwatched Video Counts)

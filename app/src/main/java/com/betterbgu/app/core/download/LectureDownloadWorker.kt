@@ -91,6 +91,13 @@ class LectureDownloadWorker(
             if (targetUrl.isBlank()) {
                 throw IOException("Could not resolve playable MP4 URL for lecture")
             }
+            if (resolved?.isStreamHls(existing.streamRole) == true ||
+                ResumableDownloader.isHlsPlaylistUrl(targetUrl)
+            ) {
+                throw InvalidVideoPayloadException(
+                    "This lecture is streaming-only (HLS). Offline download is not supported yet.",
+                )
+            }
 
             if (targetUrl != existing.sourceUrl) {
                 downloadDao.upsert(
@@ -131,6 +138,10 @@ class LectureDownloadWorker(
                         ),
                     )
                 }
+            }
+
+            if (!outcome.finalFile.exists() || outcome.finalFile.length() <= 0L) {
+                throw IOException("Downloaded video file is missing or empty")
             }
 
             // Download available authenticated WebVTT subtitle tracks as sidecar files
