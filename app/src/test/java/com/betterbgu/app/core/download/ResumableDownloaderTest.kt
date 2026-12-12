@@ -284,5 +284,239 @@ class ResumableDownloaderTest {
         assertTrue(failed)
         assertFalse(finalFile.exists())
     }
+
+    @Test
+    fun `rejects HLS playlist URL without writing or finalizing an MP4`() = runTest {
+        val partFile = File(tempFolder.root, "800_primary.mp4.part")
+        val finalFile = File(tempFolder.root, "800_primary.mp4")
+
+        var caught: Throwable? = null
+        try {
+            downloader.download(
+                url = server.url("/vod/master.m3u8?token=abc").toString(),
+                partFile = partFile,
+                finalFile = finalFile,
+            )
+        } catch (t: Throwable) {
+            caught = t
+        }
+
+        assertTrue("Expected InvalidVideoPayloadException", caught is InvalidVideoPayloadException)
+        assertEquals(0, server.requestCount)
+        assertFalse(partFile.exists())
+        assertFalse(finalFile.exists())
+    }
+
+    @Test
+    fun `rejects HLS playlist body returned with HTTP 200 and never finalizes as MP4`() = runTest {
+        val playlistBody = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:10
+            #EXTINF:10.0,
+            segment0.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(playlistBody),
+        )
+        val partFile = File(tempFolder.root, "801_primary.mp4.part")
+        val finalFile = File(tempFolder.root, "801_primary.mp4")
+
+        var caught: Throwable? = null
+        try {
+            downloader.download(
+                url = server.url("/video-redirect").toString(),
+                partFile = partFile,
+                finalFile = finalFile,
+            )
+        } catch (t: Throwable) {
+            caught = t
+        }
+
+        assertTrue("Expected InvalidVideoPayloadException", caught is InvalidVideoPayloadException)
+        assertFalse(partFile.exists())
+        assertFalse(finalFile.exists())
+    }
+
+    @Test
+    fun `rejects HTML error page returned with HTTP 200 while preserving valid partial prefix`() = runTest {
+        val validPrefix = byteArrayOf(0x00, 0x00, 0x00, 0x18, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte())
+        val partFile = File(tempFolder.root, "802_primary.mp4.part").apply {
+            writeBytes(validPrefix)
+        }
+        val finalFile = File(tempFolder.root, "802_primary.mp4")
+
+        // Case 1: HTML Content-Type header
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/html; charset=utf-8")
+                .setBody("<!DOCTYPE html><html><body>Access Denied</body></html>"),
+        )
+        // Case 2: Missing/generic Content-Type with HTML body
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("  <html><head><title>Login</title></head><body>Sign in</body></html>"),
+        )
+
+        repeat(2) {
+            var caught: Throwable? = null
+            try {
+                downloader.download(
+                    url = server.url("/lecture.mp4").toString(),
+                    partFile = partFile,
+                    finalFile = finalFile,
+                )
+            } catch (t: Throwable) {
+                caught = t
+            }
+            assertTrue("Expected InvalidVideoPayloadException", caught is InvalidVideoPayloadException)
+            assertFalse(finalFile.exists())
+            assertTrue(partFile.exists())
+            assertArrayEquals(validPrefix, partFile.readBytes())
+        }
+    }
+
+    @Test
+    fun `rejects HTTP 206 with mismatched Content-Range start offset or missing Content-Range`() = runTest {
+        val prefix = byteArrayOf(10, 20, 30)
+        val partFile = File(tempFolder.root, "803_primary.mp4.part").apply {
+            writeBytes(prefix)
+        }
+        val finalFile = File(tempFolder.root, "803_primary.mp4")
+
+        // Mismatched start offset (0 instead of 3)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .addHeader("Content-Range", "bytes 0-5/10")
+                .setBody(Buffer().write(ByteArray(6) { 99 })),
+        )
+        // Mismatched start offset (4 instead of 3)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .addHeader("Content-Range", "bytes 4-9/10")
+                .setBody(Buffer().write(ByteArray(6) { 88 })),
+        )
+        // Missing Content-Range header on 206
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setBody(Buffer().write(ByteArray(7) { 77 })),
+        )
+
+        repeat(3) {
+            var failed = false
+            try {
+                downloader.download(
+                    url = server.url("/video.mp4").toString(),
+                    partFile = partFile,
+                    finalFile = finalFile,
+                )
+            } catch (_: java.io.IOException) {
+                failed = true
+            }
+            assertTrue(failed)
+            assertFalse(finalFile.exists())
+            assertTrue(partFile.exists())
+            assertArrayEquals(prefix, partFile.readBytes())
+        }
+    }
+
+    @Test
+    fun `short valid 206 range keeps resumable partial file without finalizing, then completes on resume`() = runTest {
+        val fullPayload = byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+        val partFile = File(tempFolder.root, "804_primary.mp4.part").apply {
+            writeBytes(fullPayload.copyOfRange(0, 3))
+        }
+        val finalFile = File(tempFolder.root, "804_primary.mp4")
+
+        // First response: valid limited range bytes 3-5/10 (only 6 of 10 bytes total)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .addHeader("Content-Range", "bytes 3-5/10")
+                .setBody(Buffer().write(fullPayload.copyOfRange(3, 6))),
+        )
+
+        var caughtIncomplete: IncompleteDownloadException? = null
+        try {
+            downloader.download(
+                url = server.url("/chunked.mp4").toString(),
+                partFile = partFile,
+                finalFile = finalFile,
+            )
+        } catch (e: IncompleteDownloadException) {
+            caughtIncomplete = e
+        }
+
+        assertTrue("Expected IncompleteDownloadException for short range", caughtIncomplete != null)
+        assertEquals(6L, caughtIncomplete!!.bytesDownloaded)
+        assertEquals(10L, caughtIncomplete.totalBytes)
+        assertFalse("Incomplete file must NEVER be renamed to final MP4", finalFile.exists())
+        assertTrue("Valid partial bytes must remain resumable on disk", partFile.exists())
+        assertArrayEquals(fullPayload.copyOfRange(0, 6), partFile.readBytes())
+
+        val req1 = server.takeRequest()
+        assertEquals("bytes=3-", req1.getHeader("Range"))
+
+        // Second response: resume from byte 6 and complete bytes 6-9/10
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .addHeader("Content-Range", "bytes 6-9/10")
+                .setBody(Buffer().write(fullPayload.copyOfRange(6, 10))),
+        )
+
+        val outcome = downloader.download(
+            url = server.url("/chunked.mp4").toString(),
+            partFile = partFile,
+            finalFile = finalFile,
+        )
+
+        val req2 = server.takeRequest()
+        assertEquals("bytes=6-", req2.getHeader("Range"))
+        assertFalse(partFile.exists())
+        assertTrue(finalFile.exists())
+        assertEquals(10L, outcome.bytesDownloaded)
+        assertEquals(10L, outcome.totalBytes)
+        assertArrayEquals(fullPayload, finalFile.readBytes())
+    }
+
+    @Test
+    fun `rejects 206 with unknown total length without finalizing incomplete file`() = runTest {
+        val partFile = File(tempFolder.root, "805_primary.mp4.part").apply {
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+        val finalFile = File(tempFolder.root, "805_primary.mp4")
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .addHeader("Content-Range", "bytes 3-5/*")
+                .setBody(Buffer().write(byteArrayOf(4, 5, 6))),
+        )
+
+        var caught: Throwable? = null
+        try {
+            downloader.download(
+                url = server.url("/unknown-total.mp4").toString(),
+                partFile = partFile,
+                finalFile = finalFile,
+            )
+        } catch (t: Throwable) {
+            caught = t
+        }
+
+        assertTrue("Expected IncompleteDownloadException", caught is IncompleteDownloadException)
+        assertFalse(finalFile.exists())
+        assertTrue(partFile.exists())
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), partFile.readBytes())
+    }
 }
 

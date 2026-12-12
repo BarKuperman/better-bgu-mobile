@@ -298,6 +298,13 @@ Upstream reference: `mod/assign/externallib.php`
 - **Response:** `{ "courses": [ { "id": 68800, "fullname": "...", "assignments": [ { "id": 401, "cmid": 9101, "course": 68800, "name": "...", "intro": "<p>...</p>", "activity": "<p>...</p>", "duedate": 1765000000, "allowsubmissionsfromdate": 1764000000, "cutoffdate": 0, "grade": 100, "teamsubmission": 0, "nosubmissions": 0, "introattachments": [...] } ] } ] }`
 - **Note:** `introattachments[]` entries use `external_files` (`filename`, `fileurl` via `/webservice/pluginfile.php/`, `filesize`, `mimetype`).
 
+#### Deadline cache replacement rules
+
+- An HTTP 2xx alone does not authorize deletion. Reject invalid JSON, missing arrays, invalid or duplicate activity IDs, unexpected course IDs and warnings that cannot be tied to a requested course. Do not turn an incomplete response into an HTML retry.
+- For assignments, only a returned course with an explicit `assignments` array may replace its cache. An empty array confirms removal. An omitted course retains its data.
+- For quizzes, the result is a flat `quizzes` array. A valid list covers all requested courses except those with a course warning. A course with no visible quizzes in this response has an empty list.
+- For either endpoint, skip courses identified by a `course` warning. Record each verified course's snapshot and section sync time together. If an ordinary REST failure triggers HTML fallback, require all cached module IDs to be present before replacing rows and preserve their REST IDs.
+
 ### 3.7 `mod_assign_get_submission_status`
 Upstream reference: `mod/assign/externallib.php`
 

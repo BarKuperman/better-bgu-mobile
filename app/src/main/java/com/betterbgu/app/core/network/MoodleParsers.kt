@@ -88,10 +88,19 @@ data class ResolvedVideoSources(
     val primaryUrl: String,
     val dualUrl: String? = null,
     val isHls: Boolean = false,
+    val isDualHls: Boolean = false,
     val posterUrl: String? = null,
     val subtitles: List<SubtitleTrack> = emptyList(),
 ) {
     val isDualStream: Boolean get() = !dualUrl.isNullOrBlank()
+
+    fun isStreamHls(streamRole: String): Boolean {
+        return if (streamRole.equals("DUAL", ignoreCase = true)) {
+            isDualHls || dualUrl?.contains(".m3u8", ignoreCase = true) == true
+        } else {
+            isHls || primaryUrl.contains(".m3u8", ignoreCase = true)
+        }
+    }
 }
 
 /**
@@ -417,6 +426,7 @@ object MoodleParsers {
                     primaryUrl = primarySource.first,
                     dualUrl = secondarySource?.first,
                     isHls = primarySource.second,
+                    isDualHls = secondarySource?.second == true,
                     posterUrl = poster,
                     subtitles = subtitles,
                 )
@@ -441,6 +451,7 @@ object MoodleParsers {
                         primaryUrl = primarySource.first,
                         dualUrl = secondarySource?.first,
                         isHls = primarySource.second,
+                        isDualHls = secondarySource?.second == true,
                         posterUrl = poster,
                         subtitles = subtitles,
                     )
@@ -472,20 +483,8 @@ object MoodleParsers {
             }
         }
 
-        // Fallback: scan inline <script> tags for CloudFront MP4 or HLS m3u8 URLs
+        // Fallback: scan inline <script> tags, preferring MP4 over streaming-only HLS m3u8
         val scriptsContent = doc.select("script").joinToString("\n") { it.data() }
-        val hlsMatch = hlsM3u8Regex.find(scriptsContent)?.value
-        if (!hlsMatch.isNullOrBlank()) {
-            return ResolvedVideoSources(
-                videoId = videoId,
-                courseId = courseId,
-                title = title,
-                courseName = courseName,
-                primaryUrl = hlsMatch,
-                isHls = true,
-                subtitles = subtitles,
-            )
-        }
         val mp4Match = cloudFrontMp4Regex.find(scriptsContent)?.value
             ?: genericMp4Regex.find(scriptsContent)?.value
         if (!mp4Match.isNullOrBlank()) {
@@ -496,6 +495,18 @@ object MoodleParsers {
                 courseName = courseName,
                 primaryUrl = mp4Match,
                 isHls = false,
+                subtitles = subtitles,
+            )
+        }
+        val hlsMatch = hlsM3u8Regex.find(scriptsContent)?.value
+        if (!hlsMatch.isNullOrBlank()) {
+            return ResolvedVideoSources(
+                videoId = videoId,
+                courseId = courseId,
+                title = title,
+                courseName = courseName,
+                primaryUrl = hlsMatch,
+                isHls = true,
                 subtitles = subtitles,
             )
         }

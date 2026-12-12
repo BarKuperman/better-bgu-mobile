@@ -15,7 +15,6 @@ data class LoginUiState(
     val password: String = "",
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    val loginSucceeded: Boolean = false,
 )
 
 class LoginViewModel(
@@ -48,7 +47,8 @@ class LoginViewModel(
             val result = authManager.login(username = username, password = password, saveCredentials = true)
             result.fold(
                 onSuccess = {
-                    _uiState.update { it.copy(isLoading = false, loginSucceeded = true) }
+                    // Immediately clear transient credentials; navigation is driven solely by AuthSessionController.
+                    _uiState.value = LoginUiState()
                 },
                 onFailure = { error ->
                     _uiState.update {
@@ -60,6 +60,11 @@ class LoginViewModel(
                 },
             )
         }
+    }
+
+    override fun onCleared() {
+        _uiState.value = LoginUiState()
+        super.onCleared()
     }
 
     class Factory(private val authManager: MoodleAuthManager) : ViewModelProvider.Factory {

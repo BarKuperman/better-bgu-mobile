@@ -37,7 +37,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,18 +58,12 @@ import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 @Composable
 fun LoginScreen(
     viewModel: LoginViewModel,
-    onLoginSuccess: () -> Unit,
+    sessionExpiredMessage: String? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     var passwordVisible by remember { mutableStateOf(false) }
     val isTablet = !LocalWindowLayoutInfo.current.isCompact
-
-    LaunchedEffect(uiState.loginSucceeded) {
-        if (uiState.loginSucceeded) {
-            onLoginSuccess()
-        }
-    }
 
     Scaffold { innerPadding ->
         Box(
@@ -190,14 +183,16 @@ fun LoginScreen(
                     shape = RoundedCornerShape(14.dp),
                 )
 
-                AnimatedVisibility(visible = !uiState.errorMessage.isNullOrBlank()) {
+                val bannerMessage = uiState.errorMessage?.takeIf { it.isNotBlank() }
+                    ?: sessionExpiredMessage?.takeIf { it.isNotBlank() }
+                AnimatedVisibility(visible = bannerMessage != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = uiState.errorMessage.orEmpty(),
+                            text = bannerMessage.orEmpty(),
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(12.dp),

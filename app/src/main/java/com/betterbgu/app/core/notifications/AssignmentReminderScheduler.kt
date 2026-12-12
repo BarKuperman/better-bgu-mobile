@@ -14,7 +14,10 @@ import java.util.concurrent.TimeUnit
 class AssignmentReminderScheduler(
     private val context: Context,
 ) {
-    fun updateSchedule(enabled: Boolean) {
+    fun updateSchedule(
+        enabled: Boolean,
+        triggerImmediateCheck: Boolean = true,
+    ) {
         val wm = WorkManager.getInstance(context)
         if (!enabled) {
             wm.cancelUniqueWork(UNIQUE_PERIODIC_WORK)
@@ -28,7 +31,9 @@ class AssignmentReminderScheduler(
             ExistingPeriodicWorkPolicy.UPDATE,
             periodic,
         )
-        triggerLocalCheckNow()
+        if (triggerImmediateCheck) {
+            triggerLocalCheckNow()
+        }
     }
 
     fun triggerLocalCheckNow() {
@@ -39,6 +44,27 @@ class AssignmentReminderScheduler(
             ExistingWorkPolicy.REPLACE,
             oneTime,
         )
+    }
+
+    suspend fun cancelAndAwait(timeoutMs: Long = 3_000L) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val wm = WorkManager.getInstance(context)
+        val names = listOf(UNIQUE_PERIODIC_WORK, UNIQUE_IMMEDIATE_WORK)
+        val ops = names.map { wm.cancelUniqueWork(it) }
+        ops.forEach { op ->
+            runCatching { op.result.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val anyRunning = names.any { name ->
+                runCatching {
+                    wm.getWorkInfosForUniqueWork(name)
+                        .get(500L, TimeUnit.MILLISECONDS)
+                        .any { it.state == androidx.work.WorkInfo.State.RUNNING }
+                }.getOrDefault(false)
+            }
+            if (!anyRunning) break
+            kotlinx.coroutines.delay(50L)
+        }
     }
 
     companion object {

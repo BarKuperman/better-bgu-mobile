@@ -2,6 +2,24 @@
 
 Tracked improvements and feature requests to tackle next.
 
+## Deadline sync reliability
+- [x] Protect cached assignments, quizzes, mute settings and reminder history from incomplete Moodle responses. Skip unverified courses, preserve their last sync times and report a partial refresh. Confirmed empty results still clear stale deadlines.
+
+## Sign-out & offline storage cleanup
+- [x] State full sign-out consequences in Settings confirmation dialog (credentials, cookies, cached data, watch progress/watchlist/colors/mutes, active downloads, and app-private offline videos/files; exported Movies/Downloads copies kept untouched). Stop all background workers and active downloads before strict disk cleanup, clear all Room tables atomically, and run sign-out on an application-scoped coroutine so leaving Settings cannot abort cleanup mid-flight.
+
+## Auth session routing & login lifecycle
+- [x] Make `AuthSessionController.sessionState` the single source of truth for auth routing, remove the sticky `loginSucceeded` flag from `LoginViewModel`, clear transient input and dispose `LoginViewModel` on success via per-session `ViewModelStore`s (`AuthUiSessionViewModel`), dispose signed-in ViewModels on sign-out/invalidation, and keep expired sessions on `LoginScreen` across rotation and reopen until a fresh sign-in succeeds.
+
+## Offline lecture download validation
+- [x] Enforce streaming-only for HLS `.m3u8` sources in offline MP4 downloads, reject playlist and HTML/XML payloads before modifying or finalizing files, strictly validate HTTP `206` `Content-Range` start/end/total and received byte counts, keep valid short/interrupted ranges resumable in `.part`, and never mark incomplete files completed.
+
+## Background alert schedule reconciliation
+- [x] Reconcile unique periodic WorkManager jobs (announcements, watched forums, grades, and local deadline reminders) once per authenticated session via application-scoped `AlertScheduleReconciler` on startup and post-login, respecting persisted enabled flags, watched-forum scope, custom intervals, and quiet hours without rescheduling on recomposition.
+
+## Transactional course page & grades refreshes
+- [x] Validate course contents and grade item responses before DB writes, execute all Course Page/Files and Course Grades deletes, upserts, summary updates, and sync timestamps inside single Room transactions (`CoursePageRefreshWriter`, `CourseGradesRefreshWriter`), and delete stale `CourseGradeSummaryEntity` rows when a course total is no longer present.
+
 ---
 
 ## 1. Video Watchlist (Replace Unwatched Video Counts)

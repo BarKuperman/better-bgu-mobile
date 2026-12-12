@@ -68,7 +68,8 @@ class MoodleAssignmentsGradesParsersTest {
         val parsed = MoodleAssignmentsGradesParsers.parseAssignmentsByCoursesJson(
             rawJson = raw,
             baseUrl = "https://moodle.bgu.ac.il/moodle",
-        )
+            requestedCourseIds = listOf(68800L),
+        ).getValue(68800L)
 
         assertEquals(1, parsed.size)
         val item = parsed.first()

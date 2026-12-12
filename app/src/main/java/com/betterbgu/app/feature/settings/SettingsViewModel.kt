@@ -4,18 +4,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.ApiErrorLogEntity
+import com.betterbgu.app.core.database.DownloadStatus
+import com.betterbgu.app.core.download.DownloadCoordinator
 import com.betterbgu.app.core.network.CourseClassification
-import com.betterbgu.app.core.network.MoodleAuthManager
-import com.betterbgu.app.core.network.MoodleMobileClient
 import com.betterbgu.app.core.network.RoomApiErrorLogger
 import com.betterbgu.app.core.notifications.AnnouncementNotificationScheduler
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
+import com.betterbgu.app.core.security.SignOutCoordinator
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.core.settings.SettingsRepository
 import com.betterbgu.app.core.settings.ThemeMode
+import com.betterbgu.app.core.storage.AppStorageManager
+import com.betterbgu.app.ui.theme.AppSnackbarEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,53 +32,75 @@ data class SettingsUiState(
     val isSigningOut: Boolean = false,
     val apiErrorLogs: List<ApiErrorLogEntity> = emptyList(),
     val totalOfflineBytes: Long = 0L,
+    val activeDownloadCount: Int = 0,
+    val snackbarEvent: AppSnackbarEvent? = null,
 ) {
     val apiErrorCount: Int get() = apiErrorLogs.size
 }
 
+private data class SettingsOfflineSummary(
+    val totalOfflineBytes: Long = 0L,
+    val activeDownloadCount: Int = 0,
+)
+
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val credentialStore: CredentialStore,
-    private val authManager: MoodleAuthManager,
-    private val mobileClient: MoodleMobileClient,
     private val repository: MoodleRepository,
     private val apiErrorLogger: RoomApiErrorLogger,
     private val notificationScheduler: AnnouncementNotificationScheduler,
     private val assignmentReminderScheduler: AssignmentReminderScheduler,
-    private val courseFileManager: com.betterbgu.app.core.files.CourseFileManager,
-    private val downloadCoordinator: com.betterbgu.app.core.download.DownloadCoordinator,
-    private val storageManager: com.betterbgu.app.core.storage.AppStorageManager,
+    private val downloadCoordinator: DownloadCoordinator,
+    private val storageManager: AppStorageManager,
+    private val signOutCoordinator: SignOutCoordinator,
 ) : ViewModel() {
 
     private val username = MutableStateFlow<String?>(null)
-    private val isSigningOut = MutableStateFlow(false)
+    private val snackbarEvent = MutableStateFlow<AppSnackbarEvent?>(null)
 
-    private val offlineBytesFlow = combine(
+    private val offlineSummaryFlow = combine(
         downloadCoordinator.observeAllDownloads(),
         repository.observeDownloadedCourseFiles(),
     ) { downloads, files ->
-        storageManager.measureOverview(
+        val totalBytes = storageManager.measureOverview(
             courses = emptyList(),
             downloads = downloads,
             downloadedFiles = files,
             watchedLectureIds = emptySet(),
         ).totalOfflineBytes
+        val activeCount = downloads.count {
+            it.status == DownloadStatus.QUEUED ||
+                it.status == DownloadStatus.DOWNLOADING ||
+                it.status == DownloadStatus.PAUSED
+        }
+        SettingsOfflineSummary(
+            totalOfflineBytes = totalBytes,
+            activeDownloadCount = activeCount,
+        )
     }
 
-    val uiState: StateFlow<SettingsUiState> = combine(
+    private val baseUiStateFlow = combine(
         settingsRepository.settingsFlow,
         username,
-        isSigningOut,
+        signOutCoordinator.isSigningOut,
         apiErrorLogger.observeLogs(),
-        offlineBytesFlow,
-    ) { settings, user, signingOut, logs, offlineBytes ->
+        offlineSummaryFlow,
+    ) { settings, user, signingOut, logs, offlineSummary ->
         SettingsUiState(
             settings = settings,
             username = user,
             isSigningOut = signingOut,
             apiErrorLogs = logs,
-            totalOfflineBytes = offlineBytes,
+            totalOfflineBytes = offlineSummary.totalOfflineBytes,
+            activeDownloadCount = offlineSummary.activeDownloadCount,
         )
+    }
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        baseUiStateFlow,
+        snackbarEvent,
+    ) { base, snackbar ->
+        base.copy(snackbarEvent = snackbar)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -221,48 +246,46 @@ class SettingsViewModel(
         viewModelScope.launch { apiErrorLogger.clearAll() }
     }
 
-    fun signOut(onSignedOut: () -> Unit) {
-        if (isSigningOut.value) return
+    fun consumeSnackbarEvent() {
+        snackbarEvent.value = null
+    }
+
+    fun signOut() {
+        if (signOutCoordinator.isSigningOut.value) return
         viewModelScope.launch {
-            isSigningOut.value = true
-            notificationScheduler.cancel()
-            assignmentReminderScheduler.updateSchedule(false)
-            mobileClient.clearCachedToken()
-            authManager.logout()
-            courseFileManager.clearAllOfflineFiles()
-            repository.clearAllUserData()
-            isSigningOut.value = false
-            onSignedOut()
+            val result = signOutCoordinator.signOut()
+            result.onFailure { error ->
+                snackbarEvent.value = AppSnackbarEvent(
+                    message = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Could not finish clearing offline data. Please try again.",
+                )
+            }
         }
     }
 
     class Factory(
         private val settingsRepository: SettingsRepository,
         private val credentialStore: CredentialStore,
-        private val authManager: MoodleAuthManager,
-        private val mobileClient: MoodleMobileClient,
         private val repository: MoodleRepository,
         private val apiErrorLogger: RoomApiErrorLogger,
         private val notificationScheduler: AnnouncementNotificationScheduler,
         private val assignmentReminderScheduler: AssignmentReminderScheduler,
-        private val courseFileManager: com.betterbgu.app.core.files.CourseFileManager,
-        private val downloadCoordinator: com.betterbgu.app.core.download.DownloadCoordinator,
-        private val storageManager: com.betterbgu.app.core.storage.AppStorageManager,
+        private val downloadCoordinator: DownloadCoordinator,
+        private val storageManager: AppStorageManager,
+        private val signOutCoordinator: SignOutCoordinator,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return SettingsViewModel(
                 settingsRepository = settingsRepository,
                 credentialStore = credentialStore,
-                authManager = authManager,
-                mobileClient = mobileClient,
                 repository = repository,
                 apiErrorLogger = apiErrorLogger,
                 notificationScheduler = notificationScheduler,
                 assignmentReminderScheduler = assignmentReminderScheduler,
-                courseFileManager = courseFileManager,
                 downloadCoordinator = downloadCoordinator,
                 storageManager = storageManager,
+                signOutCoordinator = signOutCoordinator,
             ) as T
         }
     }

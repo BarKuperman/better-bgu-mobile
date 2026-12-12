@@ -630,6 +630,9 @@ interface CourseGradeDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSummary(summary: CourseGradeSummaryEntity)
 
+    @Query("DELETE FROM course_grade_summaries WHERE courseId = :courseId")
+    suspend fun deleteSummaryForCourse(courseId: Long)
+
     @Query("DELETE FROM course_grade_items")
     suspend fun clearAllItems()
 

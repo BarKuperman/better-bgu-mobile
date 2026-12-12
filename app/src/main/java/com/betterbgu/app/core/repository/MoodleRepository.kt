@@ -1,5 +1,6 @@
 package com.betterbgu.app.core.repository
 
+import androidx.room.withTransaction
 import com.betterbgu.app.core.database.AnnouncementEntity
 import com.betterbgu.app.core.database.AppDatabase
 import com.betterbgu.app.core.database.AssignmentEntity
@@ -25,6 +26,7 @@ import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.CoursePageSyncRules
+import com.betterbgu.app.core.network.IncompleteDeadlineResponse
 import com.betterbgu.app.core.network.MoodleApiClient
 import com.betterbgu.app.core.network.MoodleQuizParsers
 import com.betterbgu.app.core.network.MoodleRestException
@@ -731,62 +733,49 @@ class MoodleRepository(
             val fetchResult = apiClient.fetchCoursePageAndFiles(courseId)
             val nowMs = System.currentTimeMillis()
 
-            // 1) Update Course Page sections & modules (preserving cached mod_page HTML)
-            val existingPageModules = coursePageDao.getModulesByCourseOnce(courseId)
-            val sectionEntities = fetchResult.coursePage.sections.map { sec ->
-                CoursePageSectionEntity(
-                    sectionKey = sec.sectionKey,
-                    courseId = sec.courseId,
-                    sectionId = sec.sectionId,
-                    sectionNumber = sec.sectionNumber,
-                    parentSectionKey = sec.parentSectionKey,
-                    sortOrder = sec.sortOrder,
-                    name = sec.name,
-                    summaryHtml = sec.summaryHtml,
-                    lastSyncedAt = nowMs,
-                )
-            }
-            val mergedModules = CoursePageSyncRules.mergeModules(
-                remoteModules = fetchResult.coursePage.modules,
-                existingModules = existingPageModules,
-                nowMs = nowMs,
-            )
-            coursePageDao.deleteSectionsForCourse(courseId)
-            coursePageDao.deleteModulesForCourse(courseId)
-            if (sectionEntities.isNotEmpty()) {
-                coursePageDao.upsertSections(sectionEntities)
-            }
-            if (mergedModules.isNotEmpty()) {
-                coursePageDao.upsertModules(mergedModules)
-            }
-
-            // 2) Update Course Files from the exact same payload
-            val existingFiles = courseFileDao.getByCourseOnce(courseId)
-            val fileMerge = CourseFileSyncRules.mergeRemoteWithLocal(
+            CoursePageRefreshWriter.replaceAtomically(
+                store = coursePageRefreshStore,
+                courseId = courseId,
                 courseName = courseName,
-                remoteFiles = fetchResult.files,
-                existingLocal = existingFiles,
+                coursePage = fetchResult.coursePage,
+                files = fetchResult.files,
+                usedHtmlFallback = fetchResult.usedHtmlFallback,
                 nowMs = nowMs,
                 localFileExists = { path -> java.io.File(path).exists() },
             )
-            if (fileMerge.mergedEntities.isNotEmpty()) {
-                courseFileDao.upsertAll(fileMerge.mergedEntities)
-            }
-            if (fileMerge.staleRemoteIdsToDelete.isNotEmpty()) {
-                courseFileDao.deleteByIds(courseId, fileMerge.staleRemoteIdsToDelete)
-            }
-
-            recordSectionSynced(courseId, "course_page", nowMs)
-            recordSectionSynced(courseId, "files", nowMs)
-
-            CoursePageAndFilesRefreshSummary(
-                sectionCount = sectionEntities.count { it.parentSectionKey == null },
-                moduleCount = mergedModules.count { it.modName != "subsection" },
-                filesCount = fileMerge.mergedEntities.size,
-                updatedOfflineFilesCount = fileMerge.updatedOfflineCount,
-                usedHtmlFallback = fetchResult.usedHtmlFallback,
-            )
         }
+    }
+
+    private val coursePageRefreshStore = object : CoursePageRefreshStore {
+        override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+            database.withTransaction { block() }
+
+        override suspend fun getPageModulesByCourseOnce(courseId: Long): List<CoursePageModuleEntity> =
+            coursePageDao.getModulesByCourseOnce(courseId)
+
+        override suspend fun deleteSectionsForCourse(courseId: Long) =
+            coursePageDao.deleteSectionsForCourse(courseId)
+
+        override suspend fun deleteModulesForCourse(courseId: Long) =
+            coursePageDao.deleteModulesForCourse(courseId)
+
+        override suspend fun upsertSections(sections: List<CoursePageSectionEntity>) =
+            coursePageDao.upsertSections(sections)
+
+        override suspend fun upsertModules(modules: List<CoursePageModuleEntity>) =
+            coursePageDao.upsertModules(modules)
+
+        override suspend fun getFilesByCourseOnce(courseId: Long): List<CourseFileEntity> =
+            courseFileDao.getByCourseOnce(courseId)
+
+        override suspend fun upsertFiles(files: List<CourseFileEntity>) =
+            courseFileDao.upsertAll(files)
+
+        override suspend fun deleteFilesByIds(courseId: Long, ids: List<String>) =
+            courseFileDao.deleteByIds(courseId, ids)
+
+        override suspend fun recordSectionSynced(courseId: Long, sectionKey: String, syncedAtMs: Long) =
+            this@MoodleRepository.recordSectionSynced(courseId, sectionKey, syncedAtMs)
     }
 
     suspend fun refreshCourseFiles(courseId: Long): Result<CourseFilesRefreshSummary> {
@@ -1214,25 +1203,7 @@ class MoodleRepository(
         val courseName = course?.fullname.orEmpty()
         val fetched = apiClient.fetchCourseAssignments(courseId = courseId, courseName = courseName)
         val now = System.currentTimeMillis()
-        val existingById = assignmentDao.getByCourseOnce(courseId).associateBy { it.assignId }
-        val existingByCmId = existingById.values.filter { it.cmId > 0L }.associateBy { it.cmId }
-
-        val merged = fetched.assignments.map { parsed ->
-            val prev = existingById[parsed.assignId] ?: existingByCmId[parsed.cmId]
-            mergeAssignmentEntity(
-                parsed = parsed,
-                prev = prev,
-                fallbackCourseName = courseName,
-                nowMs = now,
-            )
-        }
-
-        if (merged.isEmpty()) {
-            assignmentDao.deleteAllForCourse(courseId)
-        } else {
-            assignmentDao.upsertAll(merged)
-            assignmentDao.deleteMissingForCourse(courseId, merged.map { it.assignId })
-        }
+        val merged = replaceCourseAssignments(courseId, courseName, fetched.assignments, now, fetched.usedHtmlFallback)
 
         if (refreshStatuses && merged.isNotEmpty()) {
             val candidates = merged.filter { item ->
@@ -1251,7 +1222,6 @@ class MoodleRepository(
             refreshAssignmentStatusesBounded(toRefresh)
         }
 
-        recordSectionSynced(courseId, "assignments", now)
         CourseAssignmentsRefreshSummary(
             totalCount = merged.size,
             usedHtmlFallback = fetched.usedHtmlFallback,
@@ -1280,38 +1250,15 @@ class MoodleRepository(
     suspend fun refreshAllAssignmentsBatch(
         courseIds: List<Long>,
         refreshOpenStatuses: Boolean = true,
-    ): Result<Int> = runCatching {
-        if (courseIds.isEmpty()) return@runCatching 0
+    ): Result<DeadlineBatchSummary> = runCatching {
+        if (courseIds.isEmpty()) return@runCatching DeadlineBatchSummary(0, 0)
         val coursesById = courseDao.getAllCoursesOnce().associateBy { it.id }
         val batch = apiClient.fetchAssignmentsBatch(courseIds)
             ?: throw IllegalStateException("Failed to fetch assignments from Moodle Mobile API")
         val now = System.currentTimeMillis()
-        val existingAll = assignmentDao.getAllOnce()
-        val existingById = existingAll.associateBy { it.assignId }
-        val existingByCmId = existingAll.filter { it.cmId > 0L }.associateBy { it.cmId }
-
-        val byCourse = batch.groupBy { it.courseId }
-        val allMerged = mutableListOf<AssignmentEntity>()
-        for (cid in courseIds) {
-            val fallbackName = coursesById[cid]?.fullname.orEmpty()
-            val remoteForCourse = byCourse[cid].orEmpty()
-            val mergedForCourse = remoteForCourse.map { parsed ->
-                val prev = existingById[parsed.assignId] ?: existingByCmId[parsed.cmId]
-                mergeAssignmentEntity(
-                    parsed = parsed,
-                    prev = prev,
-                    fallbackCourseName = fallbackName,
-                    nowMs = now,
-                )
-            }
-            if (mergedForCourse.isEmpty()) {
-                assignmentDao.deleteAllForCourse(cid)
-            } else {
-                assignmentDao.upsertAll(mergedForCourse)
-                assignmentDao.deleteMissingForCourse(cid, mergedForCourse.map { it.assignId })
-            }
-            recordSectionSynced(cid, "assignments", now)
-            allMerged += mergedForCourse
+        // A missing key is an unverified course. Never prune it or advance its sync time.
+        val allMerged = batch.flatMap { (cid, items) ->
+            replaceCourseAssignments(cid, coursesById[cid]?.fullname.orEmpty(), items, now)
         }
 
         if (refreshOpenStatuses && allMerged.isNotEmpty()) {
@@ -1330,7 +1277,36 @@ class MoodleRepository(
             ).take(12)
             refreshAssignmentStatusesBounded(statusTargets)
         }
-        allMerged.size
+        DeadlineBatchSummary(allMerged.size, courseIds.distinct().size - batch.size)
+    }
+
+    private suspend fun replaceCourseAssignments(
+        courseId: Long,
+        courseName: String,
+        items: List<ParsedAssignment>,
+        now: Long,
+        fromHtml: Boolean = false,
+    ): List<AssignmentEntity> = database.withTransaction {
+        val existing = assignmentDao.getByCourseOnce(courseId)
+        val byId = existing.associateBy { it.assignId }
+        val byModule = existing.filter { it.cmId > 0L }.associateBy { it.cmId }
+        if (fromHtml) {
+            requireHtmlCoverage(existing.map { it.cmId }, items.map { it.cmId })
+        }
+        val merged = items.map { parsed ->
+            val prev = if (fromHtml) byModule[parsed.cmId] else byId[parsed.assignId] ?: byModule[parsed.cmId]
+            // HTML provides module IDs only. Retain the REST identity and local state when available.
+            val row = if (fromHtml && prev != null) parsed.copy(assignId = prev.assignId) else parsed
+            mergeAssignmentEntity(row, prev, courseName, now)
+        }
+        if (merged.isEmpty()) {
+            assignmentDao.deleteAllForCourse(courseId)
+        } else {
+            assignmentDao.upsertAll(merged)
+            assignmentDao.deleteMissingForCourse(courseId, merged.map { it.assignId })
+        }
+        recordSectionSynced(courseId, "assignments", now)
+        merged
     }
 
     private suspend fun refreshAssignmentStatusesBounded(items: List<AssignmentEntity>) = coroutineScope {
@@ -1369,73 +1345,43 @@ class MoodleRepository(
     suspend fun refreshCourseGrades(courseId: Long): Result<CourseGradesRefreshSummary> = runCatching {
         val course = courseDao.getCourseById(courseId)
         val courseName = course?.fullname.orEmpty()
-        val existingItems = courseGradeDao.getItemsByCourseOnce(courseId)
-        val hasSyncedBefore = getSectionLastSyncedAt(courseId, "grades") > 0L
-
         val fetched = apiClient.fetchCourseGrades(courseId = courseId, courseName = courseName)
         val now = System.currentTimeMillis()
-        val entities = fetched.items.map { item ->
-            CourseGradeItemEntity(
-                id = item.id,
-                gradeItemId = item.gradeItemId,
-                courseId = item.courseId,
-                courseName = item.courseName.ifBlank { courseName },
-                itemName = item.itemName,
-                itemType = item.itemType,
-                itemModule = item.itemModule,
-                cmId = item.cmId,
-                categoryId = item.categoryId,
-                categoryName = item.categoryName,
-                sortOrder = item.sortOrder,
-                gradeRaw = item.gradeRaw,
-                gradeFormatted = item.gradeFormatted,
-                gradeMin = item.gradeMin,
-                gradeMax = item.gradeMax,
-                rangeFormatted = item.rangeFormatted,
-                percentageFormatted = item.percentageFormatted,
-                letterGradeFormatted = item.letterGradeFormatted,
-                weightFormatted = item.weightFormatted,
-                averageFormatted = item.averageFormatted,
-                feedbackHtml = item.feedbackHtml,
-                isHidden = item.isHidden,
-                isLocked = item.isLocked,
-                lastSyncedAt = now,
-            )
-        }
 
-        val notificationEvents = GradeDiffRules.diffCourseGrades(
-            existing = existingItems,
-            fetched = entities,
-            hasSyncedGradesBefore = hasSyncedBefore,
-            fallbackCourseName = courseName,
-        )
-
-        courseGradeDao.deleteItemsForCourse(courseId)
-        if (entities.isNotEmpty()) {
-            courseGradeDao.upsertItems(entities)
-        }
-
-        val courseTotalRow = entities.firstOrNull { it.itemType == "course" }
-        if (courseTotalRow != null) {
-            courseGradeDao.upsertSummary(
-                CourseGradeSummaryEntity(
-                    courseId = courseId,
-                    courseName = courseName.ifBlank { courseTotalRow.courseName },
-                    gradeFormatted = courseTotalRow.gradeFormatted.ifBlank { "-" },
-                    rawGrade = courseTotalRow.gradeRaw?.toString().orEmpty(),
-                    rank = null,
-                    lastSyncedAt = now,
-                ),
-            )
-        }
-
-        recordSectionSynced(courseId, "grades", now)
-        CourseGradesRefreshSummary(
-            itemCount = entities.count { it.itemType != "course" && it.itemType != "category" },
-            courseTotalFormatted = courseTotalRow?.gradeFormatted.orEmpty(),
+        CourseGradesRefreshWriter.replaceAtomically(
+            store = courseGradesRefreshStore,
+            courseId = courseId,
+            courseName = courseName,
+            fetchedItems = fetched.items,
             usedHtmlFallback = fetched.usedHtmlFallback,
-            notificationEvents = notificationEvents,
+            nowMs = now,
         )
+    }
+
+    private val courseGradesRefreshStore = object : CourseGradesRefreshStore {
+        override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+            database.withTransaction { block() }
+
+        override suspend fun getGradeItemsByCourseOnce(courseId: Long): List<CourseGradeItemEntity> =
+            courseGradeDao.getItemsByCourseOnce(courseId)
+
+        override suspend fun getSectionLastSyncedAt(courseId: Long, sectionKey: String): Long =
+            this@MoodleRepository.getSectionLastSyncedAt(courseId, sectionKey)
+
+        override suspend fun deleteItemsForCourse(courseId: Long) =
+            courseGradeDao.deleteItemsForCourse(courseId)
+
+        override suspend fun upsertItems(items: List<CourseGradeItemEntity>) =
+            courseGradeDao.upsertItems(items)
+
+        override suspend fun upsertSummary(summary: CourseGradeSummaryEntity) =
+            courseGradeDao.upsertSummary(summary)
+
+        override suspend fun deleteSummaryForCourse(courseId: Long) =
+            courseGradeDao.deleteSummaryForCourse(courseId)
+
+        override suspend fun recordSectionSynced(courseId: Long, sectionKey: String, syncedAtMs: Long) =
+            this@MoodleRepository.recordSectionSynced(courseId, sectionKey, syncedAtMs)
     }
 
     /**
@@ -1598,25 +1544,7 @@ class MoodleRepository(
         val courseName = course?.fullname.orEmpty()
         val fetched = apiClient.fetchCourseQuizzes(courseId = courseId, courseName = courseName)
         val now = System.currentTimeMillis()
-        val existingById = quizDao.getByCourseOnce(courseId).associateBy { it.quizId }
-        val existingByCmId = existingById.values.filter { it.cmId > 0L }.associateBy { it.cmId }
-
-        val merged = fetched.quizzes.map { parsed ->
-            val prev = existingById[parsed.quizId] ?: existingByCmId[parsed.cmId]
-            mergeQuizEntity(
-                parsed = parsed,
-                prev = prev,
-                fallbackCourseName = courseName,
-                nowMs = now,
-            )
-        }
-
-        if (merged.isEmpty()) {
-            quizDao.deleteAllForCourse(courseId)
-        } else {
-            quizDao.upsertAll(merged)
-            quizDao.deleteMissingForCourse(courseId, merged.map { it.quizId })
-        }
+        val merged = replaceCourseQuizzes(courseId, courseName, fetched.quizzes, now, fetched.usedHtmlFallback)
 
         if (refreshStatuses && merged.isNotEmpty()) {
             val candidates = merged.filter { item ->
@@ -1638,7 +1566,6 @@ class MoodleRepository(
             refreshQuizStatusesBounded(toRefresh)
         }
 
-        recordSectionSynced(courseId, "quizzes", now)
         CourseQuizzesRefreshSummary(
             totalCount = merged.size,
             usedHtmlFallback = fetched.usedHtmlFallback,
@@ -1651,39 +1578,16 @@ class MoodleRepository(
     suspend fun refreshAllQuizzesBatch(
         courseIds: List<Long>,
         refreshOpenStatuses: Boolean = true,
-    ): Result<Int> = runCatching {
-        if (courseIds.isEmpty()) return@runCatching 0
+    ): Result<DeadlineBatchSummary> = runCatching {
+        if (courseIds.isEmpty()) return@runCatching DeadlineBatchSummary(0, 0)
         val coursesById = courseDao.getAllCoursesOnce().associateBy { it.id }
         val courseNamesById = coursesById.mapValues { it.value.fullname }
         val batch = apiClient.fetchQuizzesBatch(courseIds, courseNamesById)
             ?: throw IllegalStateException("Failed to fetch quizzes from Moodle Mobile API")
         val now = System.currentTimeMillis()
-        val existingAll = quizDao.getAllOnce()
-        val existingById = existingAll.associateBy { it.quizId }
-        val existingByCmId = existingAll.filter { it.cmId > 0L }.associateBy { it.cmId }
-
-        val byCourse = batch.groupBy { it.courseId }
-        val allMerged = mutableListOf<QuizEntity>()
-        for (cid in courseIds) {
-            val fallbackName = coursesById[cid]?.fullname.orEmpty()
-            val remoteForCourse = byCourse[cid].orEmpty()
-            val mergedForCourse = remoteForCourse.map { parsed ->
-                val prev = existingById[parsed.quizId] ?: existingByCmId[parsed.cmId]
-                mergeQuizEntity(
-                    parsed = parsed,
-                    prev = prev,
-                    fallbackCourseName = fallbackName,
-                    nowMs = now,
-                )
-            }
-            if (mergedForCourse.isEmpty()) {
-                quizDao.deleteAllForCourse(cid)
-            } else {
-                quizDao.upsertAll(mergedForCourse)
-                quizDao.deleteMissingForCourse(cid, mergedForCourse.map { it.quizId })
-            }
-            recordSectionSynced(cid, "quizzes", now)
-            allMerged += mergedForCourse
+        // A missing key is an unverified course. Never prune it or advance its sync time.
+        val allMerged = batch.flatMap { (cid, items) ->
+            replaceCourseQuizzes(cid, coursesById[cid]?.fullname.orEmpty(), items, now)
         }
 
         if (refreshOpenStatuses && allMerged.isNotEmpty()) {
@@ -1700,7 +1604,40 @@ class MoodleRepository(
             ).take(10)
             refreshQuizStatusesBounded(statusTargets)
         }
-        allMerged.size
+        DeadlineBatchSummary(allMerged.size, courseIds.distinct().size - batch.size)
+    }
+
+    private suspend fun replaceCourseQuizzes(
+        courseId: Long,
+        courseName: String,
+        items: List<ParsedQuiz>,
+        now: Long,
+        fromHtml: Boolean = false,
+    ): List<QuizEntity> = database.withTransaction {
+        val existing = quizDao.getByCourseOnce(courseId)
+        val byId = existing.associateBy { it.quizId }
+        val byModule = existing.filter { it.cmId > 0L }.associateBy { it.cmId }
+        if (fromHtml) {
+            requireHtmlCoverage(existing.map { it.cmId }, items.map { it.cmId })
+        }
+        val merged = items.map { parsed ->
+            val prev = if (fromHtml) byModule[parsed.cmId] else byId[parsed.quizId] ?: byModule[parsed.cmId]
+            // A new HTML placeholder uses a module ID, which can collide with a real quiz ID.
+            if (fromHtml && prev == null && quizDao.getById(parsed.quizId) != null) {
+                throw IncompleteDeadlineResponse()
+            }
+            // HTML provides module IDs only. Retain the REST identity and local state when available.
+            val row = if (fromHtml && prev != null) parsed.copy(quizId = prev.quizId) else parsed
+            mergeQuizEntity(row, prev, courseName, now)
+        }
+        if (merged.isEmpty()) {
+            quizDao.deleteAllForCourse(courseId)
+        } else {
+            quizDao.upsertAll(merged)
+            quizDao.deleteMissingForCourse(courseId, merged.map { it.quizId })
+        }
+        recordSectionSynced(courseId, "quizzes", now)
+        merged
     }
 
     /**
@@ -2096,28 +2033,41 @@ class MoodleRepository(
     }
 
     suspend fun clearAllUserData() {
-        courseDao.clearAll()
-        lectureDao.clearAll()
-        watchProgressDao.clearAll()
-        downloadDao.clearAll()
-        announcementDao.clearAll()
-        courseFileDao.clearAll()
-        courseForumDao.clearAll()
-        forumDiscussionDao.clearAll()
-        assignmentDao.clearAll()
-        courseGradeDao.clearAllItems()
-        courseGradeDao.clearAllSummaries()
-        watchlistDao.clearAll()
-        courseSectionSyncDao.clearAll()
-        coursePageDao.clearAllSections()
-        coursePageDao.clearAllModules()
-        quizDao.clearAll()
-        quizDao.clearAllAttemptDetails()
-        zoomMeetingDao.clearAll()
+        database.withTransaction {
+            courseDao.clearAll()
+            lectureDao.clearAll()
+            watchProgressDao.clearAll()
+            downloadDao.clearAll()
+            announcementDao.clearAll()
+            database.apiErrorLogDao().clearAll()
+            courseFileDao.clearAll()
+            courseForumDao.clearAll()
+            forumDiscussionDao.clearAll()
+            assignmentDao.clearAll()
+            courseGradeDao.clearAllItems()
+            courseGradeDao.clearAllSummaries()
+            watchlistDao.clearAll()
+            courseSectionSyncDao.clearAll()
+            coursePageDao.clearAllSections()
+            coursePageDao.clearAllModules()
+            quizDao.clearAll()
+            quizDao.clearAllAttemptDetails()
+            zoomMeetingDao.clearAll()
+        }
     }
 
     companion object {
         const val FORUM_PAGE_SIZE = 25
+    }
+}
+
+data class DeadlineBatchSummary(val itemCount: Int, val skippedCourses: Int)
+
+/** Course HTML may omit hidden sections. Never use a partial page as evidence of removal. */
+internal fun requireHtmlCoverage(cachedModuleIds: List<Long>, fetchedModuleIds: List<Long>) {
+    val visible = fetchedModuleIds.toSet()
+    if (visible.size != fetchedModuleIds.size || visible.any { it <= 0 } || !visible.containsAll(cachedModuleIds)) {
+        throw IncompleteDeadlineResponse()
     }
 }
 

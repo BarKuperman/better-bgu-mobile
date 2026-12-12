@@ -289,6 +289,10 @@ class MoodleMobileClient(
             params = listOf("courseid" to courseId.toString()),
             requestSummary = "courseId=$courseId",
         )
+        val parsedRoot = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(rawJson) }.getOrNull()
+        if (parsedRoot !is kotlinx.serialization.json.JsonArray) {
+            throw IOException("Invalid course contents response from Moodle")
+        }
         return ParsedCourseContentsBundle(
             coursePage = MoodleCoursePageParsers.parseCoursePageJson(
                 rawJson = rawJson,
@@ -388,7 +392,7 @@ class MoodleMobileClient(
     /**
      * Fetches all assignments across one or more courses in 1 batch JSON request (`mod_assign_get_assignments`).
      */
-    suspend fun getAssignmentsByCourses(courseIds: List<Long>): List<ParsedAssignment> {
+    suspend fun getAssignmentsByCourses(courseIds: List<Long>): Map<Long, List<ParsedAssignment>> {
         val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
         val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
         val rawJson = callRestFunction(
@@ -398,6 +402,7 @@ class MoodleMobileClient(
         )
         return MoodleAssignmentsGradesParsers.parseAssignmentsByCoursesJson(
             rawJson = rawJson,
+            requestedCourseIds = courseIds,
             baseUrl = normalizedBaseUrl,
         )
     }
@@ -432,6 +437,19 @@ class MoodleMobileClient(
             ),
             requestSummary = "courseId=$courseId, userId=$userId",
         )
+        val root = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(rawJson) }.getOrNull()
+            as? kotlinx.serialization.json.JsonObject
+            ?: throw IOException("Invalid grade items response from Moodle")
+        val userGrades = root["usergrades"] as? kotlinx.serialization.json.JsonArray
+            ?: throw IOException("Missing usergrades array in Moodle grade items response")
+        val firstUser = userGrades.firstOrNull()
+        if (firstUser != null) {
+            val userObj = firstUser as? kotlinx.serialization.json.JsonObject
+                ?: throw IOException("Malformed usergrades entry in Moodle grade items response")
+            if (userObj["gradeitems"] !is kotlinx.serialization.json.JsonArray) {
+                throw IOException("Missing gradeitems array in Moodle grade items response")
+            }
+        }
         return MoodleAssignmentsGradesParsers.parseCourseGradeItemsJson(
             rawJson = rawJson,
             courseId = courseId,
@@ -457,7 +475,7 @@ class MoodleMobileClient(
     suspend fun getQuizzesByCourses(
         courseIds: List<Long>,
         courseNamesById: Map<Long, String> = emptyMap(),
-    ): List<ParsedQuiz> {
+    ): Map<Long, List<ParsedQuiz>> {
         val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
         val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
         val rawJson = callRestFunction(
@@ -467,6 +485,7 @@ class MoodleMobileClient(
         )
         return MoodleQuizParsers.parseQuizzesByCoursesJson(
             rawJson = rawJson,
+            requestedCourseIds = courseIds,
             baseUrl = normalizedBaseUrl,
             courseNamesById = courseNamesById,
         )

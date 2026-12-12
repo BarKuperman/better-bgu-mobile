@@ -135,12 +135,16 @@ class StorageManagerViewModel(
         val bytesToFree = uiState.value.overview.totalOfflineBytes
         viewModelScope.launch {
             _ui.update { it.copy(isCleaning = true) }
-            storageManager.deleteAllOfflineDownloads()
+            val result = runCatching { storageManager.deleteAllOfflineDownloads() }
+            val msg = result.fold(
+                onSuccess = { "Deleted all offline downloads · Freed ${formatStorageBytes(bytesToFree)}" },
+                onFailure = { err -> err.message ?: "Could not delete all offline downloads" },
+            )
             _ui.update {
                 it.copy(
                     isCleaning = false,
                     refreshTick = it.refreshTick + 1,
-                    snackbarEvent = AppSnackbarEvent("Deleted all offline downloads · Freed ${formatStorageBytes(bytesToFree)}"),
+                    snackbarEvent = AppSnackbarEvent(msg),
                 )
             }
         }

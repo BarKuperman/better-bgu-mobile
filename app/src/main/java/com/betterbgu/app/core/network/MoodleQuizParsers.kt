@@ -150,18 +150,21 @@ object MoodleQuizParsers {
         rawJson: String,
         baseUrl: String,
         courseNamesById: Map<Long, String> = emptyMap(),
-    ): List<ParsedQuiz> {
-        val root = runCatching { json.parseToJsonElement(rawJson).jsonObject }.getOrNull()
-            ?: return emptyList()
-        val quizzesArr = root["quizzes"] as? JsonArray ?: return emptyList()
+        requestedCourseIds: List<Long>,
+    ): Map<Long, List<ParsedQuiz>> {
+        val response = DeadlineResponse(rawJson, "quizzes", requestedCourseIds)
         val normalizedBase = baseUrl.trimEnd('/')
-
-        val result = mutableListOf<ParsedQuiz>()
-        for (el in quizzesArr) {
-            val obj = el as? JsonObject ?: continue
-            val quizId = obj.longField("id") ?: continue
+        // This endpoint returns one flat array, including no rows for a course with no quizzes.
+        val byCourse = response.eligibleCourses.associateWith { mutableListOf<ParsedQuiz>() }
+        val seenIds = mutableSetOf<Long>()
+        for (el in response.rows) {
+            val obj = el as? JsonObject ?: throw IncompleteDeadlineResponse()
+            val courseId = obj.deadlineId("course")
+            if (courseId !in requestedCourseIds) throw IncompleteDeadlineResponse()
+            val result = byCourse[courseId] ?: continue
+            val quizId = obj.deadlineId("id")
+            if (!seenIds.add(quizId)) throw IncompleteDeadlineResponse()
             val cmId = obj.longField("coursemodule") ?: 0L
-            val courseId = obj.longField("course") ?: 0L
             val visible = obj.intField("visible") ?: 1
             if (visible == 0) continue
 
@@ -208,7 +211,7 @@ object MoodleQuizParsers {
                 quizUrl = quizUrl,
             )
         }
-        return result
+        return byCourse
     }
 
     /**

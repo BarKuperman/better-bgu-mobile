@@ -100,4 +100,28 @@ class AnnouncementNotificationScheduler(
         workManager.cancelUniqueWork(AnnouncementSyncWorker.FORUM_WORK_NAME)
         workManager.cancelUniqueWork(AnnouncementSyncWorker.GRADE_WORK_NAME)
     }
+
+    suspend fun cancelAndAwait(timeoutMs: Long = 3_000L) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val names = listOf(
+            AnnouncementSyncWorker.WORK_NAME,
+            AnnouncementSyncWorker.FORUM_WORK_NAME,
+            AnnouncementSyncWorker.GRADE_WORK_NAME,
+        )
+        val ops = names.map { workManager.cancelUniqueWork(it) }
+        ops.forEach { op ->
+            runCatching { op.result.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val anyRunning = names.any { name ->
+                runCatching {
+                    workManager.getWorkInfosForUniqueWork(name)
+                        .get(500L, TimeUnit.MILLISECONDS)
+                        .any { it.state == androidx.work.WorkInfo.State.RUNNING }
+                }.getOrDefault(false)
+            }
+            if (!anyRunning) break
+            kotlinx.coroutines.delay(50L)
+        }
+    }
 }

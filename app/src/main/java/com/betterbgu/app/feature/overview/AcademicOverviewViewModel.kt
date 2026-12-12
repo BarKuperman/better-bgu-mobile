@@ -370,13 +370,22 @@ class AcademicOverviewViewModel(
             if (settingsRepository.currentSettings().assignmentRemindersEnabled) {
                 reminderScheduler.triggerLocalCheckNow()
             }
-            val aCount = assignRes.getOrDefault(0)
-            val qCount = quizRes.getOrDefault(0)
+            val assignments = assignRes.getOrNull()
+            val quizzes = quizRes.getOrNull()
+            if (assignments == null || quizzes == null || assignments.skippedCourses > 0 || quizzes.skippedCourses > 0) {
+                _ui.update {
+                    it.copy(
+                        isRefreshingDeadlines = false,
+                        errorMessage = "Some deadlines could not be refreshed. Cached items were kept.",
+                    )
+                }
+                return@launch
+            }
             _ui.update {
                 it.copy(
                     isRefreshingDeadlines = false,
                     snackbarEvent = AppSnackbarEvent(
-                        "Synced $aCount assignment(s) & $qCount quiz(zes) across ${targetIds.size} course(s)",
+                        "Synced ${assignments.itemCount} assignment(s) & ${quizzes.itemCount} quiz(zes) across ${targetIds.size} course(s)",
                     ),
                 )
             }

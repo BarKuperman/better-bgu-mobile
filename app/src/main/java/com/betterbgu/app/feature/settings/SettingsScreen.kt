@@ -68,14 +68,21 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenStorageManager: () -> Unit,
     onOpenApiErrorLogs: () -> Unit,
-    onSignedOut: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     var showSignOutDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+
+    com.betterbgu.app.ui.theme.AppSnackbarEffect(
+        event = uiState.snackbarEvent,
+        onConsumed = viewModel::consumeSnackbarEvent,
+        hostState = snackbarHostState,
+    )
 
     Scaffold(
         contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
+        snackbarHost = { com.betterbgu.app.ui.theme.AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Settings", fontWeight = FontWeight.Bold) },
@@ -574,23 +581,60 @@ fun SettingsScreen(
 
     if (showSignOutDialog) {
         AlertDialog(
-            onDismissRequest = { showSignOutDialog = false },
+            onDismissRequest = { if (!uiState.isSigningOut) showSignOutDialog = false },
             title = { Text("Sign out of Better BGU?") },
             text = {
-                Text("This clears your encrypted Moodle credentials, session cookies, and cached course list from this device.")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Signing out removes all account data and app-private downloads from this device:")
+                    Text(
+                        text = buildString {
+                            append("• Encrypted credentials, mobile token, and Moodle session cookies\n")
+                            append("• Cached courses, grades, announcements, forums, assignments, quizzes, and Zoom links\n")
+                            append("• Watch progress, watchlist, course accent colors, and muted deadlines\n")
+                            append("• Active downloads and all app-private offline videos, subtitles, and course files")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (uiState.totalOfflineBytes > 0L || uiState.activeDownloadCount > 0) {
+                        val summaryParts = buildList {
+                            if (uiState.totalOfflineBytes > 0L) {
+                                add("${com.betterbgu.app.core.storage.formatStorageBytes(uiState.totalOfflineBytes)} of offline videos & files will be deleted")
+                            }
+                            if (uiState.activeDownloadCount > 0) {
+                                val count = uiState.activeDownloadCount
+                                add("$count queued or active download${if (count == 1) "" else "s"} will be cancelled")
+                            }
+                        }
+                        Text(
+                            text = summaryParts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Text(
+                        text = "Files you already exported to your device's Movies or Downloads folders will not be removed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !uiState.isSigningOut,
                     onClick = {
                         showSignOutDialog = false
-                        viewModel.signOut(onSignedOut)
+                        viewModel.signOut()
                     },
                 ) {
                     Text("Sign Out", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) {
+                TextButton(
+                    enabled = !uiState.isSigningOut,
+                    onClick = { showSignOutDialog = false },
+                ) {
                     Text("Cancel")
                 }
             },

@@ -159,4 +159,92 @@ class AppContainer(context: Context) {
             courseFileManager = courseFileManager,
         )
     }
+
+    /**
+     * Application-lifetime scope for operations (such as sign-out cleanup) that must run to
+     * completion even after the originating screen or ViewModel leaves composition.
+     */
+    val applicationScope: kotlinx.coroutines.CoroutineScope by lazy {
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+        )
+    }
+
+    val authSessionController: com.betterbgu.app.core.security.AuthSessionController by lazy {
+        com.betterbgu.app.core.security.AuthSessionController(
+            appScope = applicationScope,
+            hasCredentialsFlow = credentialStore.hasCredentialsFlow,
+            loginSucceededFlow = authManager.loginSucceeded,
+            sessionInvalidatedFlow = authManager.sessionInvalidated,
+        )
+    }
+
+    val alertScheduleReconciler: com.betterbgu.app.core.notifications.AlertScheduleReconciler by lazy {
+        com.betterbgu.app.core.notifications.AlertScheduleReconciler(
+            appScope = applicationScope,
+            sessionStateFlow = authSessionController.sessionState,
+            readSettings = { settingsRepository.currentSettings() },
+            hasWatchedForumsOrThreads = { repository.hasWatchedForumsOrThreads() },
+            target = object : com.betterbgu.app.core.notifications.AlertScheduleTarget {
+                override fun syncAnnouncementsSchedule(enabled: Boolean, intervalMinutes: Long) {
+                    announcementNotificationScheduler.syncAnnouncementsSchedule(enabled, intervalMinutes)
+                }
+
+                override fun syncForumsSchedule(enabled: Boolean, intervalMinutes: Long) {
+                    announcementNotificationScheduler.syncForumsSchedule(enabled, intervalMinutes)
+                }
+
+                override fun syncGradesSchedule(enabled: Boolean, intervalMinutes: Long) {
+                    announcementNotificationScheduler.syncGradesSchedule(enabled, intervalMinutes)
+                }
+
+                override fun syncAssignmentRemindersSchedule(enabled: Boolean) {
+                    assignmentReminderScheduler.updateSchedule(
+                        enabled = enabled,
+                        triggerImmediateCheck = false,
+                    )
+                }
+            },
+        )
+    }
+
+    val signOutCoordinator: com.betterbgu.app.core.security.SignOutCoordinator by lazy {
+        com.betterbgu.app.core.security.SignOutCoordinator(
+            appScope = applicationScope,
+            actions = object : com.betterbgu.app.core.security.SignOutActions {
+                override suspend fun stopBackgroundWork() {
+                    val cancelInFlightNetwork = {
+                        httpClient.dispatcher.cancelAll()
+                        imageHttpClient.dispatcher.cancelAll()
+                    }
+                    announcementNotificationScheduler.cancelAndAwait()
+                    assignmentReminderScheduler.cancelAndAwait()
+                    downloadCoordinator.cancelAllDownloads(onBeforeAwait = cancelInFlightNetwork)
+                    courseFileManager.cancelAllActiveDownloads()
+                    cancelInFlightNetwork()
+                }
+
+                override suspend fun clearAppPrivateOfflineStorage() {
+                    downloadCoordinator.deleteAllDownloads()
+                    courseFileManager.clearAllOfflineFiles()
+                    storageManager.clearTemporaryCache()
+                    runCatching {
+                        val imageLoader = coil3.SingletonImageLoader.get(appContext)
+                        imageLoader.memoryCache?.clear()
+                        imageLoader.diskCache?.clear()
+                    }
+                }
+
+                override suspend fun clearDatabase() {
+                    repository.clearAllUserData()
+                }
+
+                override suspend fun clearAuthState() {
+                    mobileClient.clearCachedToken()
+                    authManager.logout()
+                    authSessionController.onSignedOut()
+                }
+            },
+        )
+    }
 }

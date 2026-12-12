@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -271,12 +272,21 @@ class MoodleAuthManagerTest {
             baseUrl = server.url("/moodle").toString(),
         )
 
+        val invalidatedReasons = mutableListOf<String>()
+        val collectJob = launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+            authManager.sessionInvalidated.collect { invalidatedReasons += it }
+        }
         val result = authManager.ensureSession()
+        collectJob.cancel()
+
         assertTrue(result.isFailure)
         val ex = result.exceptionOrNull()
         assertTrue(ex is AuthenticationException)
         assertTrue((ex as AuthenticationException).isInvalidCredentials)
         assertTrue(ex.message.orEmpty().contains("Invalid login"))
         assertEquals(1, loginPostCount.get())
+        assertEquals(null, creds.getCredentials())
+        assertEquals(1, invalidatedReasons.size)
+        assertTrue(invalidatedReasons.first().contains("Invalid login"))
     }
 }
