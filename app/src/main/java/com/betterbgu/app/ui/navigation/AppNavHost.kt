@@ -409,15 +409,13 @@ fun AppNavHost(
                                     factory = SettingsViewModel.Factory(
                                         settingsRepository = appContainer.settingsRepository,
                                         credentialStore = appContainer.credentialStore,
-                                        authManager = appContainer.authManager,
-                                        mobileClient = appContainer.mobileClient,
                                         repository = appContainer.repository,
                                         apiErrorLogger = appContainer.apiErrorLogger,
                                         notificationScheduler = appContainer.announcementNotificationScheduler,
                                         assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
-                                        courseFileManager = appContainer.courseFileManager,
                                         downloadCoordinator = appContainer.downloadCoordinator,
                                         storageManager = appContainer.storageManager,
+                                        signOutCoordinator = appContainer.signOutCoordinator,
                                     ),
                                 )
                                 SettingsScreen(
@@ -1092,15 +1090,13 @@ fun AppNavHost(
                     factory = SettingsViewModel.Factory(
                         settingsRepository = appContainer.settingsRepository,
                         credentialStore = appContainer.credentialStore,
-                        authManager = appContainer.authManager,
-                        mobileClient = appContainer.mobileClient,
                         repository = appContainer.repository,
                         apiErrorLogger = appContainer.apiErrorLogger,
                         notificationScheduler = appContainer.announcementNotificationScheduler,
                         assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
-                        courseFileManager = appContainer.courseFileManager,
                         downloadCoordinator = appContainer.downloadCoordinator,
                         storageManager = appContainer.storageManager,
+                        signOutCoordinator = appContainer.signOutCoordinator,
                     ),
                 )
                 val uiState by settingsVm.uiState.collectAsStateWithLifecycle()

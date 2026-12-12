@@ -243,21 +243,80 @@ class DownloadCoordinator(
         return targets.size
     }
 
-    suspend fun deleteAllDownloads() {
+    suspend fun cancelAllDownloads(
+        onBeforeAwait: () -> Unit = {},
+        timeoutMs: Long = 5_000L,
+    ) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val all = downloadDao.getAllDownloadsOnce()
+        val now = System.currentTimeMillis()
         for (entry in all) {
-            workManager.cancelUniqueWork(LectureDownloadWorker.workName(entry.downloadKey))
+            if (entry.status != DownloadStatus.COMPLETED && entry.status != DownloadStatus.CANCELED) {
+                downloadDao.updateStatus(
+                    downloadKey = entry.downloadKey,
+                    status = DownloadStatus.CANCELED,
+                    errorMessage = null,
+                    updatedAt = now,
+                )
+            }
         }
+        val uniqueWorkNames = all.map { LectureDownloadWorker.workName(it.downloadKey) }.distinct()
+        val ops = buildList {
+            add(workManager.cancelAllWorkByTag(LectureDownloadWorker.WORK_TAG))
+            uniqueWorkNames.forEach { name -> add(workManager.cancelUniqueWork(name)) }
+        }
+        ops.forEach { op ->
+            runCatching { op.result.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        }
+        onBeforeAwait()
+
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (!hasRunningDownloadWork(uniqueWorkNames)) {
+                return@withContext
+            }
+            kotlinx.coroutines.delay(50L)
+        }
+        if (hasRunningDownloadWork(uniqueWorkNames)) {
+            throw java.io.IOException("Active video downloads are still stopping. Please try again.")
+        }
+    }
+
+    suspend fun deleteAllDownloads(
+        onBeforeAwait: () -> Unit = {},
+    ) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        cancelAllDownloads(onBeforeAwait = onBeforeAwait)
         val rootDir = DownloadPaths.rootDir(context)
         if (rootDir.exists()) {
-            runCatching { rootDir.deleteRecursively() }
+            com.betterbgu.app.core.security.DirectoryCleaner.clearDirectory(
+                directory = rootDir,
+                keepTopLevelNames = setOf(".nomedia"),
+                deleteDirectoryItself = false,
+            )
         }
         DownloadPaths.ensureNomedia(context)
         downloadDao.clearAll()
     }
 
+    private fun hasRunningDownloadWork(uniqueWorkNames: List<String>): Boolean {
+        val tagRunning = runCatching {
+            workManager.getWorkInfosByTag(LectureDownloadWorker.WORK_TAG)
+                .get(500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .any { it.state == androidx.work.WorkInfo.State.RUNNING }
+        }.getOrDefault(false)
+        if (tagRunning) return true
+
+        return uniqueWorkNames.any { name ->
+            runCatching {
+                workManager.getWorkInfosForUniqueWork(name)
+                    .get(500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .any { it.state == androidx.work.WorkInfo.State.RUNNING }
+            }.getOrDefault(false)
+        }
+    }
+
     private fun buildWorkRequest(downloadKey: String, allowMetered: Boolean) =
         OneTimeWorkRequestBuilder<LectureDownloadWorker>()
+            .addTag(LectureDownloadWorker.WORK_TAG)
             .setInputData(workDataOf(LectureDownloadWorker.KEY_DOWNLOAD_KEY to downloadKey))
             .setConstraints(
                 Constraints.Builder()

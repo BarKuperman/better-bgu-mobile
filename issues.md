@@ -5,6 +5,9 @@ Tracked improvements and feature requests to tackle next.
 ## Deadline sync reliability
 - [x] Protect cached assignments, quizzes, mute settings and reminder history from incomplete Moodle responses. Skip unverified courses, preserve their last sync times and report a partial refresh. Confirmed empty results still clear stale deadlines.
 
+## Sign-out & offline storage cleanup
+- [x] State full sign-out consequences in Settings confirmation dialog (credentials, cookies, cached data, watch progress/watchlist/colors/mutes, active downloads, and app-private offline videos/files; exported Movies/Downloads copies kept untouched). Stop all background workers and active downloads before strict disk cleanup, clear all Room tables atomically, and run sign-out on an application-scoped coroutine so leaving Settings cannot abort cleanup mid-flight.
+
 ---
 
 ## 1. Video Watchlist (Replace Unwatched Video Counts)

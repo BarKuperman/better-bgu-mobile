@@ -290,6 +290,7 @@ class LectureDownloadWorker(
     companion object {
         const val KEY_DOWNLOAD_KEY = "download_key"
         const val DOWNLOAD_NOTIFICATION_CHANNEL_ID = "better_bgu_downloads"
+        const val WORK_TAG = "better_bgu_lecture_download"
         private const val NOTIFICATION_BASE_ID = 4100
 
         fun workName(downloadKey: String): String = "download_$downloadKey"

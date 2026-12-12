@@ -2076,24 +2076,27 @@ class MoodleRepository(
     }
 
     suspend fun clearAllUserData() {
-        courseDao.clearAll()
-        lectureDao.clearAll()
-        watchProgressDao.clearAll()
-        downloadDao.clearAll()
-        announcementDao.clearAll()
-        courseFileDao.clearAll()
-        courseForumDao.clearAll()
-        forumDiscussionDao.clearAll()
-        assignmentDao.clearAll()
-        courseGradeDao.clearAllItems()
-        courseGradeDao.clearAllSummaries()
-        watchlistDao.clearAll()
-        courseSectionSyncDao.clearAll()
-        coursePageDao.clearAllSections()
-        coursePageDao.clearAllModules()
-        quizDao.clearAll()
-        quizDao.clearAllAttemptDetails()
-        zoomMeetingDao.clearAll()
+        database.withTransaction {
+            courseDao.clearAll()
+            lectureDao.clearAll()
+            watchProgressDao.clearAll()
+            downloadDao.clearAll()
+            announcementDao.clearAll()
+            database.apiErrorLogDao().clearAll()
+            courseFileDao.clearAll()
+            courseForumDao.clearAll()
+            forumDiscussionDao.clearAll()
+            assignmentDao.clearAll()
+            courseGradeDao.clearAllItems()
+            courseGradeDao.clearAllSummaries()
+            watchlistDao.clearAll()
+            courseSectionSyncDao.clearAll()
+            coursePageDao.clearAllSections()
+            coursePageDao.clearAllModules()
+            quizDao.clearAll()
+            quizDao.clearAllAttemptDetails()
+            zoomMeetingDao.clearAll()
+        }
     }
 
     companion object {

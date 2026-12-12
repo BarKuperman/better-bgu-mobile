@@ -46,79 +46,107 @@ class CourseFileManager(
     val progressById: StateFlow<Map<String, Float>> = _progressById.asStateFlow()
 
     private val batchSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
+    private val activeDownloadJobs = java.util.Collections.synchronizedSet(mutableSetOf<kotlinx.coroutines.Job>())
+
+    suspend fun cancelAllActiveDownloads(timeoutMs: Long = 3_000L) {
+        val jobs = synchronized(activeDownloadJobs) { activeDownloadJobs.toList() }
+        jobs.forEach { it.cancel() }
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            jobs.forEach { it.join() }
+        }
+    }
 
     suspend fun downloadFile(entity: CourseFileEntity): Result<CourseFileEntity> = withContext(Dispatchers.IO) {
         if (entity.itemType == CourseFileItemType.URL) {
             return@withContext Result.failure(IllegalArgumentException("Links cannot be downloaded"))
         }
 
-        val id = entity.id
-        _progressById.update { it + (id to 0.05f) }
-        courseFileDao.updateDownloadState(
-            id = id,
-            localPath = entity.localPath,
-            downloadedModifiedAtMs = entity.downloadedModifiedAtMs,
-            downloadStatus = CourseFileDownloadStatus.DOWNLOADING,
-            fileSizeBytes = entity.fileSizeBytes,
-        )
-
-        val result = runCatching {
-            val targetFile = targetFileFor(entity)
-            val partFile = File(targetFile.parentFile, "${targetFile.name}.part")
-            if (partFile.exists()) partFile.delete()
-
-            val downloadedBytes = downloadWithAuthFallback(
-                remoteUrl = entity.remoteUrl,
-                expectedBytes = entity.fileSizeBytes,
-                partFile = partFile,
-                onProgress = { fraction ->
-                    _progressById.update { it + (id to fraction.coerceIn(0.05f, 0.99f)) }
-                },
-            )
-
-            if (targetFile.exists()) targetFile.delete()
-            if (!partFile.renameTo(targetFile)) {
-                partFile.copyTo(targetFile, overwrite = true)
-                partFile.delete()
-            }
-
-            val syncedModified = entity.remoteModifiedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
-            val finalSize = downloadedBytes.takeIf { it > 0L } ?: targetFile.length()
-
-            courseFileDao.updateDownloadState(
-                id = id,
-                localPath = targetFile.absolutePath,
-                downloadedModifiedAtMs = syncedModified,
-                downloadStatus = CourseFileDownloadStatus.DOWNLOADED,
-                fileSizeBytes = finalSize,
-            )
-
-            entity.copy(
-                localPath = targetFile.absolutePath,
-                downloadedModifiedAtMs = syncedModified,
-                downloadStatus = CourseFileDownloadStatus.DOWNLOADED,
-                fileSizeBytes = if (finalSize > 0L) finalSize else entity.fileSizeBytes,
-            )
+        val currentJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+        if (currentJob != null) {
+            activeDownloadJobs.add(currentJob)
         }
 
-        _progressById.update { it - id }
-
-        if (result.isFailure) {
-            val fallbackLocal = entity.localPath?.takeIf { File(it).exists() }
+        val id = entity.id
+        var partFileRef: File? = null
+        try {
+            _progressById.update { it + (id to 0.05f) }
             courseFileDao.updateDownloadState(
                 id = id,
-                localPath = fallbackLocal,
-                downloadedModifiedAtMs = if (fallbackLocal != null) entity.downloadedModifiedAtMs else 0L,
-                downloadStatus = if (fallbackLocal != null) {
-                    CourseFileDownloadStatus.DOWNLOADED
-                } else {
-                    CourseFileDownloadStatus.FAILED
-                },
+                localPath = entity.localPath,
+                downloadedModifiedAtMs = entity.downloadedModifiedAtMs,
+                downloadStatus = CourseFileDownloadStatus.DOWNLOADING,
                 fileSizeBytes = entity.fileSizeBytes,
             )
-        }
 
-        result
+            val result = runCatching {
+                val targetFile = targetFileFor(entity)
+                val partFile = File(targetFile.parentFile, "${targetFile.name}.part")
+                partFileRef = partFile
+                if (partFile.exists()) partFile.delete()
+
+                val downloadedBytes = downloadWithAuthFallback(
+                    remoteUrl = entity.remoteUrl,
+                    expectedBytes = entity.fileSizeBytes,
+                    partFile = partFile,
+                    onProgress = { fraction ->
+                        _progressById.update { it + (id to fraction.coerceIn(0.05f, 0.99f)) }
+                    },
+                )
+
+                if (targetFile.exists()) targetFile.delete()
+                if (!partFile.renameTo(targetFile)) {
+                    partFile.copyTo(targetFile, overwrite = true)
+                    partFile.delete()
+                }
+
+                val syncedModified = entity.remoteModifiedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                val finalSize = downloadedBytes.takeIf { it > 0L } ?: targetFile.length()
+
+                courseFileDao.updateDownloadState(
+                    id = id,
+                    localPath = targetFile.absolutePath,
+                    downloadedModifiedAtMs = syncedModified,
+                    downloadStatus = CourseFileDownloadStatus.DOWNLOADED,
+                    fileSizeBytes = finalSize,
+                )
+
+                entity.copy(
+                    localPath = targetFile.absolutePath,
+                    downloadedModifiedAtMs = syncedModified,
+                    downloadStatus = CourseFileDownloadStatus.DOWNLOADED,
+                    fileSizeBytes = if (finalSize > 0L) finalSize else entity.fileSizeBytes,
+                )
+            }
+
+            val err = result.exceptionOrNull()
+            if (err is kotlinx.coroutines.CancellationException) {
+                partFileRef?.let { if (it.exists()) runCatching { it.delete() } }
+                throw err
+            }
+
+            if (result.isFailure) {
+                partFileRef?.let { if (it.exists()) runCatching { it.delete() } }
+                val fallbackLocal = entity.localPath?.takeIf { File(it).exists() }
+                courseFileDao.updateDownloadState(
+                    id = id,
+                    localPath = fallbackLocal,
+                    downloadedModifiedAtMs = if (fallbackLocal != null) entity.downloadedModifiedAtMs else 0L,
+                    downloadStatus = if (fallbackLocal != null) {
+                        CourseFileDownloadStatus.DOWNLOADED
+                    } else {
+                        CourseFileDownloadStatus.FAILED
+                    },
+                    fileSizeBytes = entity.fileSizeBytes,
+                )
+            }
+
+            result
+        } finally {
+            _progressById.update { it - id }
+            if (currentJob != null) {
+                activeDownloadJobs.remove(currentJob)
+            }
+        }
     }
 
     suspend fun downloadBatch(entities: List<CourseFileEntity>): Pair<Int, Int> = coroutineScope {
@@ -233,10 +261,10 @@ class CourseFileManager(
     }
 
     suspend fun clearAllOfflineFiles() = withContext(Dispatchers.IO) {
-        val rootDir = rootDir()
-        if (rootDir.exists()) {
-            rootDir.deleteRecursively()
-        }
+        com.betterbgu.app.core.security.DirectoryCleaner.clearDirectory(
+            directory = rootDir(),
+            deleteDirectoryItself = true,
+        )
     }
 
     fun resolveExistingLocalFile(entity: CourseFileEntity): File? {

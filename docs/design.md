@@ -56,7 +56,10 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
 2. **Upgraded Snackbars ([`AppSnackbarHost.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/AppSnackbarHost.kt)):**
    - Every `Scaffold` uses `AppSnackbarHost(snackbarHostState)` and `AppSnackbarEffect(...)` (composition-scoped coroutine so immediate state consumption never cancels the active snackbar).
    - New snackbars immediately replace active ones (never queue), support horizontal swipe-to-dismiss, auto-dismiss info messages in ~2.2s, and provide **1-tap Undo** (~4s) for reversible destructive/hiding actions (Mute Assignment, Watchlist Remove / Mark Watched).
-3. **Pull-to-Refresh & Stale Auto-Sync:**
+3. **Explicit Sign-Out Confirmation & Cleanup Policy:**
+   - The Settings sign-out dialog must disclose all removed local state (credentials/tokens/cookies, cached courses/grades/announcements/forums/deadlines/Zoom, watch progress/watchlist/colors/mutes, active downloads, and app-private offline videos, subtitles & course files — with live offline size / active download counts when present) and reassure users that files already exported to public `Movies/` or `Downloads/` are untouched.
+   - Sign-out executes on an application-scoped coroutine (`SignOutCoordinator`) so leaving or rotating Settings never aborts cleanup, stopping all background workers before deleting files and clearing Room, and surfacing any failure via `AppSnackbarHost` while resetting the busy state.
+4. **Pull-to-Refresh & Stale Auto-Sync:**
    - Course sections silently refresh when opened if `lastSyncedAt` is older than 5 minutes (`CourseSectionSyncRules`), showing cached Room content immediately.
 
 ---

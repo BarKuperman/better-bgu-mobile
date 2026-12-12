@@ -41,6 +41,27 @@ class AssignmentReminderScheduler(
         )
     }
 
+    suspend fun cancelAndAwait(timeoutMs: Long = 3_000L) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val wm = WorkManager.getInstance(context)
+        val names = listOf(UNIQUE_PERIODIC_WORK, UNIQUE_IMMEDIATE_WORK)
+        val ops = names.map { wm.cancelUniqueWork(it) }
+        ops.forEach { op ->
+            runCatching { op.result.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val anyRunning = names.any { name ->
+                runCatching {
+                    wm.getWorkInfosForUniqueWork(name)
+                        .get(500L, TimeUnit.MILLISECONDS)
+                        .any { it.state == androidx.work.WorkInfo.State.RUNNING }
+                }.getOrDefault(false)
+            }
+            if (!anyRunning) break
+            kotlinx.coroutines.delay(50L)
+        }
+    }
+
     companion object {
         private const val UNIQUE_PERIODIC_WORK = "better_bgu_assignment_reminders_periodic"
         private const val UNIQUE_IMMEDIATE_WORK = "better_bgu_assignment_reminders_now"
