@@ -14,7 +14,10 @@ import java.util.concurrent.TimeUnit
 class AssignmentReminderScheduler(
     private val context: Context,
 ) {
-    fun updateSchedule(enabled: Boolean) {
+    fun updateSchedule(
+        enabled: Boolean,
+        triggerImmediateCheck: Boolean = true,
+    ) {
         val wm = WorkManager.getInstance(context)
         if (!enabled) {
             wm.cancelUniqueWork(UNIQUE_PERIODIC_WORK)
@@ -28,7 +31,9 @@ class AssignmentReminderScheduler(
             ExistingPeriodicWorkPolicy.UPDATE,
             periodic,
         )
-        triggerLocalCheckNow()
+        if (triggerImmediateCheck) {
+            triggerLocalCheckNow()
+        }
     }
 
     fun triggerLocalCheckNow() {

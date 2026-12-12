@@ -179,6 +179,35 @@ class AppContainer(context: Context) {
         )
     }
 
+    val alertScheduleReconciler: com.betterbgu.app.core.notifications.AlertScheduleReconciler by lazy {
+        com.betterbgu.app.core.notifications.AlertScheduleReconciler(
+            appScope = applicationScope,
+            sessionStateFlow = authSessionController.sessionState,
+            readSettings = { settingsRepository.currentSettings() },
+            hasWatchedForumsOrThreads = { repository.hasWatchedForumsOrThreads() },
+            target = object : com.betterbgu.app.core.notifications.AlertScheduleTarget {
+                override fun syncAnnouncementsSchedule(enabled: Boolean, intervalMinutes: Long) {
+                    announcementNotificationScheduler.syncAnnouncementsSchedule(enabled, intervalMinutes)
+                }
+
+                override fun syncForumsSchedule(enabled: Boolean, intervalMinutes: Long) {
+                    announcementNotificationScheduler.syncForumsSchedule(enabled, intervalMinutes)
+                }
+
+                override fun syncGradesSchedule(enabled: Boolean, intervalMinutes: Long) {
+                    announcementNotificationScheduler.syncGradesSchedule(enabled, intervalMinutes)
+                }
+
+                override fun syncAssignmentRemindersSchedule(enabled: Boolean) {
+                    assignmentReminderScheduler.updateSchedule(
+                        enabled = enabled,
+                        triggerImmediateCheck = false,
+                    )
+                }
+            },
+        )
+    }
+
     val signOutCoordinator: com.betterbgu.app.core.security.SignOutCoordinator by lazy {
         com.betterbgu.app.core.security.SignOutCoordinator(
             appScope = applicationScope,

@@ -26,6 +26,8 @@ class BetterBguApplication : Application(), SingletonImageLoader.Factory {
         appContainer = AppContainer(this)
         createNotificationChannels()
         DownloadPaths.ensureNomedia(this)
+        // Start application-scoped schedule reconciler for startup & post-login restoration
+        appContainer.alertScheduleReconciler
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

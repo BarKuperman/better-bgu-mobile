@@ -14,6 +14,9 @@ Tracked improvements and feature requests to tackle next.
 ## Offline lecture download validation
 - [x] Enforce streaming-only for HLS `.m3u8` sources in offline MP4 downloads, reject playlist and HTML/XML payloads before modifying or finalizing files, strictly validate HTTP `206` `Content-Range` start/end/total and received byte counts, keep valid short/interrupted ranges resumable in `.part`, and never mark incomplete files completed.
 
+## Background alert schedule reconciliation
+- [x] Reconcile unique periodic WorkManager jobs (announcements, watched forums, grades, and local deadline reminders) once per authenticated session via application-scoped `AlertScheduleReconciler` on startup and post-login, respecting persisted enabled flags, watched-forum scope, custom intervals, and quiet hours without rescheduling on recomposition.
+
 ---
 
 ## 1. Video Watchlist (Replace Unwatched Video Counts)

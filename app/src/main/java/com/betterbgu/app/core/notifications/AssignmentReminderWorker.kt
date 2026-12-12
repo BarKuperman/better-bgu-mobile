@@ -28,6 +28,9 @@ class AssignmentReminderWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? BetterBguApplication ?: return Result.success()
         val container = app.appContainer
+        if (!container.credentialStore.hasCredentials()) {
+            return Result.success()
+        }
         val settings = container.settingsRepository.currentSettings()
         if (!settings.assignmentRemindersEnabled) {
             return Result.success()
