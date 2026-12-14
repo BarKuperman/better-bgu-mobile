@@ -8,8 +8,8 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
 
 ### Color System ([`Color.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/Color.kt) & [`Theme.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/Theme.kt))
 - **Brand palette** when Dynamic Color is off or unavailable
-  - Primary actions and selection use green `#36680C` in light mode and lime `#BAFA72` in dark mode.
-  - Tertiary emphasis uses `#AA3A0E` in light mode and `#FF986E` in dark mode.
+  - Primary actions and selection default to **BGU Orange** (`#BC4700` light / `#FF9A47` dark) and are configurable in **Settings → Appearance → Accent Color** (`BGU Orange`, `Lime`, `Indigo`, `Blue`, `Teal`, `Violet`, `Rose`, plus Android 12+ Material You Dynamic Color). Every preset meets WCAG AA `>= 4.5:1` contrast across Light, Dark, and Pure Black AMOLED surfaces.
+  - Tertiary emphasis adapts to the selected accent palette (complementary desert teal `#0E6774` light / `#83D4E0` dark for BGU Orange).
   - Light mode pairs a `#F6F7F9` canvas with white cards. Regular dark pairs `#101113` with `#191A1D`.
 - **Theme modes** include System, Light and Dark. Optional Pure Black AMOLED sets dark canvas and surface to `#000000`, cards to `#131415` and dividers to `#28292C`. Dynamic Color on Android 12+ keeps the user's system accents even with OLED enabled.
 - **Surface Hierarchy (Material 3 Tonal Ladder):**

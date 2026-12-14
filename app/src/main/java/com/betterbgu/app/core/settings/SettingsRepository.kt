@@ -21,6 +21,21 @@ enum class ThemeMode {
     DARK,
 }
 
+enum class AppAccentColor(val displayName: String) {
+    BGU_ORANGE("BGU Orange"),
+    LIME("Lime"),
+    INDIGO("Indigo"),
+    BLUE("Blue"),
+    TEAL("Teal"),
+    VIOLET("Violet"),
+    ROSE("Rose");
+
+    companion object {
+        fun fromStoredName(raw: String?): AppAccentColor =
+            raw?.let { name -> entries.firstOrNull { it.name == name } } ?: BGU_ORANGE
+    }
+}
+
 enum class AnnouncementNotificationScope {
     STARRED,
     IN_PROGRESS;
@@ -38,6 +53,7 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledDark: Boolean = false,
     val dynamicColor: Boolean = false,
+    val accentColor: AppAccentColor = AppAccentColor.BGU_ORANGE,
     val defaultCourseFilter: CourseClassification = CourseClassification.FAVOURITES,
     val showContinueWatching: Boolean = true,
     val continueWatchingDismissedAtMs: Long = 0L,
@@ -72,6 +88,7 @@ class SettingsRepository(
                 ?: ThemeMode.SYSTEM,
             amoledDark = prefs[KEY_AMOLED_DARK] ?: false,
             dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: false,
+            accentColor = AppAccentColor.fromStoredName(prefs[KEY_ACCENT_COLOR]),
             defaultCourseFilter = prefs[KEY_DEFAULT_COURSE_FILTER]
                 ?.let { runCatching { CourseClassification.valueOf(it) }.getOrNull() }
                 ?: CourseClassification.FAVOURITES,
@@ -113,6 +130,13 @@ class SettingsRepository(
 
     suspend fun setDynamicColor(enabled: Boolean) {
         context.settingsDataStore.edit { it[KEY_DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setAccentColor(color: AppAccentColor) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[KEY_ACCENT_COLOR] = color.name
+            prefs[KEY_DYNAMIC_COLOR] = false
+        }
     }
 
     suspend fun setDefaultCourseFilter(filter: CourseClassification) {
@@ -211,6 +235,7 @@ class SettingsRepository(
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_AMOLED_DARK = booleanPreferencesKey("amoled_dark")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        private val KEY_ACCENT_COLOR = stringPreferencesKey("accent_color")
         private val KEY_DEFAULT_COURSE_FILTER = stringPreferencesKey("default_course_filter")
         private val KEY_SHOW_CONTINUE_WATCHING = booleanPreferencesKey("show_continue_watching")
         private val KEY_CONTINUE_WATCHING_DISMISSED_AT_MS = longPreferencesKey("continue_watching_dismissed_at_ms")

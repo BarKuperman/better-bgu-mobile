@@ -20,6 +20,39 @@ class CourseAccentColorsTest {
     }
 
     @Test
+    fun allAppAccentPresetsRemainReadableOnLightDarkAndBlack() {
+        assertEquals(
+            com.betterbgu.app.core.settings.AppAccentColor.BGU_ORANGE,
+            com.betterbgu.app.core.settings.AppSettings().accentColor,
+        )
+        assertEquals(
+            com.betterbgu.app.core.settings.AppAccentColor.BGU_ORANGE,
+            com.betterbgu.app.core.settings.AppAccentColor.fromStoredName(null),
+        )
+        assertEquals(
+            com.betterbgu.app.core.settings.AppAccentColor.BGU_ORANGE,
+            com.betterbgu.app.core.settings.AppAccentColor.fromStoredName("UNKNOWN"),
+        )
+        for (preset in com.betterbgu.app.core.settings.AppAccentColor.entries) {
+            assertEquals(preset, com.betterbgu.app.core.settings.AppAccentColor.fromStoredName(preset.name))
+            val light = betterBguLightColorScheme(preset)
+            val dark = betterBguDarkColorScheme(preset)
+            val oled = dark.toAmoledDark()
+            for (scheme in listOf(light, dark, oled)) {
+                assertReadable(scheme.onPrimary, scheme.primary)
+                assertReadable(scheme.primary, scheme.surface)
+                assertReadable(scheme.onPrimaryContainer, scheme.primaryContainer)
+                assertReadable(scheme.onSecondary, scheme.secondary)
+                assertReadable(scheme.onSecondaryContainer, scheme.secondaryContainer)
+                assertReadable(scheme.tertiary, scheme.surface)
+                assertReadable(scheme.onTertiary, scheme.tertiary)
+                assertReadable(scheme.onTertiaryContainer, scheme.tertiaryContainer)
+                assertReadable(scheme.onSurfaceVariant, scheme.surfaceContainerLow)
+            }
+        }
+    }
+
+    @Test
     fun customAccentsRemainReadableOnLightDarkAndBlack() {
         val colors = CourseAccentColors.PRESET_PALETTE.map { it.first } +
             listOf("#000000", "#FFFFFF", "#F6F7F9", "#131415", "#777777", "#FFFF00")

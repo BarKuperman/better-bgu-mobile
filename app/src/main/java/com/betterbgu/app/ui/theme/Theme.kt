@@ -52,8 +52,8 @@ fun BetterBguTheme(
         settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (useDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        useDarkTheme -> BetterBguDarkColorScheme
-        else -> BetterBguLightColorScheme
+        useDarkTheme -> betterBguDarkColorScheme(settings.accentColor)
+        else -> betterBguLightColorScheme(settings.accentColor)
     }
 
     val colorScheme = if (useDarkTheme && settings.amoledDark) {
