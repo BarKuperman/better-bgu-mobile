@@ -110,6 +110,7 @@ private object Routes {
     const val STORAGE_MANAGER = "storage_manager"
     const val API_ERROR_LOGS = "api_error_logs"
     const val COURSE_HUB = "course/{courseId}"
+    const val COURSE_DETAILS = "course/{courseId}/details"
     const val COURSE_SECTION = "course/{courseId}/section/{section}"
     const val COURSE_PAGE_DETAIL = "course/{courseId}/page/{cmId}"
     const val ASSIGNMENT_DETAIL = "assignment/{assignId}?showCourseJump={showCourseJump}"
@@ -122,6 +123,8 @@ private object Routes {
     fun allAnnouncements(tab: Int = 0): String = "all_announcements?tab=$tab"
 
     fun courseHub(courseId: Long): String = "course/$courseId"
+
+    fun courseDetails(courseId: Long): String = "course/$courseId/details"
 
     fun courseSection(courseId: Long, section: CourseSection): String =
         "course/$courseId/section/${section.routeKey}"
@@ -409,6 +412,9 @@ private fun AuthenticatedNavHost(
                                     CoursesScreen(
                                         viewModel = coursesVm,
                                         onOpenCourse = { courseId -> openCourse(courseId) },
+                                        onOpenCourseDetails = { courseId ->
+                                            navController.navigate(Routes.courseDetails(courseId))
+                                        },
                                         onContinueWatchingClick = { item ->
                                             context.startActivity(
                                                 PlayerActivity.createIntent(
@@ -839,6 +845,30 @@ private fun AuthenticatedNavHost(
                             ),
                         )
                     },
+                    onOpenCourseDetails = {
+                        navController.navigate(Routes.courseDetails(courseId))
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.COURSE_DETAILS,
+                arguments = listOf(
+                    navArgument("courseId") { type = NavType.LongType },
+                ),
+            ) { backStackEntry ->
+                val courseId = backStackEntry.arguments?.getLong("courseId") ?: return@composable
+                val detailsVm: com.betterbgu.app.feature.coursehub.CourseDetailsViewModel = viewModel(
+                    key = "course_details_$courseId",
+                    factory = com.betterbgu.app.feature.coursehub.CourseDetailsViewModel.Factory(
+                        courseId = courseId,
+                        repository = appContainer.repository,
+                    ),
+                )
+                com.betterbgu.app.feature.coursehub.CourseDetailsScreen(
+                    courseId = courseId,
+                    viewModel = detailsVm,
+                    onNavigateBack = { navController.popBackStack() },
                 )
             }
 
@@ -997,6 +1027,9 @@ private fun AuthenticatedNavHost(
                     },
                     onNavigateBack = handleCourseSectionBack,
                     onOpenCourseHub = openCourseHub,
+                    onOpenCourseDetails = {
+                        navController.navigate(Routes.courseDetails(courseId))
+                    },
                     onOpenCoursePageDetail = { cmId ->
                         navController.navigate(Routes.coursePageDetail(courseId, cmId))
                     },

@@ -39,6 +39,9 @@ interface CourseDao {
     @Query("UPDATE courses SET accentColorHex = :accentColorHex WHERE id = :courseId")
     suspend fun setAccentColor(courseId: Long, accentColorHex: String?)
 
+    @Query("UPDATE courses SET iconKey = :iconKey WHERE id = :courseId")
+    suspend fun setIconKey(courseId: Long, iconKey: String?)
+
     @Query(
         """
         UPDATE courses

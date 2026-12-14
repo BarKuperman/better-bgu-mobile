@@ -25,17 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Clear
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Functions
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -77,6 +71,7 @@ import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.CountAction
+import com.betterbgu.app.ui.theme.CourseIconRules
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.StudyCardShape
 import com.betterbgu.app.ui.theme.StudyIcon
@@ -84,12 +79,14 @@ import com.betterbgu.app.ui.theme.StudyRow
 import com.betterbgu.app.ui.theme.StudyTab
 import com.betterbgu.app.ui.theme.StudyTabs
 import com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets
+import com.betterbgu.app.ui.theme.imageVector
 import com.betterbgu.app.ui.theme.rememberCourseAccent
 
 @Composable
 fun CoursesScreen(
     viewModel: CoursesViewModel,
     onOpenCourse: (Long) -> Unit,
+    onOpenCourseDetails: (Long) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onOpenAllAnnouncements: () -> Unit,
 ) {
@@ -100,6 +97,7 @@ fun CoursesScreen(
         state = state,
         snackbar = snackbar,
         onOpenCourse = onOpenCourse,
+        onOpenCourseDetails = onOpenCourseDetails,
         onPlay = onContinueWatchingClick,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
         onUpdates = onOpenAllAnnouncements,
@@ -107,7 +105,6 @@ fun CoursesScreen(
         onSelect = viewModel::selectFilter,
         onRefresh = { viewModel.refresh() },
         onDismissError = viewModel::dismissError,
-        onAccent = viewModel::setCourseAccentColor,
         onSync = viewModel::refreshEverythingForCourse,
     )
 }
@@ -118,6 +115,7 @@ internal fun CoursesContent(
     state: CoursesUiState,
     snackbar: SnackbarHostState,
     onOpenCourse: (Long) -> Unit,
+    onOpenCourseDetails: (Long) -> Unit,
     onPlay: (ContinueWatchingItem) -> Unit,
     onDismissContinueWatching: (ContinueWatchingItem) -> Unit,
     onUpdates: () -> Unit,
@@ -125,10 +123,8 @@ internal fun CoursesContent(
     onSelect: (CourseClassification) -> Unit,
     onRefresh: () -> Unit,
     onDismissError: () -> Unit,
-    onAccent: (Long, String?) -> Unit,
     onSync: (CourseEntity) -> Unit,
 ) {
-    var editing by remember { mutableStateOf<CourseEntity?>(null) }
     var searching by rememberSaveable { mutableStateOf(state.searchQuery.isNotEmpty()) }
     val columns = AdaptiveLayoutRules.courseGridColumns(LocalWindowLayoutInfo.current.widthDp)
     val grid = rememberLazyGridState()
@@ -239,25 +235,12 @@ internal fun CoursesContent(
                         syncing = course.id in state.syncingCourseIds,
                         showStar = course.isFavourite && state.selectedFilter != CourseClassification.FAVOURITES,
                         onClick = { onOpenCourse(course.id) },
-                        onEdit = { editing = course },
+                        onOpenDetails = { onOpenCourseDetails(course.id) },
                         onSync = { onSync(course) },
                     )
                 }
             }
         }
-    }
-
-    editing?.let { course ->
-        CourseAccentPickerDialog(
-            courseName = course.fullname,
-            initialHex = course.accentColorHex,
-            courseId = course.id,
-            onSave = { hex ->
-                editing = null
-                onAccent(course.id, hex)
-            },
-            onDismiss = { editing = null },
-        )
     }
 }
 
@@ -331,11 +314,14 @@ private fun CourseRow(
     syncing: Boolean,
     showStar: Boolean,
     onClick: () -> Unit,
-    onEdit: () -> Unit,
+    onOpenDetails: () -> Unit,
     onSync: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val accent = requireNotNull(rememberCourseAccent(course.accentColorHex, course.id))
+    val iconOption = remember(course.iconKey, course.fullname) {
+        CourseIconRules.resolve(course.iconKey, course.fullname)
+    }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StudyRow(
@@ -343,21 +329,12 @@ private fun CourseRow(
                 subtitle = course.teachers,
                 modifier = Modifier.weight(1f).combinedClickable(
                     onClick = onClick,
-                    onLongClickLabel = "Change course color",
-                    onLongClick = onEdit,
+                    onLongClickLabel = "Course details & appearance",
+                    onLongClick = onOpenDetails,
                 ),
                 leading = {
                     StudyIcon(accent) {
-                        val subject = remember(course.fullname) { CourseSubject.fromTitle(course.fullname) }
-                        val symbol = when (subject) {
-                            CourseSubject.STRUCTURES -> Icons.Outlined.Hub
-                            CourseSubject.DATABASES -> Icons.Outlined.Storage
-                            CourseSubject.PROGRAMMING -> Icons.Outlined.Code
-                            CourseSubject.MATH -> Icons.Outlined.Functions
-                            CourseSubject.SCIENCE -> Icons.Outlined.Science
-                            CourseSubject.GENERAL -> Icons.Outlined.Layers
-                        }
-                        Icon(symbol, contentDescription = null)
+                        Icon(iconOption.imageVector(), contentDescription = null)
                     }
                 },
                 trailing = {
@@ -379,9 +356,9 @@ private fun CourseRow(
                 }
                 DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                     DropdownMenuItem(
-                        text = { Text("Course color") },
-                        leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null) },
-                        onClick = { expanded = false; onEdit() },
+                        text = { Text("Course details & appearance") },
+                        leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                        onClick = { expanded = false; onOpenDetails() },
                     )
                     DropdownMenuItem(
                         text = { Text(if (syncing) "Syncing course…" else "Refresh entire course") },

@@ -99,7 +99,6 @@ import com.betterbgu.app.core.database.LectureEntity
 import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.feature.coursehub.CourseSection
 import com.betterbgu.app.feature.coursehub.CourseSidebar
-import com.betterbgu.app.feature.courses.CourseAccentPickerDialog
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppMotion
@@ -137,6 +136,7 @@ fun CourseVideosScreen(
     zoomViewModelProvider: @Composable () -> com.betterbgu.app.feature.zoom.CourseZoomViewModel,
     onNavigateBack: () -> Unit,
     onOpenCourseHub: () -> Unit,
+    onOpenCourseDetails: () -> Unit,
     onOpenCoursePageDetail: (Long) -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
     onOpenAssignment: (Long) -> Unit,
@@ -156,7 +156,6 @@ fun CourseVideosScreen(
     val layoutInfo = LocalWindowLayoutInfo.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showSectionSwitcher by remember { mutableStateOf(false) }
-    var showAccentPicker by remember { mutableStateOf(false) }
 
     val useWorkspace = layoutInfo.useCourseWorkspace
     val useTwoPane = layoutInfo.useTwoPane
@@ -247,7 +246,7 @@ fun CourseVideosScreen(
                             selectSectionInPlace(CourseSection.ASSIGNMENTS)
                         }
                     },
-                    onOpenAccentPicker = { showAccentPicker = true },
+                    onOpenCourseDetails = onOpenCourseDetails,
                     onRefreshAll = hubViewModel::refreshEverything,
                     onOpenInMoodle = { openInMoodleCustomTab(context, openInMoodleUrl) },
                 )
@@ -1028,19 +1027,6 @@ fun CourseVideosScreen(
             },
             onOpenCourseHub = onOpenCourseHub,
             onDismiss = { showSectionSwitcher = false },
-        )
-    }
-
-    if (showAccentPicker) {
-        CourseAccentPickerDialog(
-            courseName = courseName,
-            initialHex = hubState.course?.accentColorHex,
-            courseId = hubState.course?.id,
-            onSave = { hex ->
-                showAccentPicker = false
-                hubViewModel.setAccentColor(hex)
-            },
-            onDismiss = { showAccentPicker = false },
         )
     }
 }

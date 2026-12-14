@@ -33,9 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowRight
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -74,7 +74,7 @@ fun CourseSidebar(
     onNavigateBack: () -> Unit,
     onSelectSection: (CourseSection) -> Unit,
     onOpenNextDueAssignment: (Long) -> Unit,
-    onOpenAccentPicker: () -> Unit,
+    onOpenCourseDetails: () -> Unit,
     onRefreshAll: () -> Unit,
     onOpenInMoodle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -147,7 +147,7 @@ fun CourseSidebar(
                             onCollapse = onToggleCollapsed,
                             onSelectSection = onSelectSection,
                             onOpenNextDueAssignment = onOpenNextDueAssignment,
-                            onOpenAccentPicker = onOpenAccentPicker,
+                            onOpenCourseDetails = onOpenCourseDetails,
                             onRefreshAll = onRefreshAll,
                             onOpenInMoodle = onOpenInMoodle,
                         )
@@ -268,7 +268,7 @@ private fun ExpandedCourseSidebarContent(
     onCollapse: () -> Unit,
     onSelectSection: (CourseSection) -> Unit,
     onOpenNextDueAssignment: (Long) -> Unit,
-    onOpenAccentPicker: () -> Unit,
+    onOpenCourseDetails: () -> Unit,
     onRefreshAll: () -> Unit,
     onOpenInMoodle: () -> Unit,
 ) {
@@ -279,7 +279,7 @@ private fun ExpandedCourseSidebarContent(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Top action bar: Back + Palette + Refresh + Moodle + Collapse
+        // Top action bar: Back + Details + Refresh + Moodle + Collapse
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -296,13 +296,12 @@ private fun ExpandedCourseSidebarContent(
             }
             Spacer(modifier = Modifier.weight(1f))
             IconButton(
-                onClick = onOpenAccentPicker,
+                onClick = onOpenCourseDetails,
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Palette,
-                    contentDescription = "Course accent color",
-                    tint = courseAccent?.accent ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "Course details & appearance",
                     modifier = Modifier.size(19.dp),
                 )
             }

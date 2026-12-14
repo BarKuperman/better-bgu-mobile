@@ -21,7 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,9 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,17 +58,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.feature.announcements.openAnnouncementLink
-import com.betterbgu.app.feature.courses.CourseAccentPickerDialog
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.CourseIconOption
+import com.betterbgu.app.ui.theme.CourseIconRules
 import com.betterbgu.app.ui.theme.ResolvedCourseAccent
 import com.betterbgu.app.ui.theme.StudyBannerShape
 import com.betterbgu.app.ui.theme.StudyCardShape
+import com.betterbgu.app.ui.theme.StudyIcon
 import com.betterbgu.app.ui.theme.formatLastUpdated
+import com.betterbgu.app.ui.theme.imageVector
 import com.betterbgu.app.ui.theme.rememberCourseAccent
 
-private fun Modifier.courseCoverArtwork(accent: Color) = drawWithCache {
+internal fun Modifier.courseCoverArtwork(accent: Color) = drawWithCache {
     val w = size.width
     val h = size.height
     val backArc = Path().apply {
@@ -120,17 +121,20 @@ fun CourseHubScreen(
     onNavigateBack: () -> Unit,
     onOpenSection: (CourseSection) -> Unit,
     onOpenAssignment: (Long) -> Unit,
+    onOpenCourseDetails: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var showAccentPicker by remember { mutableStateOf(false) }
 
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     val course = uiState.course
     val courseName = course?.fullname ?: if (uiState.isInitialLoading) "" else "Course"
     val courseAccent = rememberCourseAccent(course?.accentColorHex, course?.id ?: courseId)
+    val courseIcon = remember(course?.iconKey, courseName) {
+        CourseIconRules.resolve(course?.iconKey, courseName)
+    }
     val moodleCourseUrl = course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
 
@@ -139,36 +143,17 @@ fun CourseHubScreen(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = {
-                    if (!course?.shortname.isNullOrBlank()) {
-                        BidiText(
-                            text = course!!.shortname,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        BidiText(
-                            text = courseName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
+                title = {},
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showAccentPicker = true }) {
+                    IconButton(onClick = onOpenCourseDetails) {
                         Icon(
-                            imageVector = Icons.Outlined.Palette,
-                            contentDescription = "Course accent color",
-                            tint = courseAccent?.accent ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Course details & appearance",
                         )
                     }
                     IconButton(
@@ -246,6 +231,7 @@ fun CourseHubScreen(
                                 courseName = courseName,
                                 teachers = course?.teachers.orEmpty(),
                                 courseAccent = courseAccent,
+                                courseIcon = courseIcon,
                                 lastSyncedAtMs = uiState.lastSyncedAtMs,
                             )
                         }
@@ -304,19 +290,6 @@ fun CourseHubScreen(
             }
         }
     }
-
-    if (showAccentPicker) {
-        CourseAccentPickerDialog(
-            courseName = courseName,
-            initialHex = course?.accentColorHex,
-            courseId = course?.id ?: courseId,
-            onSave = { hex ->
-                showAccentPicker = false
-                viewModel.setAccentColor(hex)
-            },
-            onDismiss = { showAccentPicker = false },
-        )
-    }
 }
 
 @Composable
@@ -324,6 +297,7 @@ private fun CourseCoverBanner(
     courseName: String,
     teachers: String,
     courseAccent: ResolvedCourseAccent?,
+    courseIcon: CourseIconOption,
     lastSyncedAtMs: Long,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -339,42 +313,51 @@ private fun CourseCoverBanner(
         border = BorderStroke(1.dp, accent.copy(alpha = if (isDark) 0.26f else 0.22f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.horizontalGradient(listOf(start, end)))
                 .courseCoverArtwork(accent)
                 .padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            BidiText(
-                text = courseName,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(0.88f),
-            )
-            if (teachers.isNotBlank()) {
+            if (courseAccent != null) {
+                StudyIcon(courseAccent) {
+                    Icon(imageVector = courseIcon.imageVector(), contentDescription = null)
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 BidiText(
-                    text = teachers,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    text = courseName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(0.88f),
+                )
+                if (teachers.isNotBlank()) {
+                    BidiText(
+                        text = teachers,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = if (lastSyncedAtMs > 0L) {
+                        "Synced ${formatLastUpdated(lastSyncedAtMs)}"
+                    } else {
+                        "Pull down or tap Refresh to sync all sections"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            Text(
-                text = if (lastSyncedAtMs > 0L) {
-                    "Synced ${formatLastUpdated(lastSyncedAtMs)}"
-                } else {
-                    "Pull down or tap Refresh to sync all sections"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
         }
     }
 }

@@ -60,10 +60,10 @@ private fun CoursesPreview(mode: ThemeMode) {
     BetterBguTheme(settings = AppSettings(themeMode = mode, amoledDark = true)) {
         CoursesContent(
             state = state, snackbar = remember { SnackbarHostState() },
-            onOpenCourse = {}, onPlay = {},
+            onOpenCourse = {}, onOpenCourseDetails = {}, onPlay = {},
             onDismissContinueWatching = { state = state.copy(continueWatching = emptyList()) },
             onUpdates = {},
-            onRefresh = {}, onDismissError = {}, onAccent = { _, _ -> }, onSync = {},
+            onRefresh = {}, onDismissError = {}, onSync = {},
             onSelect = { state = state.copy(selectedFilter = it) },
             onSearch = { query ->
                 state = state.copy(searchQuery = query, courses = courses.filter { it.fullname.contains(query, true) })

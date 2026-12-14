@@ -280,6 +280,10 @@ class MoodleRepository(
         courseDao.setAccentColor(courseId, accentColorHex)
     }
 
+    suspend fun setCourseIconKey(courseId: Long, iconKey: String?) {
+        courseDao.setIconKey(courseId, iconKey)
+    }
+
     suspend fun getSectionLastSyncedAt(courseId: Long, sectionKey: String): Long {
         return courseSectionSyncDao.getLastSyncedAt(
             CourseSectionSyncRules.syncKey(courseId, sectionKey),
@@ -398,6 +402,7 @@ class MoodleRepository(
                         announcementsNumDiscussions = existing?.announcementsNumDiscussions ?: 0,
                         announcementsLastModified = existing?.announcementsLastModified ?: 0L,
                         accentColorHex = existing?.accentColorHex,
+                        iconKey = existing?.iconKey,
                     ),
                 )
             }
