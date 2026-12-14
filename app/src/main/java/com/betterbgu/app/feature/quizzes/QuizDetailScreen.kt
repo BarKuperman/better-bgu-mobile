@@ -284,12 +284,12 @@ fun QuizDetailScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     // Header & Status Summary Card
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = com.betterbgu.app.ui.theme.StudyCardShape,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
