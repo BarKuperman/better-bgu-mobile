@@ -33,6 +33,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +59,7 @@ import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
+import com.betterbgu.app.ui.theme.StudyCardShape
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,10 +68,7 @@ fun DownloadsScreen(
     onPlayDownload: (DownloadEntity) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val layoutInfo = LocalWindowLayoutInfo.current
-    val gridColumns = AdaptiveLayoutRules.downloadsGridColumns(layoutInfo.widthDp)
 
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
@@ -75,59 +76,84 @@ fun DownloadsScreen(
         contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text("Downloads", fontWeight = FontWeight.Bold)
-                            if (uiState.totalOfflineBytes > 0L) {
-                                Text(
-                                    text = "${formatBytes(uiState.totalOfflineBytes)} saved offline",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Downloads", fontWeight = FontWeight.Bold)
+                        if (uiState.totalOfflineBytes > 0L) {
+                            Text(
+                                text = "${formatBytes(uiState.totalOfflineBytes)} saved offline",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    },
-                )
-                androidx.compose.material3.PrimaryTabRow(
-                    selectedTabIndex = if (uiState.selectedTab == DownloadsSectionTab.VIDEOS) 0 else 1,
-                ) {
-                    androidx.compose.material3.Tab(
-                        selected = uiState.selectedTab == DownloadsSectionTab.VIDEOS,
-                        onClick = { viewModel.selectTab(DownloadsSectionTab.VIDEOS) },
-                        text = { Text("Videos") },
-                    )
-                    androidx.compose.material3.Tab(
-                        selected = uiState.selectedTab == DownloadsSectionTab.FILES,
-                        onClick = { viewModel.selectTab(DownloadsSectionTab.FILES) },
-                        text = {
-                            val label = if (uiState.offlineFileCount > 0) {
-                                "Files (${uiState.offlineFileCount})"
-                            } else {
-                                "Files"
-                            }
-                            Text(label)
-                        },
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        DownloadsTabContent(
+            uiState = uiState,
+            viewModel = viewModel,
+            onPlayDownload = onPlayDownload,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        )
+    }
+}
+
+@Composable
+fun DownloadsTabContent(
+    uiState: DownloadsUiState,
+    viewModel: DownloadsViewModel,
+    onPlayDownload: (DownloadEntity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val layoutInfo = LocalWindowLayoutInfo.current
+    val gridColumns = AdaptiveLayoutRules.downloadsGridColumns(layoutInfo.widthDp)
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // Secondary filter shown only inside Downloads
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val videoCount = uiState.activeQueue.size + uiState.completedByCourse.values.sumOf { it.size }
+            val tabs = listOf(
+                DownloadsSectionTab.VIDEOS to if (videoCount > 0) "Videos ($videoCount)" else "Videos",
+                DownloadsSectionTab.FILES to if (uiState.offlineFileCount > 0) "Files (${uiState.offlineFileCount})" else "Files",
+            )
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
+                tabs.forEachIndexed { index, (tab, label) ->
+                    SegmentedButton(
+                        selected = uiState.selectedTab == tab,
+                        onClick = { viewModel.selectTab(tab) },
+                        shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
+                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                 }
             }
-        },
-    ) { innerPadding ->
-        if (uiState.isInitialLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            )
-            return@Scaffold
+            if (uiState.totalOfflineBytes > 0L) {
+                Text(
+                    text = formatBytes(uiState.totalOfflineBytes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        if (uiState.selectedTab == DownloadsSectionTab.FILES) {
+
+        if (uiState.isInitialLoading) {
+            Box(modifier = Modifier.fillMaxSize())
+        } else if (uiState.selectedTab == DownloadsSectionTab.FILES) {
             if (uiState.offlineFilesByCourse.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
                         .padding(32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -156,10 +182,8 @@ fun DownloadsScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridColumns),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -202,7 +226,6 @@ fun DownloadsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
                         .padding(32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -231,10 +254,8 @@ fun DownloadsScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridColumns),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -374,7 +395,7 @@ private fun ActiveDownloadCard(
     }
 
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = StudyCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -474,7 +495,7 @@ private fun CompletedDownloadCard(
 
     Card(
         onClick = onPlay,
-        shape = RoundedCornerShape(14.dp),
+        shape = StudyCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -530,7 +551,7 @@ private fun CompletedDownloadCard(
     }
 }
 
-private fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 MB"
     val mb = bytes / (1024.0 * 1024.0)
     return if (mb >= 1024.0) {

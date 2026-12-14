@@ -23,9 +23,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Functions
@@ -93,8 +91,6 @@ fun CoursesScreen(
     viewModel: CoursesViewModel,
     onOpenCourse: (Long) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
-    onOpenWatchlist: () -> Unit,
-    onOpenAcademicOverview: () -> Unit,
     onOpenAllAnnouncements: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -106,8 +102,6 @@ fun CoursesScreen(
         onOpenCourse = onOpenCourse,
         onPlay = onContinueWatchingClick,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
-        onWatchlist = onOpenWatchlist,
-        onDeadlines = onOpenAcademicOverview,
         onUpdates = onOpenAllAnnouncements,
         onSearch = viewModel::onSearchQueryChange,
         onSelect = viewModel::selectFilter,
@@ -126,8 +120,6 @@ internal fun CoursesContent(
     onOpenCourse: (Long) -> Unit,
     onPlay: (ContinueWatchingItem) -> Unit,
     onDismissContinueWatching: (ContinueWatchingItem) -> Unit,
-    onWatchlist: () -> Unit,
-    onDeadlines: () -> Unit,
     onUpdates: () -> Unit,
     onSearch: (String) -> Unit,
     onSelect: (CourseClassification) -> Unit,
@@ -168,8 +160,6 @@ internal fun CoursesContent(
                             grid.requestScrollToItem(0)
                             searching = true
                         },
-                        onWatchlist = onWatchlist,
-                        onDeadlines = onDeadlines,
                         onUpdates = onUpdates,
                         onRefresh = refresh,
                     )
@@ -308,15 +298,11 @@ private fun CourseSearch(query: String, onChange: (String) -> Unit, onClose: () 
 private fun CoursesHeader(
     state: CoursesUiState,
     onSearch: () -> Unit,
-    onWatchlist: () -> Unit,
-    onDeadlines: () -> Unit,
     onUpdates: () -> Unit,
     onRefresh: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp)) {
         val spaceForTitle = 132.dp * LocalDensity.current.fontScale
-        val inlineDeadlines = maxWidth >= spaceForTitle + 192.dp
         val separateTitle = maxWidth < spaceForTitle + 144.dp
         val title = @Composable { Text("Courses", style = MaterialTheme.typography.headlineLarge) }
         Column {
@@ -326,35 +312,12 @@ private fun CoursesHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) { if (!separateTitle) title() }
-                IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, contentDescription = "Search courses") }
-                if (inlineDeadlines) {
-                    CountAction(Icons.AutoMirrored.Outlined.EventNote, "Deadlines", state.urgentDeadlinesCount, onDeadlines)
+                IconButton(onClick = onSearch) {
+                    Icon(Icons.Outlined.Search, contentDescription = "Search courses")
                 }
                 CountAction(Icons.Outlined.Notifications, "Announcements and forums", state.totalUnreadAnnouncements, onUpdates)
-                Box {
-                    IconButton(onClick = { expanded = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "More actions")
-                    }
-                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                        if (!inlineDeadlines) {
-                            DropdownMenuItem(
-                                text = { Text("Deadlines (${state.urgentDeadlinesCount} urgent)") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.EventNote, contentDescription = null) },
-                                onClick = { expanded = false; onDeadlines() },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Watchlist (${state.watchlistCount})") },
-                            leadingIcon = { Icon(Icons.Outlined.Bookmarks, contentDescription = null) },
-                            onClick = { expanded = false; onWatchlist() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Refresh courses") },
-                            leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
-                            enabled = !state.isRefreshing,
-                            onClick = { expanded = false; onRefresh() },
-                        )
-                    }
+                IconButton(onClick = onRefresh, enabled = !state.isRefreshing) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh courses")
                 }
             }
         }

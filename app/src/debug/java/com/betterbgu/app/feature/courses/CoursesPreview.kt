@@ -48,8 +48,8 @@ private fun CoursesPreview(mode: ThemeMode) {
     var state by remember {
         mutableStateOf(
             CoursesUiState(
-                isInitialLoading = false, courses = courses, urgentDeadlinesCount = 2,
-                totalUnreadAnnouncements = 3, watchlistCount = 1,
+                isInitialLoading = false, courses = courses,
+                totalUnreadAnnouncements = 3,
                 continueWatching = listOf(
                     lecture,
                     lecture.copy(lectureId = 2, lectureTitle = "הרצאה 7 – עצים", durationMs = 0),
@@ -62,7 +62,7 @@ private fun CoursesPreview(mode: ThemeMode) {
             state = state, snackbar = remember { SnackbarHostState() },
             onOpenCourse = {}, onPlay = {},
             onDismissContinueWatching = { state = state.copy(continueWatching = emptyList()) },
-            onWatchlist = {}, onDeadlines = {}, onUpdates = {},
+            onUpdates = {},
             onRefresh = {}, onDismissError = {}, onAccent = { _, _ -> }, onSync = {},
             onSelect = { state = state.copy(selectedFilter = it) },
             onSearch = { query ->

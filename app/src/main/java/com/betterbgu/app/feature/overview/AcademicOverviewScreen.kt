@@ -67,7 +67,7 @@ import com.betterbgu.app.ui.theme.formatLastUpdated
 @Composable
 fun AcademicOverviewScreen(
     viewModel: AcademicOverviewViewModel,
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     onOpenAssignment: (Long) -> Unit,
     onOpenQuiz: (Long) -> Unit,
     assignmentDetailPane: (@Composable (Long) -> Unit)? = null,
@@ -111,10 +111,22 @@ fun AcademicOverviewScreen(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Deadlines", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = "Deadlines",
+                        style = if (onNavigateBack == null) {
+                            MaterialTheme.typography.headlineLarge
+                        } else {
+                            MaterialTheme.typography.titleLarge
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                 },
                 actions = {
@@ -122,7 +134,7 @@ fun AcademicOverviewScreen(
                         IconButton(onClick = { viewModel.exportUpcomingToCalendar(context) }) {
                             Icon(
                                 imageVector = Icons.Outlined.EventAvailable,
-                                contentDescription = "Export upcoming deadlines to calendar",
+                                contentDescription = "Export all upcoming deadlines to calendar",
                             )
                         }
                     }
