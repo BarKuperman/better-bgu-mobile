@@ -209,8 +209,13 @@ fun CourseVideosScreen(
         isTwoPaneSection = isTwoPaneSection,
     )
     val isSidebarCollapsed = manualSidebarCollapsed ?: autoCollapsed
-    val workspaceWidthDp = (layoutInfo.widthDp - if (useWorkspace) (if (isSidebarCollapsed) 72 else 260) else 0)
-        .coerceAtLeast(360)
+    val sidebarFootprintDp = if (useWorkspace) {
+        (if (isSidebarCollapsed) 72 else 260) + AdaptiveLayoutRules.PANE_DIVIDER_WIDTH_DP
+    } else {
+        0
+    }
+    val workspaceWidthDp = (layoutInfo.widthDp - sidebarFootprintDp).coerceAtLeast(0)
+    val canShowTwoPane = useTwoPane && AdaptiveLayoutRules.canFitTwoPanes(workspaceWidthDp)
 
     AppSnackbarEffect(hubState.snackbarMessage, hubViewModel::consumeSnackbar, snackbarHostState)
 
@@ -645,7 +650,7 @@ fun CourseVideosScreen(
                                 )
                             },
                         ) { innerPadding ->
-                            if (useTwoPane && assignmentDetailPane != null) {
+                            if (canShowTwoPane && assignmentDetailPane != null) {
                                 val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
                                 ListDetailPane(
                                     listWidth = listWidth,
@@ -714,7 +719,7 @@ fun CourseVideosScreen(
                                 )
                             },
                         ) { innerPadding ->
-                            if (useTwoPane && quizDetailPane != null) {
+                            if (canShowTwoPane && quizDetailPane != null) {
                                 val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
                                 ListDetailPane(
                                     listWidth = listWidth,
@@ -821,7 +826,7 @@ fun CourseVideosScreen(
                                 )
                             },
                         ) { innerPadding ->
-                            if (useTwoPane && announcementDetailPane != null) {
+                            if (canShowTwoPane && announcementDetailPane != null) {
                                 val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
                                 ListDetailPane(
                                     listWidth = listWidth,
@@ -903,7 +908,7 @@ fun CourseVideosScreen(
                                 )
                             },
                         ) { innerPadding ->
-                            if (useTwoPane && forumsState.singleForum != null && forumDiscussionDetailPane != null) {
+                            if (canShowTwoPane && forumsState.singleForum != null && forumDiscussionDetailPane != null) {
                                 val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
                                 ListDetailPane(
                                     listWidth = listWidth,

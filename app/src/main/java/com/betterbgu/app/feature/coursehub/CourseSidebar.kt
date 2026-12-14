@@ -33,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Grade
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.outlined.Palette
@@ -141,7 +140,7 @@ fun CourseSidebar(
                         ExpandedCourseSidebarContent(
                             hubState = hubState,
                             courseName = courseName,
-                            shortname = course?.shortname,
+                            teachers = course?.teachers,
                             activeSection = activeSection,
                             courseAccent = courseAccent,
                             onNavigateBack = onNavigateBack,
@@ -262,7 +261,7 @@ private fun CollapsedCourseSidebarContent(
 private fun ExpandedCourseSidebarContent(
     hubState: CourseHubUiState,
     courseName: String,
-    shortname: String?,
+    teachers: String?,
     activeSection: CourseSection,
     courseAccent: com.betterbgu.app.ui.theme.ResolvedCourseAccent?,
     onNavigateBack: () -> Unit,
@@ -344,7 +343,7 @@ private fun ExpandedCourseSidebarContent(
             }
         }
 
-        // Course title & metadata
+        // Course title & lecturers (no overall course grade)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -358,54 +357,24 @@ private fun ExpandedCourseSidebarContent(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!shortname.isNullOrBlank()) {
-                Text(
-                    text = shortname,
+            if (!teachers.isNullOrBlank()) {
+                BidiText(
+                    text = teachers,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            if (!hubState.gradeSummaryText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer,
-                    onClick = { onSelectSection(CourseSection.GRADES) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Grade,
-                            contentDescription = null,
-                            tint = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "Grade: ${hubState.gradeSummaryText}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
         }
 
-        // Compact Next Due banner
+        // Compact Next assignment banner
         hubState.nextDueAssignment?.let { nextDue ->
             val isUrgent = nextDue.state == AssignmentDisplayState.OVERDUE ||
                 nextDue.state == AssignmentDisplayState.DUE_SOON
             Surface(
                 onClick = { onOpenNextDueAssignment(nextDue.assignId) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = if (isUrgent) {
                     MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
                 } else {
@@ -430,7 +399,11 @@ private fun ExpandedCourseSidebarContent(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = nextDue.countdownText,
+                            text = if (nextDue.state == AssignmentDisplayState.OVERDUE) {
+                                "Overdue · ${nextDue.countdownText}"
+                            } else {
+                                "Next assignment · ${nextDue.countdownText}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (isUrgent) {
@@ -463,7 +436,7 @@ private fun ExpandedCourseSidebarContent(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
         )
 
-        // All 6 course sections
+        // All 9 course sections
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             hubState.tiles.forEach { tile ->
                 val selected = tile.section == activeSection

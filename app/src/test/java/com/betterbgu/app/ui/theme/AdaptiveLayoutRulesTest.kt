@@ -79,4 +79,25 @@ class AdaptiveLayoutRulesTest {
         assertEquals(360, AdaptiveLayoutRules.listPaneWidthDp(900))
         assertEquals(410, AdaptiveLayoutRules.listPaneWidthDp(1300))
     }
+
+    @Test
+    fun twoPaneGuardrail_neverSqueezesDetailBelow320Dp() {
+        // 840dp window with manually expanded 260dp sidebar + 1dp divider -> 579dp remaining: must stay single-pane.
+        val expandedSidebarAvailable = 840 - 260 - 1
+        assertFalse(AdaptiveLayoutRules.canFitTwoPanes(expandedSidebarAvailable))
+
+        // 840dp window with collapsed 72dp rail + 1dp divider -> 767dp remaining: fits 2 panes cleanly.
+        val collapsedRailAvailable = 840 - 72 - 1
+        assertTrue(AdaptiveLayoutRules.canFitTwoPanes(collapsedRailAvailable))
+        val listWidth = AdaptiveLayoutRules.listPaneWidthDp(collapsedRailAvailable)
+        assertTrue(listWidth >= AdaptiveLayoutRules.MIN_PANE_WIDTH_DP)
+        assertTrue(collapsedRailAvailable - listWidth - 1 >= AdaptiveLayoutRules.MIN_PANE_WIDTH_DP)
+
+        // Exact 641dp boundary -> 320dp list + 1dp divider + 320dp detail.
+        assertFalse(AdaptiveLayoutRules.canFitTwoPanes(640))
+        assertTrue(AdaptiveLayoutRules.canFitTwoPanes(641))
+        val boundaryList = AdaptiveLayoutRules.listPaneWidthDp(641)
+        assertEquals(320, boundaryList)
+        assertEquals(320, 641 - boundaryList - 1)
+    }
 }

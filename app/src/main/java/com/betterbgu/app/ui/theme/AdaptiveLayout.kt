@@ -42,6 +42,9 @@ object AdaptiveLayoutRules {
     const val EXPANDED_MIN_WIDTH_DP = 840
     const val WIDE_EXPANDED_MIN_WIDTH_DP = 1100
     const val SPLIT_PLAYER_MIN_WIDTH_DP = 700
+    const val MIN_PANE_WIDTH_DP = 320
+    const val PANE_DIVIDER_WIDTH_DP = 1
+    const val MIN_TWO_PANE_AVAILABLE_WIDTH_DP = MIN_PANE_WIDTH_DP * 2 + PANE_DIVIDER_WIDTH_DP
 
     fun widthClassFor(widthDp: Int): AppWidthClass = when {
         widthDp >= EXPANDED_MIN_WIDTH_DP -> AppWidthClass.EXPANDED
@@ -56,9 +59,16 @@ object AdaptiveLayoutRules {
     fun supportsCourseWorkspace(widthDp: Int): Boolean = widthDp >= EXPANDED_MIN_WIDTH_DP
 
     /**
+     * Returns true only when [availableWidthDp] (measured after any persistent rail or sidebar)
+     * can fit both a list pane and a detail pane at >= [MIN_PANE_WIDTH_DP] plus a 1dp divider.
+     */
+    fun canFitTwoPanes(availableWidthDp: Int): Boolean =
+        availableWidthDp >= MIN_TWO_PANE_AVAILABLE_WIDTH_DP
+
+    /**
      * Inside a course on 840-1099dp screens, auto-collapse the Course Sidebar to a 72dp rail
-     * whenever a 2-pane section (Assignments / Announcements / single-forum) is active so
-     * list and detail panes never squeeze below 320dp.
+     * whenever a 2-pane section (Assignments / Quizzes / Announcements / single-forum) is active
+     * so list and detail panes never squeeze below 320dp.
      */
     fun shouldAutoCollapseCourseSidebar(widthDp: Int, isTwoPaneSection: Boolean): Boolean {
         return widthDp in EXPANDED_MIN_WIDTH_DP until WIDE_EXPANDED_MIN_WIDTH_DP && isTwoPaneSection
@@ -85,7 +95,11 @@ object AdaptiveLayoutRules {
     }
 
     fun listPaneWidthDp(availableWidthDp: Int): Int {
-        return (availableWidthDp * 0.40f).toInt().coerceIn(330, 410)
+        val maxListForDetailMin = (availableWidthDp - PANE_DIVIDER_WIDTH_DP - MIN_PANE_WIDTH_DP)
+            .coerceAtLeast(MIN_PANE_WIDTH_DP)
+        val upper = minOf(410, maxListForDetailMin)
+        val lower = minOf(330, upper)
+        return (availableWidthDp * 0.40f).toInt().coerceIn(lower, upper)
     }
 }
 
