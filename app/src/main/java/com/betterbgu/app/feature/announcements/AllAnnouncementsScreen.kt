@@ -21,18 +21,15 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -73,6 +70,7 @@ fun AllAnnouncementsScreen(
     val layoutInfo = LocalWindowLayoutInfo.current
     val snackbarHostState = remember { SnackbarHostState() }
     val useTwoPane = layoutInfo.useTwoPane &&
+        AdaptiveLayoutRules.canFitTwoPanes(layoutInfo.widthDp) &&
         (announcementDetailPane != null || forumDiscussionDetailPane != null)
     var selectedAnnouncementId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedForumDiscussionId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -120,51 +118,31 @@ fun AllAnnouncementsScreen(
                     },
                 )
 
-                PrimaryTabRow(
-                    selectedTabIndex = if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) 0 else 1,
-                ) {
-                    Tab(
-                        selected = uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS,
-                        onClick = { viewModel.selectTab(NotificationsHubTab.ANNOUNCEMENTS) },
-                        text = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Text("Announcements", maxLines = 1, softWrap = false)
-                                if (uiState.totalUnreadCount > 0) {
-                                    Badge {
-                                        Text(
-                                            if (uiState.totalUnreadCount > 99) "99+" else uiState.totalUnreadCount.toString(),
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                    )
-                    Tab(
-                        selected = uiState.selectedTab == NotificationsHubTab.WATCHED_FORUMS,
-                        onClick = { viewModel.selectTab(NotificationsHubTab.WATCHED_FORUMS) },
-                        text = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Text("Watched Forums", maxLines = 1, softWrap = false)
-                                if (uiState.unreadWatchedForumsCount > 0) {
-                                    Badge {
-                                        Text(
-                                            if (uiState.unreadWatchedForumsCount > 99) {
-                                                "99+"
-                                            } else {
-                                                uiState.unreadWatchedForumsCount.toString()
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                    )
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    com.betterbgu.app.ui.theme.StudyTabs {
+                        val annLabel = if (uiState.totalUnreadCount > 0) {
+                            val badge = if (uiState.totalUnreadCount > 99) "99+" else uiState.totalUnreadCount.toString()
+                            "Announcements ($badge)"
+                        } else {
+                            "Announcements"
+                        }
+                        val forumLabel = if (uiState.unreadWatchedForumsCount > 0) {
+                            val badge = if (uiState.unreadWatchedForumsCount > 99) "99+" else uiState.unreadWatchedForumsCount.toString()
+                            "Watched Forums ($badge)"
+                        } else {
+                            "Watched Forums"
+                        }
+                        com.betterbgu.app.ui.theme.StudyTab(
+                            label = annLabel,
+                            selected = uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS,
+                            onClick = { viewModel.selectTab(NotificationsHubTab.ANNOUNCEMENTS) },
+                        )
+                        com.betterbgu.app.ui.theme.StudyTab(
+                            label = forumLabel,
+                            selected = uiState.selectedTab == NotificationsHubTab.WATCHED_FORUMS,
+                            onClick = { viewModel.selectTab(NotificationsHubTab.WATCHED_FORUMS) },
+                        )
+                    }
                 }
             }
         },

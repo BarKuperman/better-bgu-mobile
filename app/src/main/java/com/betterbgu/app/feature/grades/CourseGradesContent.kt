@@ -282,7 +282,7 @@ private fun GradeCategoryCard(
     onOpenLink: (String) -> Unit,
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {

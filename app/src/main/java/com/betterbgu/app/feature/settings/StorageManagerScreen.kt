@@ -149,7 +149,7 @@ fun StorageManagerScreen(
                 item(key = "courses_empty") {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = com.betterbgu.app.ui.theme.StudyCardShape,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -450,7 +450,7 @@ private fun WatchedVideosCleanupCard(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -501,7 +501,7 @@ private fun CourseStorageRowCard(
     val accent = rememberCourseAccent(course.accentColorHex, course.courseId)
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -588,7 +588,7 @@ private fun TemporaryCacheCard(
     onClearCache: () -> Unit,
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {

@@ -229,7 +229,7 @@ internal fun QuizCard(
 
     Card(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         border = if (isSelected) {
             BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
         } else {

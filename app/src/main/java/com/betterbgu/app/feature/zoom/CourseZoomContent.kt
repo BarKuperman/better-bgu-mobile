@@ -450,7 +450,7 @@ private fun ZoomMeetingCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         color = if (isPast) scheme.surfaceContainerLow.copy(alpha = 0.65f) else scheme.surfaceContainerLow,
         border = borderStroke,
         modifier = Modifier.fillMaxWidth(),
@@ -670,7 +670,7 @@ private fun DirectZoomLinkCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         color = scheme.surfaceContainerLow,
         border = BorderStroke(1.dp, scheme.tertiary.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),

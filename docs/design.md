@@ -41,18 +41,20 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
 
 ---
 
-### Courses screen
+### Courses, Deadlines, Saved & Course Hub
 
-The [interactive design](design-preview.html) shows the target navigation. Phase 1 retains the existing bottom bar and rail. Watchlist and refresh are in the top menu. Deadlines moves into that menu when the heading needs extra space. Search filters the selected course tab. Each row exposes pinning, color and course sync from its menu. Long press still opens the color picker.
-
-The latest unfinished recording gets a locally drawn wave banner and a resume action. With multiple recordings, **All** opens the rest in a sheet. Unknown durations omit the progress track and countdown. With no unfinished recordings, the filters move up. Android Studio previews in `app/src/debug/java/com/betterbgu/app/feature/courses/CoursesPreview.kt` use sample data without Moodle access.
-
-The course list uses local subject icons derived from common Hebrew and English title terms, with a layers icon for other titles. Icons are decorative. The Starred filter omits the repetitive star on each row. Other filters show stars on favorites, and pinned courses keep a separate pin marker.
+- **4-tab root navigation (`AppNavHost.kt`):** **Courses · Deadlines · Saved · Settings** in fixed order on both the bottom `NavigationBar` (`< 600dp`) and left `NavigationRail` (`≥ 600dp`), wrapped in `rememberSaveableStateHolder` to preserve scroll positions, sub-tabs, filters, and tablet selections across switches and rotation. Pressing Back from `Deadlines`, `Saved`, or `Settings` returns to `Courses` before exiting (`MainTabNavigationRules`). The **Deadlines** tab carries a shared unfiltered urgency badge (`DeadlineUrgencyRules`).
+- **Courses screen:** Header provides **Search**, **Announcements/Forums bell** (with unread badge), and **Refresh**. Course rows display only the course subject icon (`StudyIcon`), course fullname (`BidiText`), lecturer name(s) (`BidiText`, omitted if blank), star indicator outside the Starred tab, and `⋮` menu (`Course color`, `Refresh entire course`). Course pinning is removed in favor of Moodle Stars; legacy `PINNED` notification scopes migrate automatically to `STARRED`.
+- **Continue Watching banner:** Features the latest unfinished lecture (`positionMs > 15s`, `isWatched = 0`, excluding finished/auto-watched lectures) with a cached wave drawing, `All (N)` sheet when multiple exist, and an `×` dismiss button (`ContinueWatchingVisibilityRules`). Once dismissed, it stays hidden until the user watches any unfinished lecture again (`updatedAt > dismissedAtMs`, including re-watching the same lecture). Can be disabled entirely in **Settings → Show Continue Watching**.
+- **Saved screen (`SavedScreen.kt`):** Combined host with `StudyTabs` (**Watchlist** default / **Downloads**) and a single `AppSnackbarHost` supporting 1-tap Undo. Watchlist course filters use `BidiText` and clearly mark verified offline copies with an `Offline` badge without coupling bookmark removal to offline deletion. Downloads keeps a secondary segmented filter (**Videos** / **Files**).
+- **Deadlines screen (`AcademicOverviewScreen.kt`):** Week calendar strip (`Sun–Sat`, `Asia/Jerusalem`, `DeadlineCalendarRules`) with local filtered dots, `<` / `>` week navigation, tap-to-filter day with **All dates** reset, `StudyTabs` (`All` / `Assignments` / `Quizzes`), day-grouped agenda (**Overdue & Closed**, per-day open items, **No due date**, collapsible **Completed & Graded**), **Export all upcoming** (independent of selected day), lifecycle-aware clock refresh on resume and midnight, and automatic tablet detail selection reconciliation.
+- **Course Hub & Tablet Workspace (`CourseHubScreen.kt`, `CourseSidebar.kt`):** Layered local Compose cover banner using the course accent, **Next assignment** shortcut (`CourseHubRules`), full-width **Course Page** row + 8 flexible section tiles (2-col compact / 3-col medium). Neither Course Hub nor `CourseSidebar` displays an overall course grade (individual graded items live under **Grades**).
+- **Theme-aware file badges (`CourseFilesTabContent.kt`):** File extension badges resolve through `rememberCourseAccent` so every file category maintains WCAG AA contrast across OLED, Regular Dark, and Light themes.
 
 ## 2. Hebrew / English Bidi Rules ([`BidiText.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/BidiText.kt))
 
 - The app chrome (`LocalLayoutDirection`) is intentionally locked to **`LayoutDirection.Ltr`** (English UI navigation, icons, and back gestures).
-- **Mandatory Rule:** Every Moodle-sourced text field (course names, teachers, lecture titles, filenames, section headers, assignment titles, announcement/forum subjects & bodies) MUST render via `BidiText` (`TextDirection.Content` + `unicode-bidi` plaintext semantics) so Hebrew strings align naturally right-to-left without scrambling punctuation or mixed numbers (e.g., `"מבני נתונים (202.1.1031)"`).
+- **Mandatory Rule:** Every Moodle-sourced text field (course names, teachers, lecture titles, filenames, section headers, assignment titles, announcement/forum subjects & bodies, Watchlist course filter chips) MUST render via `BidiText` (`TextDirection.Content` + `unicode-bidi` plaintext semantics) so Hebrew strings align naturally right-to-left without scrambling punctuation or mixed numbers (e.g., `"מבני נתונים (202.1.1031)"`).
 
 ---
 
@@ -64,7 +66,7 @@ The course list uses local subject icons derived from common Hebrew and English 
    - During a partial Deadlines refresh, keep cached items visible for unverified courses and report the incomplete refresh through the existing error message. Show the success count only after both lists cover every requested course.
 2. **Upgraded Snackbars ([`AppSnackbarHost.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/AppSnackbarHost.kt)):**
    - Every `Scaffold` uses `AppSnackbarHost(snackbarHostState)` and `AppSnackbarEffect(...)` (composition-scoped coroutine so immediate state consumption never cancels the active snackbar).
-   - New snackbars immediately replace active ones (never queue), support horizontal swipe-to-dismiss, auto-dismiss info messages in ~2.2s, and provide **1-tap Undo** (~4s) for reversible destructive/hiding actions (Mute Assignment, Watchlist Remove / Mark Watched).
+   - New snackbars immediately replace active ones (never queue), support horizontal swipe-to-dismiss, auto-dismiss info messages in ~2.2s, and provide **1-tap Undo** (~4s) for reversible destructive/hiding actions (Mute Assignment/Quiz, Watchlist Remove / Mark Watched).
 3. **Explicit Sign-Out Confirmation & Cleanup Policy:**
    - The Settings sign-out dialog must disclose all removed local state (credentials/tokens/cookies, cached courses/grades/announcements/forums/deadlines/Zoom, watch progress/watchlist/colors/mutes, active downloads, and app-private offline videos, subtitles & course files — with live offline size / active download counts when present) and reassure users that files already exported to public `Movies/` or `Downloads/` are untouched.
    - Sign-out executes on an application-scoped coroutine (`SignOutCoordinator`) so leaving or rotating Settings never aborts cleanup, stopping all background workers before deleting files and clearing Room, and surfacing any failure via `AppSnackbarHost` while resetting the busy state.
@@ -80,29 +82,30 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
 
 | Class | Window Width | Top-Level Chrome | Layout Behavior |
 | :--- | :--- | :--- | :--- |
-| **`Compact`** | `< 600dp` | Bottom `NavigationBar` | Single-column lists, full-screen detail pushes, floating dual-stream video overlay |
-| **`Medium`** | `600dp – 839dp` | Left `NavigationRail` (`80dp`) | 2-col grids (`Courses`, `Watchlist`, `Videos`, `Downloads`), **3×2** `CourseHub` tile grid, centered `760dp` reading/settings |
-| **`Expanded`** | `≥ 840dp` | Left `NavigationRail` (`80dp`) | 2–3 col grids, **Persistent `CourseSidebar`**, **2-pane Master–Detail**, **Split-Screen Dual Video Player** |
+| **`Compact`** | `< 600dp` | Bottom `NavigationBar` (4 tabs) | Single-column lists, full-screen detail pushes, floating dual-stream video overlay |
+| **`Medium`** | `600dp – 839dp` | Left `NavigationRail` (`80dp`, 4 tabs) | 2-col grids (`Courses`, `Saved`, `Videos`), **3-col** `CourseHub` tile grid, centered `760dp` reading/settings |
+| **`Expanded`** | `≥ 840dp` | Left `NavigationRail` (`80dp`, 4 tabs) | 2–3 col grids, **Persistent `CourseSidebar`**, **2-pane Master–Detail** (gated on `≥ 641dp` remaining width), **Split-Screen Dual Video Player** |
 
 ### Per-Screen Adaptive Matrix
 
 | Screen | `Compact (< 600dp)` | `Medium (600–839dp)` | `Expanded (≥ 840dp)` |
 | :--- | :--- | :--- | :--- |
 | **Courses** | 1-col list + Bottom bar | 2-col grid + `NavigationRail` | 2-col (`<1000dp`) / 3-col (`≥1000dp`) grid + `NavigationRail` |
-| **Course Entry** | `CourseHub` (full-width `Course Page` card + 2×3 tiles) → `CourseSection` | `CourseHub` (full-width `Course Page` card + 3×2 tiles, centered) → `CourseSection` | **Direct to Course Workspace**: Persistent `CourseSidebar` + **`Course Page`** (skip hub hop) |
+| **Deadlines (root tab)** | Week strip + full agenda → push detail | Centered `760dp` week strip + agenda → push detail | `NavigationRail` + **2-Pane `ListDetailPane`** sized from remaining width with automatic selection reconciliation |
+| **Saved (root tab)** | `StudyTabs` (Watchlist / Downloads) 1-col | 2-col grid + `NavigationRail` | 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid + `NavigationRail` |
+| **Course Entry** | `CourseHub` (layered cover + full-width `Course Page` + 2-col tiles) → `CourseSection` | `CourseHub` (layered cover + full-width `Course Page` + 3-col tiles, centered) → `CourseSection` | **Direct to Course Workspace**: Persistent `CourseSidebar` + **`Course Page`** (skip hub hop) |
 | **Course Page** | Full-width collapsible sections + `All` / `Notes & Pages` + Collapse All | Centered `860dp` collapsible sections | `CourseSidebar` (`260dp`) + centered `860dp` native Moodle homepage (`mod_page` reader at `760dp`) |
 | **Course Videos** | 1-col list | 2-col grid | `CourseSidebar` (`260dp`) + 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid |
-| **Course Files / Grades** | Full-width 1-col | Centered `760dp` | `CourseSidebar` (`260dp`) + centered `760dp` content |
-| **Course Assignments / Quizzes / Announcements / Single-Forum** | Full-screen list → push detail (Quiz Question Viewer full-screen) | Centered `760dp` list → push detail (`760dp` Question Viewer) | `CourseSidebar` (**auto-collapsed to `72dp` rail on `840–1099dp`**, full `260dp` on `≥1100dp`, toggleable) + **2-Pane `ListDetailPane`** (Question Viewer pushes full-width `760dp`) |
-| **Global Deadlines / Notifications / Multi-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | **2-Pane `ListDetailPane`** (`360–400dp` list + live Assignment/Quiz/Thread detail pane right) |
-| **Watchlist / Downloads** | 1-col list | 2-col grid | 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid |
+| **Course Files / Grades / Zoom** | Full-width 1-col | Centered `760dp` / `860dp` | `CourseSidebar` (`260dp`) + centered `760dp` / `860dp` content |
+| **Course Assignments / Quizzes / Announcements / Single-Forum** | Full-screen list → push detail (Quiz Question Viewer full-screen) | Centered `760dp` list → push detail (`760dp` Question Viewer) | `CourseSidebar` (**auto-collapsed to `72dp` rail on `840–1099dp`**, full `260dp` on `≥1100dp`, toggleable) + **2-Pane `ListDetailPane`** when remaining width `≥ 641dp` (gracefully falls back to single-pane if manually expanded sidebar leaves `< 641dp`) |
+| **Notifications / Multi-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | **2-Pane `ListDetailPane`** (`≥ 641dp` guardrail) |
 | **Settings / Storage Manager / API Logs** | Full-width 1-col | Centered `760dp` + `NavigationRail` | Centered `760dp` + `NavigationRail` |
 | **Login** | Full-width form | Centered `460dp` elevated card | Centered `460dp` elevated card |
 | **Video Player (Dual-Stream)** | Fullscreen + draggable floating PiP overlay | Split View available in landscape (`≥700dp`) | **Default Side-by-Side Split** (`68%` main / `32%` secondary, draggable `35–80%`, 1-tap toggle to Overlay) + hardware keyboard shortcuts |
 
 ### Minimum Pane Width Guardrails
-- No content list or detail pane may ever be narrower than **`320dp`**.
-- When inside a course on `840–1099dp` with a 2-pane section active, the `CourseSidebar` defaults to its slim **`72dp` icon rail** (user can expand/collapse via `«` / `»`), guaranteeing `340dp+` for the list and `420dp+` for the detail pane.
+- No content list or detail pane may ever be narrower than **`320dp`** (`AdaptiveLayoutRules.canFitTwoPanes(availableWidthDp)` requires `≥ 641dp` after subtracting any active sidebar/rail + `1dp` divider, and `listPaneWidthDp` caps the list width so detail always retains `≥ 320dp`).
+- When inside a course on `840–1099dp` with a 2-pane section active, the `CourseSidebar` defaults to its slim **`72dp` icon rail** (user can expand/collapse via `«` / `»`). If manually expanded to `260dp` on an `840dp` window (`579dp < 641dp`), the section automatically falls back to single-pane rather than squeezing detail below `320dp`.
 
 ## 8. Motion & Navigation Transitions (`AppMotion`)
 - **Opaque Canvas Rule (Zero White Flash):**
@@ -113,6 +116,6 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
   - Uses **fixed dp travel** (`32.dp` on `Medium`/`Expanded` tablets, `48.dp` on `Compact` phones) instead of large proportional screen-width slides, with `EmphasizedDecelerate` (`0.05, 0.7, 0.1, 1.0`) and `EmphasizedAccelerate` (`0.3, 0.0, 0.8, 0.15`).
   - Tablets avoid bezel-shrinking `scaleOut`/`scaleIn` on full-screen `NavHost` roots so sidebars and rails glide cleanly without edge gaps.
 - **Persistent Shells & Crossfades:**
-  - `Courses`, `Downloads`, and `Settings` share a single `Routes.MAIN_TABS` destination with a stationary `NavigationRail`/`NavigationBar` and `90ms` `Crossfade`.
+  - `Courses`, `Deadlines`, `Saved`, and `Settings` share a single `Routes.MAIN_TABS` destination with a stationary `NavigationRail`/`NavigationBar`, `rememberSaveableStateHolder`, and `90ms` `Crossfade`.
   - Course sections switch in-place inside `CourseVideosScreen` (`90ms` `Crossfade`, with lazily scoped per-section ViewModels) so `CourseSidebar` stays completely stationary; `CourseSidebar` clips (`clipToBounds`) with a `requiredWidth(260.dp)` expanded container during its `180ms` collapse/expand width animation.
   - 2-pane `ListDetailPane` detail swaps use `AnimatedDetailPane` (`90ms` `Crossfade`) over an opaque `MaterialTheme.colorScheme.background` surface.

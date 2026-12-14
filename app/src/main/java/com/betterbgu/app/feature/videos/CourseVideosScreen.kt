@@ -1258,7 +1258,7 @@ private fun LectureVideoCard(
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
@@ -1268,7 +1268,7 @@ private fun LectureVideoCard(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(com.betterbgu.app.ui.theme.StudyCardShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,

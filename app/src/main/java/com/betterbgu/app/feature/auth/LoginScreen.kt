@@ -76,7 +76,7 @@ fun LoginScreen(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(if (isTablet) 24.dp else 0.dp),
+                shape = if (isTablet) com.betterbgu.app.ui.theme.StudyBannerShape else RoundedCornerShape(0.dp),
                 color = if (isTablet) {
                     MaterialTheme.colorScheme.surfaceContainerLow
                 } else {
@@ -113,7 +113,7 @@ fun LoginScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "Better BGU",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(modifier = Modifier.height(4.dp))

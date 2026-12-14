@@ -553,7 +553,7 @@ private fun CourseFolderCard(
     modifier: Modifier = Modifier,
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -844,20 +844,23 @@ fun FileExtensionBadge(
     category: CourseFileCategory,
     modifier: Modifier = Modifier,
 ) {
-    val (bg, fg) = when (category) {
-        CourseFileCategory.PDF -> Color(0xFFFEE2E2) to Color(0xFFB91C1C)
-        CourseFileCategory.SLIDES -> Color(0xFFFEF3C7) to Color(0xFFB45309)
-        CourseFileCategory.DOC -> Color(0xFFDBEAFE) to Color(0xFF1D4ED8)
-        CourseFileCategory.CODE -> Color(0xFFD1FAE5) to Color(0xFF047857)
-        CourseFileCategory.ARCHIVE -> Color(0xFFEDE9FE) to Color(0xFF6D28D9)
-        CourseFileCategory.IMAGE -> Color(0xFFFCE7F3) to Color(0xFFBE185D)
-        CourseFileCategory.LINK -> Color(0xFFE0E7FF) to Color(0xFF3730A3)
-        CourseFileCategory.OTHER -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    val accentHex = when (category) {
+        CourseFileCategory.PDF -> "#DC2626"
+        CourseFileCategory.SLIDES -> "#D97706"
+        CourseFileCategory.DOC -> "#2563EB"
+        CourseFileCategory.CODE -> "#059669"
+        CourseFileCategory.ARCHIVE -> "#7C3AED"
+        CourseFileCategory.IMAGE -> "#DB2777"
+        CourseFileCategory.LINK -> "#4F46E5"
+        CourseFileCategory.OTHER -> null
     }
+    val resolved = accentHex?.let { com.betterbgu.app.ui.theme.rememberCourseAccent(it) }
+    val bg = resolved?.container ?: MaterialTheme.colorScheme.surfaceVariant
+    val fg = resolved?.onContainer ?: MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         color = bg,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = modifier.size(42.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {

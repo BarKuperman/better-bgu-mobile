@@ -86,7 +86,13 @@ fun SettingsScreen(
         snackbarHost = { com.betterbgu.app.ui.theme.AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
             )
         },
     ) { innerPadding ->
@@ -97,7 +103,7 @@ fun SettingsScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
             item(key = "appearance") {
@@ -667,7 +673,7 @@ private fun SettingsSectionCard(
             modifier = Modifier.padding(horizontal = 4.dp),
         )
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = com.betterbgu.app.ui.theme.StudyCardShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
         ) {
