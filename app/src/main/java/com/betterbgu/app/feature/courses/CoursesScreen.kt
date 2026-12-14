@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.EventNote
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Clear
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
@@ -107,6 +105,7 @@ fun CoursesScreen(
         snackbar = snackbar,
         onOpenCourse = onOpenCourse,
         onPlay = onContinueWatchingClick,
+        onDismissContinueWatching = viewModel::dismissContinueWatching,
         onWatchlist = onOpenWatchlist,
         onDeadlines = onOpenAcademicOverview,
         onUpdates = onOpenAllAnnouncements,
@@ -114,7 +113,6 @@ fun CoursesScreen(
         onSelect = viewModel::selectFilter,
         onRefresh = { viewModel.refresh() },
         onDismissError = viewModel::dismissError,
-        onTogglePin = viewModel::togglePin,
         onAccent = viewModel::setCourseAccentColor,
         onSync = viewModel::refreshEverythingForCourse,
     )
@@ -127,6 +125,7 @@ internal fun CoursesContent(
     snackbar: SnackbarHostState,
     onOpenCourse: (Long) -> Unit,
     onPlay: (ContinueWatchingItem) -> Unit,
+    onDismissContinueWatching: (ContinueWatchingItem) -> Unit,
     onWatchlist: () -> Unit,
     onDeadlines: () -> Unit,
     onUpdates: () -> Unit,
@@ -134,7 +133,6 @@ internal fun CoursesContent(
     onSelect: (CourseClassification) -> Unit,
     onRefresh: () -> Unit,
     onDismissError: () -> Unit,
-    onTogglePin: (Long) -> Unit,
     onAccent: (Long, String?) -> Unit,
     onSync: (CourseEntity) -> Unit,
 ) {
@@ -213,7 +211,12 @@ internal fun CoursesContent(
                 }
                 if (!searching && state.continueWatching.isNotEmpty()) {
                     item("resume", span = { GridItemSpan(maxLineSpan) }) {
-                        ContinueWatching(state.continueWatching, onPlay, Modifier.padding(bottom = 12.dp))
+                        ContinueWatching(
+                            lectures = state.continueWatching,
+                            onPlay = onPlay,
+                            onDismiss = onDismissContinueWatching,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
                     }
                 }
                 item("filters", span = { GridItemSpan(maxLineSpan) }) {
@@ -248,7 +251,6 @@ internal fun CoursesContent(
                         onClick = { onOpenCourse(course.id) },
                         onEdit = { editing = course },
                         onSync = { onSync(course) },
-                        onPin = { onTogglePin(course.id) },
                     )
                 }
             }
@@ -368,7 +370,6 @@ private fun CourseRow(
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onSync: () -> Unit,
-    onPin: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val accent = requireNotNull(rememberCourseAccent(course.accentColorHex, course.id))
@@ -376,7 +377,7 @@ private fun CourseRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             StudyRow(
                 title = course.fullname,
-                subtitle = course.teachers.ifBlank { course.courseCategory },
+                subtitle = course.teachers,
                 modifier = Modifier.weight(1f).combinedClickable(
                     onClick = onClick,
                     onLongClickLabel = "Change course color",
@@ -397,9 +398,6 @@ private fun CourseRow(
                     }
                 },
                 trailing = {
-                    if (course.isPinned) {
-                        Icon(Icons.Filled.PushPin, "Pinned", Modifier.size(16.dp), tint = accent.accent)
-                    }
                     if (showStar) {
                         Icon(Icons.Filled.Star, "Starred", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
                     }
@@ -417,11 +415,6 @@ private fun CourseRow(
                     }
                 }
                 DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text(if (course.isPinned) "Unpin course" else "Pin course") },
-                        leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
-                        onClick = { expanded = false; onPin() },
-                    )
                     DropdownMenuItem(
                         text = { Text("Course color") },
                         leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null) },

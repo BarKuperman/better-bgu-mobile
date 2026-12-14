@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -186,6 +187,18 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    ListItem(
+                        headlineContent = { Text("Show Continue Watching") },
+                        supportingContent = { Text("Display recently watched unfinished lectures at the top of Courses") },
+                        leadingContent = { Icon(Icons.Outlined.VideoLibrary, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = settings.showContinueWatching,
+                                onCheckedChange = viewModel::setShowContinueWatching,
+                            )
+                        },
+                    )
                 }
             }
 
@@ -236,7 +249,6 @@ fun SettingsScreen(
                                 )
                                 val scopes = listOf(
                                     AnnouncementNotificationScope.STARRED to "Starred",
-                                    AnnouncementNotificationScope.PINNED to "Pinned",
                                     AnnouncementNotificationScope.IN_PROGRESS to "In Progress",
                                 )
                                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -333,7 +345,6 @@ fun SettingsScreen(
                                 )
                                 val scopes = listOf(
                                     AnnouncementNotificationScope.STARRED to "Starred",
-                                    AnnouncementNotificationScope.PINNED to "Pinned",
                                     AnnouncementNotificationScope.IN_PROGRESS to "In Progress",
                                 )
                                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {

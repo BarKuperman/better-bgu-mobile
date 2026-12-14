@@ -23,8 +23,15 @@ enum class ThemeMode {
 
 enum class AnnouncementNotificationScope {
     STARRED,
-    PINNED,
-    IN_PROGRESS,
+    IN_PROGRESS;
+
+    companion object {
+        fun fromStoredName(raw: String?): AnnouncementNotificationScope = when (raw) {
+            IN_PROGRESS.name -> IN_PROGRESS
+            STARRED.name, "PINNED" -> STARRED
+            else -> STARRED
+        }
+    }
 }
 
 data class AppSettings(
@@ -32,6 +39,8 @@ data class AppSettings(
     val amoledDark: Boolean = false,
     val dynamicColor: Boolean = false,
     val defaultCourseFilter: CourseClassification = CourseClassification.FAVOURITES,
+    val showContinueWatching: Boolean = true,
+    val continueWatchingDismissedAtMs: Long = 0L,
     val defaultPlaybackSpeed: Float = 1.0f,
     val wifiOnlyDownloads: Boolean = true,
     val captionsDefault: Boolean = true,
@@ -66,6 +75,8 @@ class SettingsRepository(
             defaultCourseFilter = prefs[KEY_DEFAULT_COURSE_FILTER]
                 ?.let { runCatching { CourseClassification.valueOf(it) }.getOrNull() }
                 ?: CourseClassification.FAVOURITES,
+            showContinueWatching = prefs[KEY_SHOW_CONTINUE_WATCHING] ?: true,
+            continueWatchingDismissedAtMs = (prefs[KEY_CONTINUE_WATCHING_DISMISSED_AT_MS] ?: 0L).coerceAtLeast(0L),
             defaultPlaybackSpeed = (prefs[KEY_DEFAULT_SPEED] ?: 1.0f).coerceIn(0.5f, 3.0f),
             wifiOnlyDownloads = prefs[KEY_WIFI_ONLY] ?: true,
             captionsDefault = prefs[KEY_CAPTIONS_DEFAULT] ?: true,
@@ -74,9 +85,7 @@ class SettingsRepository(
             announcementCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
                 prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L,
             ),
-            announcementNotificationScope = prefs[KEY_ANNOUNCEMENT_SCOPE]
-                ?.let { runCatching { AnnouncementNotificationScope.valueOf(it) }.getOrNull() }
-                ?: AnnouncementNotificationScope.STARRED,
+            announcementNotificationScope = AnnouncementNotificationScope.fromStoredName(prefs[KEY_ANNOUNCEMENT_SCOPE]),
             forumNotificationsEnabled = prefs[KEY_FORUM_NOTIFS_ENABLED] ?: true,
             forumCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
                 prefs[KEY_FORUM_INTERVAL_MIN] ?: (prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L),
@@ -85,9 +94,7 @@ class SettingsRepository(
             gradeCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
                 prefs[KEY_GRADE_INTERVAL_MIN] ?: 60L,
             ),
-            gradeNotificationScope = prefs[KEY_GRADE_SCOPE]
-                ?.let { runCatching { AnnouncementNotificationScope.valueOf(it) }.getOrNull() }
-                ?: AnnouncementNotificationScope.STARRED,
+            gradeNotificationScope = AnnouncementNotificationScope.fromStoredName(prefs[KEY_GRADE_SCOPE]),
             quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: false,
             assignmentRemindersEnabled = prefs[KEY_ASSIGNMENT_REMINDERS_ENABLED] ?: false,
             assignmentReminderHoursBefore = (prefs[KEY_ASSIGNMENT_REMINDER_HOURS] ?: 24).coerceIn(3, 72),
@@ -110,6 +117,21 @@ class SettingsRepository(
 
     suspend fun setDefaultCourseFilter(filter: CourseClassification) {
         context.settingsDataStore.edit { it[KEY_DEFAULT_COURSE_FILTER] = filter.name }
+    }
+
+    suspend fun setShowContinueWatching(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[KEY_SHOW_CONTINUE_WATCHING] = enabled
+            if (enabled) {
+                prefs[KEY_CONTINUE_WATCHING_DISMISSED_AT_MS] = 0L
+            }
+        }
+    }
+
+    suspend fun setContinueWatchingDismissedAtMs(timestampMs: Long) {
+        context.settingsDataStore.edit {
+            it[KEY_CONTINUE_WATCHING_DISMISSED_AT_MS] = timestampMs.coerceAtLeast(0L)
+        }
     }
 
     suspend fun setDefaultPlaybackSpeed(speed: Float) {
@@ -190,6 +212,8 @@ class SettingsRepository(
         private val KEY_AMOLED_DARK = booleanPreferencesKey("amoled_dark")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         private val KEY_DEFAULT_COURSE_FILTER = stringPreferencesKey("default_course_filter")
+        private val KEY_SHOW_CONTINUE_WATCHING = booleanPreferencesKey("show_continue_watching")
+        private val KEY_CONTINUE_WATCHING_DISMISSED_AT_MS = longPreferencesKey("continue_watching_dismissed_at_ms")
         private val KEY_DEFAULT_SPEED = floatPreferencesKey("default_playback_speed")
         private val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only_downloads")
         private val KEY_CAPTIONS_DEFAULT = booleanPreferencesKey("captions_default")

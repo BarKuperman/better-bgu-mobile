@@ -112,11 +112,24 @@ class CoursesViewModel(
         CoursesMeta(unread, urgentDeadlines, watchlistCount, refreshing, err, syncing, snack)
     }
 
+    private val continueWatchingFlow = combine(
+        repository.observeContinueWatching(),
+        settingsRepository.settingsFlow
+            .map { it.showContinueWatching to it.continueWatchingDismissedAtMs }
+            .distinctUntilChanged(),
+    ) { lectures, (showContinueWatching, dismissedAtMs) ->
+        ContinueWatchingVisibilityRules.visibleLectures(
+            lectures = lectures,
+            showContinueWatching = showContinueWatching,
+            dismissedAtMs = dismissedAtMs,
+        )
+    }
+
     val uiState: StateFlow<CoursesUiState> = combine(
         selectedFilter,
         searchQuery,
         cachedCourses,
-        repository.observeContinueWatching(),
+        continueWatchingFlow,
         metaFlow,
     ) { filter, query, courses, continueWatching, meta ->
         val trimmed = query.trim()
@@ -228,9 +241,13 @@ class CoursesViewModel(
         }
     }
 
-    fun togglePin(courseId: Long) {
+    fun dismissContinueWatching(latest: ContinueWatchingItem) {
         viewModelScope.launch {
-            repository.togglePinCourse(courseId)
+            val watermark = ContinueWatchingVisibilityRules.dismissTimestamp(
+                nowMs = System.currentTimeMillis(),
+                latestUpdatedAtMs = latest.updatedAt,
+            )
+            settingsRepository.setContinueWatchingDismissedAtMs(watermark)
         }
     }
 

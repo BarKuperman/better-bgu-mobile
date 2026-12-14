@@ -41,7 +41,7 @@ private fun CoursesPreview(mode: ThemeMode) {
     ).mapIndexed { i, (name, teacher) ->
         CourseEntity(
             id = 6L + i, fullname = name, shortname = name, teachers = teacher,
-            isPinned = i < 2, isFavourite = true, isInProgress = true,
+            isFavourite = true, isInProgress = true,
             courseCategory = "", viewUrl = "", courseImage = null,
         )
     }
@@ -60,8 +60,10 @@ private fun CoursesPreview(mode: ThemeMode) {
     BetterBguTheme(settings = AppSettings(themeMode = mode, amoledDark = true)) {
         CoursesContent(
             state = state, snackbar = remember { SnackbarHostState() },
-            onOpenCourse = {}, onPlay = {}, onWatchlist = {}, onDeadlines = {}, onUpdates = {},
-            onRefresh = {}, onDismissError = {}, onTogglePin = {}, onAccent = { _, _ -> }, onSync = {},
+            onOpenCourse = {}, onPlay = {},
+            onDismissContinueWatching = { state = state.copy(continueWatching = emptyList()) },
+            onWatchlist = {}, onDeadlines = {}, onUpdates = {},
+            onRefresh = {}, onDismissError = {}, onAccent = { _, _ -> }, onSync = {},
             onSelect = { state = state.copy(selectedFilter = it) },
             onSearch = { query ->
                 state = state.copy(searchQuery = query, courses = courses.filter { it.fullname.contains(query, true) })

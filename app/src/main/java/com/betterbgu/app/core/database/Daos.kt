@@ -9,13 +9,13 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CourseDao {
-    @Query("SELECT * FROM courses ORDER BY isPinned DESC, fullname COLLATE NOCASE ASC")
+    @Query("SELECT * FROM courses ORDER BY fullname COLLATE NOCASE ASC")
     fun observeAllCourses(): Flow<List<CourseEntity>>
 
-    @Query("SELECT * FROM courses WHERE isInProgress = 1 ORDER BY isPinned DESC, fullname COLLATE NOCASE ASC")
+    @Query("SELECT * FROM courses WHERE isInProgress = 1 ORDER BY fullname COLLATE NOCASE ASC")
     fun observeInProgressCourses(): Flow<List<CourseEntity>>
 
-    @Query("SELECT * FROM courses WHERE isFavourite = 1 ORDER BY isPinned DESC, fullname COLLATE NOCASE ASC")
+    @Query("SELECT * FROM courses WHERE isFavourite = 1 ORDER BY fullname COLLATE NOCASE ASC")
     fun observeStarredCourses(): Flow<List<CourseEntity>>
 
     @Query("SELECT * FROM courses WHERE id = :courseId LIMIT 1")
@@ -30,17 +30,11 @@ interface CourseDao {
     @Query("SELECT * FROM courses WHERE isFavourite = 1")
     suspend fun getStarredCoursesOnce(): List<CourseEntity>
 
-    @Query("SELECT * FROM courses WHERE isPinned = 1")
-    suspend fun getPinnedCoursesOnce(): List<CourseEntity>
-
     @Query("SELECT * FROM courses WHERE isInProgress = 1")
     suspend fun getInProgressCoursesOnce(): List<CourseEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(courses: List<CourseEntity>)
-
-    @Query("UPDATE courses SET isPinned = :pinned WHERE id = :courseId")
-    suspend fun setPinned(courseId: Long, pinned: Boolean)
 
     @Query("UPDATE courses SET accentColorHex = :accentColorHex WHERE id = :courseId")
     suspend fun setAccentColor(courseId: Long, accentColorHex: String?)

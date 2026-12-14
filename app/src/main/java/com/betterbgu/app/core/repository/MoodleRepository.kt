@@ -428,11 +428,6 @@ class MoodleRepository(
         }
     }
 
-    suspend fun togglePinCourse(courseId: Long) {
-        val current = courseDao.getCourseById(courseId) ?: return
-        courseDao.setPinned(courseId, !current.isPinned)
-    }
-
     suspend fun refreshCourseLectures(courseId: Long): Result<List<LectureEntity>> {
         return runCatching {
             val remote = apiClient.fetchAllCourseVideos(courseId)
@@ -574,7 +569,6 @@ class MoodleRepository(
     private suspend fun resolveCoursesForAnnouncementScope(scope: AnnouncementNotificationScope?): List<CourseEntity> {
         return when (scope) {
             AnnouncementNotificationScope.STARRED -> courseDao.getStarredCoursesOnce()
-            AnnouncementNotificationScope.PINNED -> courseDao.getPinnedCoursesOnce()
             AnnouncementNotificationScope.IN_PROGRESS -> courseDao.getInProgressCoursesOnce()
             null -> {
                 val starred = courseDao.getStarredCoursesOnce()

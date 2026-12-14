@@ -98,7 +98,7 @@ class AcademicOverviewViewModel(
         val now = System.currentTimeMillis()
         val coursesById = courses.associateBy { it.id }
         val activeCourseIds = courses
-            .filter { it.isInProgress || it.isFavourite || it.isPinned }
+            .filter { it.isInProgress || it.isFavourite }
             .map { it.id }
             .toSet()
 
@@ -340,7 +340,7 @@ class AcademicOverviewViewModel(
                 allCourses = repository.observeCourses(CourseClassification.ALL).first()
             }
             val activeIds = allCourses
-                .filter { it.isInProgress || it.isFavourite || it.isPinned }
+                .filter { it.isInProgress || it.isFavourite }
                 .map { it.id }
             val targetIds = if (activeIds.isNotEmpty()) activeIds else allCourses.map { it.id }
             if (targetIds.isEmpty()) {

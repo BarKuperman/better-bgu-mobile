@@ -237,6 +237,7 @@ class AppContainer(context: Context) {
 
                 override suspend fun clearDatabase() {
                     repository.clearAllUserData()
+                    settingsRepository.setContinueWatchingDismissedAtMs(0L)
                 }
 
                 override suspend fun clearAuthState() {

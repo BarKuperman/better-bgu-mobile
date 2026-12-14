@@ -129,6 +129,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setDefaultCourseFilter(filter) }
     }
 
+    fun setShowContinueWatching(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setShowContinueWatching(enabled) }
+    }
+
     fun setDefaultSpeed(speed: Float) {
         viewModelScope.launch { settingsRepository.setDefaultPlaybackSpeed(speed) }
     }

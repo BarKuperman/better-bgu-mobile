@@ -17,9 +17,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -82,6 +84,7 @@ private fun Modifier.lectureWave(color: Color) = drawWithCache {
 internal fun ContinueWatching(
     lectures: List<ContinueWatchingItem>,
     onPlay: (ContinueWatchingItem) -> Unit,
+    onDismiss: (ContinueWatchingItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val latest = lectures.firstOrNull() ?: return
@@ -102,17 +105,17 @@ internal fun ContinueWatching(
         Column(
             Modifier.background(Brush.horizontalGradient(listOf(start, end)))
                 .lectureWave(highlight)
-                .padding(start = 18.dp, end = 18.dp, bottom = 16.dp),
+                .padding(start = 18.dp, end = 12.dp, bottom = 16.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(Icons.Outlined.VideoLibrary, contentDescription = null, tint = highlight, modifier = Modifier.size(17.dp))
                 Text(
                     "CONTINUE WATCHING",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).padding(start = 3.dp),
                     color = highlight,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
@@ -122,6 +125,14 @@ internal fun ContinueWatching(
                     TextButton(onClick = { showAll = true }) {
                         Text("All (${lectures.size})", color = Color.White, style = MaterialTheme.typography.labelMedium)
                     }
+                }
+                IconButton(onClick = { onDismiss(latest) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dismiss continue watching",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
             BidiText(
