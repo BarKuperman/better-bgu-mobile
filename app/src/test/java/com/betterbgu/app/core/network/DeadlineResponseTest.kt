@@ -64,6 +64,45 @@ class DeadlineResponseTest {
     }
 
     @Test
+    fun assignmentModuleAccessWarningsKeepVisibleAssignments() {
+        val body = """
+            {
+              "courses": [
+                {"id": 1, "fullname": "Course 1", "assignments": [{"id": 10, "cmid": 100, "course": 1, "name": "HW 1"}]},
+                {"id": 2, "fullname": "Course 2", "assignments": []}
+              ],
+              "warnings": [
+                {"item": "module", "itemid": 3399999, "warningcode": "1", "message": "No access rights in module context"}
+              ]
+            }
+        """.trimIndent()
+        val result = assignments(body)
+        assertEquals(setOf(1L, 2L), result.keys)
+        assertEquals(listOf(10L), result.getValue(1L).map { it.assignId })
+        assertTrue(result.getValue(2L).isEmpty())
+
+        // Quiz endpoint does not emit module warnings, so module warnings remain rejected there.
+        val quizErr = assertThrows(IncompleteDeadlineResponse::class.java) {
+            quizzes("""{"quizzes":[],"warnings":[{"item":"module","itemid":3399999,"warningcode":"1"}]}""")
+        }
+        assertEquals("unexpected_warning_item", quizErr.reasonCode)
+    }
+
+    @Test
+    fun assignmentRejectsUnexpectedOrMalformedModuleWarnings() {
+        val badCodes = listOf(
+            """[{"item":"module","itemid":3399999,"warningcode":"2"}]""",
+            """[{"item":"module","itemid":3399999}]""",
+            """[{"item":"module","itemid":0,"warningcode":"1"}]""",
+            """[{"item":"module","warningcode":"1"}]""",
+        )
+        for (warnings in badCodes) {
+            val body = """{"courses":[{"id":1,"assignments":[]}],"warnings":$warnings}"""
+            assertThrows(IncompleteDeadlineResponse::class.java) { assignments(body) }
+        }
+    }
+
+    @Test
     fun invalidRowsCannotTurnIntoDeletions() {
         for (course in listOf(
             """{"id":1}""",

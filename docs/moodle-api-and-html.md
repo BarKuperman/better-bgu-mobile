@@ -294,16 +294,18 @@ Upstream reference: `webservice/externallib.php`
 ### 3.6 `mod_assign_get_assignments`
 Upstream reference: `mod/assign/externallib.php`
 
-- **Parameters:** `courseids[0]=<id0>`, `courseids[1]=<id1>`, … (supports 1 course or a single cross-course batch call for global Upcoming Deadlines).
-- **Response:** `{ "courses": [ { "id": 68800, "fullname": "...", "assignments": [ { "id": 401, "cmid": 9101, "course": 68800, "name": "...", "intro": "<p>...</p>", "activity": "<p>...</p>", "duedate": 1765000000, "allowsubmissionsfromdate": 1764000000, "cutoffdate": 0, "grade": 100, "teamsubmission": 0, "nosubmissions": 0, "introattachments": [...] } ] } ] }`
+- **Parameters:** `courseids[0]=<id0>`, `courseids[1]=<id1>`, …, `includenotenrolledcourses=1` (supports 1 course or a single cross-course batch call for global Upcoming Deadlines; `includenotenrolledcourses=1` still enforces Moodle's `validate_context` per course while allowing guest/open-access courses).
+- **Response:** `{ "courses": [ { "id": 68800, "fullname": "...", "assignments": [ { "id": 401, "cmid": 9101, "course": 68800, "name": "...", "intro": "<p>...</p>", "activity": "<p>...</p>", "duedate": 1765000000, "allowsubmissionsfromdate": 1764000000, "cutoffdate": 0, "grade": 100, "teamsubmission": 0, "nosubmissions": 0, "introattachments": [...] } ] } ], "warnings": [...] }`
 - **Note:** `introattachments[]` entries use `external_files` (`filename`, `fileurl` via `/webservice/pluginfile.php/`, `filesize`, `mimetype`).
+- **Moodle 4.5 hidden/restricted assignment warnings:** Unlike `mod_quiz_get_quizzes_by_courses` (which filters via `get_all_instances_in_courses`), `mod_assign_get_assignments` iterates all raw `course_modules` rows and emits `{"item": "module", "itemid": <cmid>, "warningcode": "1", "message": "No access rights in module context"}` for every hidden, draft, or availability/group-restricted assignment in a course while returning all visible assignments normally.
 
 #### Deadline cache replacement rules
 
-- An HTTP 2xx alone does not authorize deletion. Reject invalid JSON, missing arrays, invalid or duplicate activity IDs, unexpected course IDs and warnings that cannot be tied to a requested course. Do not turn an incomplete response into an HTML retry.
+- An HTTP 2xx alone does not authorize deletion. Reject invalid JSON, missing arrays, invalid or duplicate activity IDs, unexpected course IDs, and warnings that cannot be tied to a requested course (except Moodle 4.5's expected `mod_assign_get_assignments` per-module access warning `item == "module"` with `warningcode == "1"` and a positive `itemid`). Do not turn an incomplete response into an HTML retry.
 - For assignments, only a returned course with an explicit `assignments` array may replace its cache. An empty array confirms removal. An omitted course retains its data.
 - For quizzes, the result is a flat `quizzes` array. A valid list covers all requested courses except those with a course warning. A course with no visible quizzes in this response has an empty list.
 - For either endpoint, skip courses identified by a `course` warning. Record each verified course's snapshot and section sync time together. If an ordinary REST failure triggers HTML fallback, require all cached module IDs to be present before replacing rows and preserve their REST IDs.
+- `IncompleteDeadlineResponse` carries a static `reasonCode` logged as `incomplete_deadline:<reasonCode>` in `ApiErrorSink` so release builds never log obfuscated R8 class names.
 
 ### 3.7 `mod_assign_get_submission_status`
 Upstream reference: `mod/assign/externallib.php`

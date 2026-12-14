@@ -972,7 +972,7 @@ class MoodleApiClient(
         if (mobile != null) {
             try {
                 val assignments = mobile.getAssignmentsByCourses(listOf(courseId))[courseId]
-                    ?: throw IncompleteDeadlineResponse()
+                    ?: throw IncompleteDeadlineResponse("missing_requested_course")
                 return CourseAssignmentsFetchResult(
                     assignments = assignments,
                     usedHtmlFallback = false,
@@ -1268,7 +1268,7 @@ class MoodleApiClient(
                 val quizzes = mobile.getQuizzesByCourses(
                     courseIds = listOf(courseId),
                     courseNamesById = mapOf(courseId to courseName),
-                )[courseId] ?: throw IncompleteDeadlineResponse()
+                )[courseId] ?: throw IncompleteDeadlineResponse("missing_requested_course")
                 return CourseQuizzesFetchResult(
                     quizzes = quizzes,
                     usedHtmlFallback = false,

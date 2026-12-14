@@ -392,16 +392,32 @@ class MoodleMobileClientTest {
         val http = MoodleHttpClient.create(jar)
         val creds = FakeMobileCredentials(token = "fixture")
         val base = server.url("/moodle").toString()
-        val mobile = MoodleMobileClient(http, creds, baseUrl = base, minRequestSpacingMs = 0)
+        val errorSink = FakeApiErrorSink()
+        val mobile = MoodleMobileClient(http, creds, baseUrl = base, minRequestSpacingMs = 0, errorSink = errorSink)
         val api = MoodleApiClient(http, MoodleAuthManager(http, jar, creds, base), mobile, base)
         server.enqueue(MockResponse().setBody("""{"courses":[]}"""))
         server.enqueue(MockResponse().setBody("""{"quizzes":[],"warnings":[{"item":"course","itemid":1}]}"""))
         server.enqueue(MockResponse().setBody("<html>Unavailable</html>"))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"courses":[{"id":68311,"assignments":[{"id":55,"cmid":550,"course":68311,"name":"HW 1"}]}],"warnings":[{"item":"module","itemid":999,"warningcode":"1","message":"No access rights in module context"}]}""",
+            ),
+        )
         server.enqueue(MockResponse().setResponseCode(500))
         assertTrue(runCatching { api.fetchCourseAssignments(1, "Test") }.exceptionOrNull() is IncompleteDeadlineResponse)
         assertTrue(runCatching { api.fetchCourseQuizzes(1, "Test") }.exceptionOrNull() is IncompleteDeadlineResponse)
         assertTrue(runCatching { api.fetchCourseQuizzes(1, "Test") }.exceptionOrNull() is IncompleteDeadlineResponse)
-        assertEquals(3, server.requestCount)
+        val fetchedWithHiddenModule = api.fetchCourseAssignments(68311, "Course 68311")
+        assertEquals(listOf(55L), fetchedWithHiddenModule.assignments.map { it.assignId })
+        assertEquals(4, server.requestCount)
+        assertEquals(
+            listOf(
+                "incomplete_deadline:missing_requested_course",
+                "incomplete_deadline:missing_requested_course",
+                "incomplete_deadline:invalid_json",
+            ),
+            errorSink.entries.map { it.errorCode },
+        )
     }
 
     @Test

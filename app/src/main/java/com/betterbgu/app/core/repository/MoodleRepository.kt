@@ -1618,7 +1618,7 @@ class MoodleRepository(
             val prev = if (fromHtml) byModule[parsed.cmId] else byId[parsed.quizId] ?: byModule[parsed.cmId]
             // A new HTML placeholder uses a module ID, which can collide with a real quiz ID.
             if (fromHtml && prev == null && quizDao.getById(parsed.quizId) != null) {
-                throw IncompleteDeadlineResponse()
+                throw IncompleteDeadlineResponse("html_id_collision")
             }
             // HTML provides module IDs only. Retain the REST identity and local state when available.
             val row = if (fromHtml && prev != null) parsed.copy(quizId = prev.quizId) else parsed
@@ -2061,7 +2061,7 @@ data class DeadlineBatchSummary(val itemCount: Int, val skippedCourses: Int)
 internal fun requireHtmlCoverage(cachedModuleIds: List<Long>, fetchedModuleIds: List<Long>) {
     val visible = fetchedModuleIds.toSet()
     if (visible.size != fetchedModuleIds.size || visible.any { it <= 0 } || !visible.containsAll(cachedModuleIds)) {
-        throw IncompleteDeadlineResponse()
+        throw IncompleteDeadlineResponse("html_coverage_mismatch")
     }
 }
 
