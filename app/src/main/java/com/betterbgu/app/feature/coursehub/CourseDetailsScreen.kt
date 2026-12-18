@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,7 +127,7 @@ fun CourseDetailsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var showCustomColorDialog by remember { mutableStateOf(false) }
+    var showCustomColorDialog by rememberSaveable(courseId) { mutableStateOf(false) }
 
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
@@ -537,11 +538,11 @@ private fun CustomCourseColorDialog(
     }
     val startHsv = remember(startArgb) { CourseAccentColors.argbToHsv(startArgb) }
 
-    var hue by remember { mutableFloatStateOf(startHsv.first) }
-    var saturation by remember { mutableFloatStateOf(startHsv.second) }
-    var value by remember { mutableFloatStateOf(startHsv.third) }
-    var hexInput by remember { mutableStateOf(CourseAccentColors.formatHex(startArgb)) }
-    var hexError by remember { mutableStateOf(false) }
+    var hue by rememberSaveable(initialHex) { mutableFloatStateOf(startHsv.first) }
+    var saturation by rememberSaveable(initialHex) { mutableFloatStateOf(startHsv.second) }
+    var value by rememberSaveable(initialHex) { mutableFloatStateOf(startHsv.third) }
+    var hexInput by rememberSaveable(initialHex) { mutableStateOf(CourseAccentColors.formatHex(startArgb)) }
+    var hexError by rememberSaveable(initialHex) { mutableStateOf(false) }
 
     fun syncFromHsv(h: Float, s: Float, v: Float) {
         hue = h.coerceIn(0f, 360f)
