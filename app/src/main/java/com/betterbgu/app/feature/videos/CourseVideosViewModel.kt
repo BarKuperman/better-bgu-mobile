@@ -70,7 +70,9 @@ data class CourseVideosUiState(
     val isSelectionMode: Boolean = false,
     val selectedLectureIds: Set<Long> = emptySet(),
     val isRefreshing: Boolean = false,
+    val isBackgroundChecking: Boolean = false,
     val loadingMorePages: Pair<Int, Int>? = null,
+    val showLoadingMoreFooter: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
     val pendingPrompt: PendingDownloadPrompt? = null,
@@ -93,7 +95,9 @@ class CourseVideosViewModel(
     private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
     private val selectionMode = MutableStateFlow(false)
     private val isRefreshing = MutableStateFlow(false)
+    private val isBackgroundChecking = MutableStateFlow(false)
     private val loadingMorePages = MutableStateFlow<Pair<Int, Int>?>(null)
+    private val showLoadingMoreFooter = MutableStateFlow(false)
     private val errorMessage = MutableStateFlow<String?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
     private val pendingPrompt = MutableStateFlow<PendingDownloadPrompt?>(null)
@@ -124,19 +128,43 @@ class CourseVideosViewModel(
     }
 
     private val selectionFlow = combine(selectionMode, selectedIds) { mode, ids -> mode to ids }
-    private val transientFlow = combine(
+    private val loadingStateFlow = combine(
         isRefreshing,
+        isBackgroundChecking,
         loadingMorePages,
+        showLoadingMoreFooter,
+    ) { refreshing, checking, pages, showFooter ->
+        LoadingUiState(refreshing, checking, pages, showFooter)
+    }
+    private val transientFlow = combine(
+        loadingStateFlow,
         errorMessage,
         snackbarMessage,
         pendingPrompt,
-    ) { r, pages, e, s, p ->
-        TransientState(r, pages, e, s, p)
+    ) { loading, e, s, p ->
+        TransientState(
+            isRefreshing = loading.isRefreshing,
+            isBackgroundChecking = loading.isBackgroundChecking,
+            loadingMorePages = loading.loadingMorePages,
+            showLoadingMoreFooter = loading.showLoadingMoreFooter,
+            errorMessage = e,
+            snackbarMessage = s,
+            pendingPrompt = p,
+        )
     }
+
+    private data class LoadingUiState(
+        val isRefreshing: Boolean,
+        val isBackgroundChecking: Boolean,
+        val loadingMorePages: Pair<Int, Int>?,
+        val showLoadingMoreFooter: Boolean,
+    )
 
     private data class TransientState(
         val isRefreshing: Boolean,
+        val isBackgroundChecking: Boolean,
         val loadingMorePages: Pair<Int, Int>?,
+        val showLoadingMoreFooter: Boolean,
         val errorMessage: String?,
         val snackbarMessage: String?,
         val pendingPrompt: PendingDownloadPrompt?,
@@ -199,7 +227,9 @@ class CourseVideosViewModel(
             isSelectionMode = inSelection,
             selectedLectureIds = ids,
             isRefreshing = transient.isRefreshing,
+            isBackgroundChecking = transient.isBackgroundChecking,
             loadingMorePages = transient.loadingMorePages,
+            showLoadingMoreFooter = transient.showLoadingMoreFooter,
             errorMessage = transient.errorMessage,
             snackbarMessage = transient.snackbarMessage,
             pendingPrompt = transient.pendingPrompt,
@@ -217,31 +247,49 @@ class CourseVideosViewModel(
         viewModelScope.launch {
             val lastSynced = repository.getSectionLastSyncedAt(courseId, "videos")
             if (com.betterbgu.app.core.repository.CourseSectionSyncRules.isStale(lastSynced, System.currentTimeMillis())) {
-                refresh()
+                refreshInternal(isManualFullRefresh = false)
             }
         }
     }
 
     fun refresh() {
-        if (isRefreshing.value || loadingMorePages.value != null) return
+        refreshInternal(isManualFullRefresh = true)
+    }
+
+    private fun refreshInternal(isManualFullRefresh: Boolean) {
+        if (isRefreshing.value || isBackgroundChecking.value || loadingMorePages.value != null) return
         viewModelScope.launch {
-            isRefreshing.value = true
+            val hasCachedLectures = repository.hasCachedLectures(courseId)
+            val useSubtleAutoCheck = !isManualFullRefresh && hasCachedLectures
+            val showFooterOnMultiPage = !hasCachedLectures
+
+            isRefreshing.value = !useSubtleAutoCheck
+            isBackgroundChecking.value = useSubtleAutoCheck
             loadingMorePages.value = null
+            showLoadingMoreFooter.value = false
             errorMessage.value = null
-            repository.refreshCourseLectures(courseId) { loadedPages, totalPages ->
+
+            repository.refreshCourseLectures(
+                courseId = courseId,
+                incrementalIfCached = !isManualFullRefresh,
+            ) { loadedPages, totalPages ->
                 if (totalPages > 1 && loadedPages < totalPages) {
-                    // Page 0 is already written to Room and visible — dismiss the blocking refresh
-                    // indicator and show non-blocking page progress while remaining pages stream in.
                     isRefreshing.value = false
-                    loadingMorePages.value = loadedPages to totalPages
+                    if (!useSubtleAutoCheck) {
+                        loadingMorePages.value = loadedPages to totalPages
+                        showLoadingMoreFooter.value = showFooterOnMultiPage
+                    }
                 } else {
                     loadingMorePages.value = null
+                    showLoadingMoreFooter.value = false
                 }
             }.onFailure { err ->
                 errorMessage.value = err.message ?: "Offline — showing cached lectures"
             }
             isRefreshing.value = false
+            isBackgroundChecking.value = false
             loadingMorePages.value = null
+            showLoadingMoreFooter.value = false
         }
     }
 

@@ -33,6 +33,11 @@ data class CourseVideosPageChunk(
     val loadedPagesCount: Int,
 )
 
+data class CourseVideosIncrementalResult(
+    val lectures: List<ParsedLecture>,
+    val isCompleteCatalog: Boolean,
+)
+
 /**
  * High-level authenticated BGU Moodle API client.
  * - Enrolled courses via `block_mycourses` JSON AJAX (with standard `core_course` fallback).
@@ -209,6 +214,66 @@ class MoodleApiClient(
             }
         }
         deduplicatePreservingOrder(combined)
+    }
+
+    /**
+     * Incrementally fetches `blocks/video/videoslist.php?courseid=<courseId>` page-by-page starting
+     * from page 0 (newest first), invoking [onPageLoaded] after each page and stopping as soon as
+     * [shouldStopAfterPage] returns `true` (e.g. once already-cached lectures are reached).
+     */
+    suspend fun fetchCourseVideosIncremental(
+        courseId: Long,
+        shouldStopAfterPage: (CourseVideosPageChunk) -> Boolean,
+        onPageLoaded: suspend (CourseVideosPageChunk) -> Unit = {},
+    ): CourseVideosIncrementalResult {
+        val firstPage = fetchVideosPage(courseId = courseId, page = 0)
+        val totalPages = (firstPage.maxPage + 1).coerceAtLeast(1)
+        val firstUnique = deduplicatePreservingOrder(firstPage.lectures)
+        val firstChunk = CourseVideosPageChunk(
+            pageIndex = 0,
+            totalPages = totalPages,
+            pageLectures = firstUnique,
+            loadedPagesCount = 1,
+        )
+        onPageLoaded(firstChunk)
+        if (firstPage.maxPage <= 0) {
+            return CourseVideosIncrementalResult(
+                lectures = firstUnique,
+                isCompleteCatalog = true,
+            )
+        }
+        if (shouldStopAfterPage(firstChunk)) {
+            return CourseVideosIncrementalResult(
+                lectures = firstUnique,
+                isCompleteCatalog = false,
+            )
+        }
+
+        val combined = firstUnique.toMutableList()
+        var reachedEnd = false
+        for (pageIndex in 1..firstPage.maxPage) {
+            val page = fetchVideosPage(courseId = courseId, page = pageIndex)
+            val uniquePage = deduplicatePreservingOrder(page.lectures)
+            combined.addAll(uniquePage)
+            val chunk = CourseVideosPageChunk(
+                pageIndex = pageIndex,
+                totalPages = totalPages,
+                pageLectures = uniquePage,
+                loadedPagesCount = pageIndex + 1,
+            )
+            onPageLoaded(chunk)
+            if (pageIndex >= firstPage.maxPage) {
+                reachedEnd = true
+                break
+            }
+            if (shouldStopAfterPage(chunk)) {
+                break
+            }
+        }
+        return CourseVideosIncrementalResult(
+            lectures = deduplicatePreservingOrder(combined),
+            isCompleteCatalog = reachedEnd,
+        )
     }
 
     private suspend fun fetchVideosPage(courseId: Long, page: Int): ParsedVideosPage {

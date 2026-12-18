@@ -148,6 +148,144 @@ class CourseVideosStreamingTest {
     }
 
     @Test
+    fun `incremental crawl stops after page 0 when oldest item is already cached`() = runBlocking {
+        val requestedPages = Collections.synchronizedList(mutableListOf<Int>())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.endsWith("/my/") -> MockResponse().setBody(
+                        """<html><body><script>M.cfg={"sesskey":"testkey123"};</script><a href="/moodle/login/logout.php?sesskey=testkey123">Log out</a></body></html>""",
+                    )
+                    path.contains("page=0") -> {
+                        requestedPages += 0
+                        MockResponse().setBody(
+                            videosPageHtml(page = 0, maxPage = 3, lectureIds = listOf(201L, 101L)),
+                        )
+                    }
+                    path.contains("page=1") -> {
+                        requestedPages += 1
+                        MockResponse().setBody(
+                            videosPageHtml(page = 1, maxPage = 3, lectureIds = listOf(102L, 103L)),
+                        )
+                    }
+                    else -> MockResponse().setResponseCode(500)
+                }
+            }
+        }
+
+        val jar = MoodleCookieJar()
+        val http = MoodleHttpClient.create(jar)
+        val base = server.url("/moodle").toString()
+        val auth = MoodleAuthManager(http, jar, StreamTestCredentials(), base)
+        val api = MoodleApiClient(http, auth, mobileClient = null, baseUrl = base)
+
+        val cachedIds = setOf(101L, 102L, 103L, 104L)
+        val result = api.fetchCourseVideosIncremental(
+            courseId = 68513L,
+            shouldStopAfterPage = { chunk ->
+                VideoPageStreamRules.shouldStopIncrementalAfterPage(chunk.pageLectures, cachedIds)
+            },
+        )
+        assertEquals(listOf(0), requestedPages)
+        assertEquals(false, result.isCompleteCatalog)
+        assertEquals(listOf(201L, 101L), result.lectures.map { it.id })
+    }
+
+    @Test
+    fun `incremental crawl steps to page 1 when page 0 has only new lectures then stops`() = runBlocking {
+        val requestedPages = Collections.synchronizedList(mutableListOf<Int>())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.endsWith("/my/") -> MockResponse().setBody(
+                        """<html><body><script>M.cfg={"sesskey":"testkey123"};</script><a href="/moodle/login/logout.php?sesskey=testkey123">Log out</a></body></html>""",
+                    )
+                    path.contains("page=0") -> {
+                        requestedPages += 0
+                        MockResponse().setBody(
+                            videosPageHtml(page = 0, maxPage = 3, lectureIds = listOf(301L, 302L)),
+                        )
+                    }
+                    path.contains("page=1") -> {
+                        requestedPages += 1
+                        MockResponse().setBody(
+                            videosPageHtml(page = 1, maxPage = 3, lectureIds = listOf(303L, 101L)),
+                        )
+                    }
+                    else -> MockResponse().setResponseCode(500)
+                }
+            }
+        }
+
+        val jar = MoodleCookieJar()
+        val http = MoodleHttpClient.create(jar)
+        val base = server.url("/moodle").toString()
+        val auth = MoodleAuthManager(http, jar, StreamTestCredentials(), base)
+        val api = MoodleApiClient(http, auth, mobileClient = null, baseUrl = base)
+
+        val cachedIds = setOf(101L, 102L)
+        val result = api.fetchCourseVideosIncremental(
+            courseId = 68513L,
+            shouldStopAfterPage = { chunk ->
+                VideoPageStreamRules.shouldStopIncrementalAfterPage(chunk.pageLectures, cachedIds)
+            },
+        )
+        assertEquals(listOf(0, 1), requestedPages)
+        assertEquals(false, result.isCompleteCatalog)
+        assertEquals(listOf(301L, 302L, 303L, 101L), result.lectures.map { it.id })
+    }
+
+    @Test
+    fun `mergeIncrementalLectures prepends new lectures and reindexes older cached lectures contiguously`() {
+        val existing = listOf(101L, 102L, 103L).mapIndexed { idx, id ->
+            com.betterbgu.app.core.database.LectureEntity(
+                id = id,
+                courseId = 68513L,
+                title = "Old $id",
+                groupName = "G1",
+                durationText = "01:00:00",
+                durationSeconds = 3600L,
+                lecturer = "Prof",
+                createdDateText = "01/12/2026",
+                createdAtEpochMs = 1_000L - idx,
+                thumbnailUrl = null,
+                viewUrl = "https://example/$id",
+                isDualStream = false,
+                orderIndex = idx,
+                lastSyncedAt = 100L,
+            )
+        }
+        val fetched = listOf(201L, 101L).map { id ->
+            ParsedLecture(
+                id = id,
+                courseId = 68513L,
+                title = "Fresh $id",
+                groupName = "G1",
+                durationText = "01:00:00",
+                durationSeconds = 3600L,
+                lecturer = "Prof",
+                createdDateText = "15/12/2026",
+                createdAtEpochMs = 2_000L,
+                thumbnailUrl = null,
+                viewUrl = "https://example/$id",
+                isDualStream = false,
+            )
+        }
+        val merged = VideoPageStreamRules.mergeIncrementalLectures(
+            fetchedNewestFirst = fetched,
+            existingOrdered = existing,
+            courseId = 68513L,
+            syncedAtMs = 500L,
+        )
+        assertEquals(listOf(201L, 101L, 102L, 103L), merged.map { it.id })
+        assertEquals(listOf(0, 1, 2, 3), merged.map { it.orderIndex })
+        assertEquals("Fresh 101", merged[1].title)
+        assertEquals("Old 102", merged[2].title)
+    }
+
+    @Test
     fun `provisionalOrderIndex keeps page ordering monotonic even when pages arrive out of order`() {
         val p0First = VideoPageStreamRules.provisionalOrderIndex(pageIndex = 0, indexInPage = 0, pageStride = 100)
         val p0Last = VideoPageStreamRules.provisionalOrderIndex(pageIndex = 0, indexInPage = 19, pageStride = 100)

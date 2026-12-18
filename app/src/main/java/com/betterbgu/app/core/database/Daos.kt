@@ -69,6 +69,9 @@ interface LectureDao {
     @Query("SELECT * FROM lectures WHERE courseId = :courseId ORDER BY orderIndex ASC")
     fun observeLecturesForCourse(courseId: Long): Flow<List<LectureEntity>>
 
+    @Query("SELECT * FROM lectures WHERE courseId = :courseId ORDER BY orderIndex ASC")
+    suspend fun getLecturesForCourseOnce(courseId: Long): List<LectureEntity>
+
     @Query("SELECT * FROM lectures WHERE id = :lectureId LIMIT 1")
     suspend fun getLectureById(lectureId: Long): LectureEntity?
 

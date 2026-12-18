@@ -434,14 +434,74 @@ class MoodleRepository(
         }
     }
 
+    suspend fun hasCachedLectures(courseId: Long): Boolean =
+        lectureDao.getLecturesForCourseOnce(courseId).isNotEmpty()
+
     suspend fun refreshCourseLectures(
         courseId: Long,
+        incrementalIfCached: Boolean = false,
         onPageProgress: (loadedPages: Int, totalPages: Int) -> Unit = { _, _ -> },
     ): Result<List<LectureEntity>> {
         return runCatching {
             val now = System.currentTimeMillis()
+            val existing = lectureDao.getLecturesForCourseOnce(courseId)
+            val cachedIds = existing.map { it.id }.toSet()
             var pageStride = 100
             val streamedIds = mutableSetOf<Long>()
+
+            if (incrementalIfCached && cachedIds.isNotEmpty()) {
+                val result = apiClient.fetchCourseVideosIncremental(
+                    courseId = courseId,
+                    shouldStopAfterPage = { chunk ->
+                        VideoPageStreamRules.shouldStopIncrementalAfterPage(chunk.pageLectures, cachedIds)
+                    },
+                    onPageLoaded = { chunk ->
+                        if (chunk.pageIndex == 0) {
+                            pageStride = maxOf(chunk.pageLectures.size, 100)
+                        }
+                        val novelLectures = chunk.pageLectures.filter { streamedIds.add(it.id) }
+                        if (novelLectures.isNotEmpty()) {
+                            val pageEntities = novelLectures.mapIndexed { idx, lecture ->
+                                lecture.toLectureEntity(
+                                    courseId = courseId,
+                                    orderIndex = VideoPageStreamRules.provisionalOrderIndex(
+                                        pageIndex = chunk.pageIndex,
+                                        indexInPage = idx,
+                                        pageStride = pageStride,
+                                    ),
+                                    syncedAtMs = now,
+                                )
+                            }
+                            lectureDao.upsertAll(pageEntities)
+                        }
+                        onPageProgress(chunk.loadedPagesCount, chunk.totalPages)
+                    },
+                )
+
+                val finalSyncedAt = System.currentTimeMillis()
+                return@runCatching if (result.isCompleteCatalog) {
+                    val entities = result.lectures.mapIndexed { index, lecture ->
+                        lecture.toLectureEntity(
+                            courseId = courseId,
+                            orderIndex = index,
+                            syncedAtMs = finalSyncedAt,
+                        )
+                    }
+                    lectureDao.replaceForCourse(courseId, entities)
+                    recordSectionSynced(courseId, "videos", finalSyncedAt)
+                    entities
+                } else {
+                    val merged = VideoPageStreamRules.mergeIncrementalLectures(
+                        fetchedNewestFirst = result.lectures,
+                        existingOrdered = existing,
+                        courseId = courseId,
+                        syncedAtMs = finalSyncedAt,
+                    )
+                    lectureDao.upsertAll(merged)
+                    recordSectionSynced(courseId, "videos", finalSyncedAt)
+                    merged
+                }
+            }
 
             val remote = apiClient.fetchAllCourseVideos(courseId) { chunk ->
                 if (chunk.pageIndex == 0) {
@@ -2108,6 +2168,59 @@ internal object VideoPageStreamRules {
      */
     fun provisionalOrderIndex(pageIndex: Int, indexInPage: Int, pageStride: Int = 100): Int =
         pageIndex.coerceAtLeast(0) * pageStride.coerceAtLeast(1) + indexInPage.coerceAtLeast(0)
+
+    /**
+     * Returns `true` when incremental newest-first crawling has reached lectures already present
+     * in the local cache (i.e. the oldest item on [pageLectures] is already cached, or the page
+     * is empty). Never stops early when [cachedIds] is empty.
+     */
+    fun shouldStopIncrementalAfterPage(
+        pageLectures: List<ParsedLecture>,
+        cachedIds: Set<Long>,
+    ): Boolean {
+        if (cachedIds.isEmpty()) return false
+        if (pageLectures.isEmpty()) return true
+        return pageLectures.last().id in cachedIds
+    }
+
+    /**
+     * Merges incrementally fetched newest-first lectures ahead of older cached lectures not
+     * covered by the partial crawl, assigning clean contiguous `0..N-1` `orderIndex` values.
+     */
+    fun mergeIncrementalLectures(
+        fetchedNewestFirst: List<ParsedLecture>,
+        existingOrdered: List<LectureEntity>,
+        courseId: Long,
+        syncedAtMs: Long,
+    ): List<LectureEntity> {
+        val fetchedIds = HashSet<Long>(fetchedNewestFirst.size)
+        val merged = ArrayList<LectureEntity>(fetchedNewestFirst.size + existingOrdered.size)
+        var index = 0
+        for (lecture in fetchedNewestFirst) {
+            if (!fetchedIds.add(lecture.id)) continue
+            merged += LectureEntity(
+                id = lecture.id,
+                courseId = courseId,
+                title = lecture.title,
+                groupName = lecture.groupName,
+                durationText = lecture.durationText,
+                durationSeconds = lecture.durationSeconds,
+                lecturer = lecture.lecturer,
+                createdDateText = lecture.createdDateText,
+                createdAtEpochMs = lecture.createdAtEpochMs,
+                thumbnailUrl = lecture.thumbnailUrl,
+                viewUrl = lecture.viewUrl,
+                isDualStream = lecture.isDualStream,
+                orderIndex = index++,
+                lastSyncedAt = syncedAtMs,
+            )
+        }
+        for (older in existingOrdered) {
+            if (older.id in fetchedIds) continue
+            merged += older.copy(orderIndex = index++)
+        }
+        return merged
+    }
 }
 
 /** Course HTML may omit hidden sections. Never use a partial page as evidence of removal. */
