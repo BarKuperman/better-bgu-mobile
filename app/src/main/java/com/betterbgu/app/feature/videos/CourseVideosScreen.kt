@@ -79,6 +79,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -209,13 +210,23 @@ fun CourseVideosScreen(
         isTwoPaneSection = isTwoPaneSection,
     )
     val isSidebarCollapsed = manualSidebarCollapsed ?: autoCollapsed
-    val sidebarFootprintDp = if (useWorkspace) {
-        (if (isSidebarCollapsed) 72 else 260) + AdaptiveLayoutRules.PANE_DIVIDER_WIDTH_DP
-    } else {
-        0
-    }
-    val workspaceWidthDp = (layoutInfo.widthDp - sidebarFootprintDp).coerceAtLeast(0)
+    val workspaceWidthDp = AdaptiveLayoutRules.courseWorkspaceWidthDp(
+        windowWidthDp = layoutInfo.widthDp,
+        useWorkspace = useWorkspace,
+        isSidebarCollapsed = isSidebarCollapsed,
+    )
     val canShowTwoPane = useTwoPane && AdaptiveLayoutRules.canFitTwoPanes(workspaceWidthDp)
+    var revealDetailNonce by remember { mutableIntStateOf(0) }
+    var lastHandledRevealNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(activeSection, revealDetailNonce) {
+        if (revealDetailNonce != lastHandledRevealNonce) {
+            lastHandledRevealNonce = revealDetailNonce
+            if (!canShowTwoPane) {
+                manualSidebarCollapsed = null
+            }
+        }
+    }
 
     AppSnackbarEffect(hubState.snackbarMessage, hubViewModel::consumeSnackbar, snackbarHostState)
 
@@ -242,9 +253,20 @@ fun CourseVideosScreen(
                     onNavigateBack = onNavigateBack,
                     onSelectSection = selectSectionInPlace,
                     onOpenNextDueAssignment = { assignId ->
-                        selectedAssignId = assignId
-                        if (activeSection != CourseSection.ASSIGNMENTS) {
-                            selectSectionInPlace(CourseSection.ASSIGNMENTS)
+                        if (AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                                windowWidthDp = layoutInfo.widthDp,
+                                useWorkspace = useWorkspace,
+                                useTwoPane = useTwoPane,
+                                hasDetailPane = assignmentDetailPane != null,
+                            )
+                        ) {
+                            selectedAssignId = assignId
+                            revealDetailNonce++
+                            if (activeSection != CourseSection.ASSIGNMENTS) {
+                                selectSectionInPlace(CourseSection.ASSIGNMENTS)
+                            }
+                        } else {
+                            onOpenAssignment(assignId)
                         }
                     },
                     onOpenCourseDetails = onOpenCourseDetails,
@@ -307,8 +329,15 @@ fun CourseVideosScreen(
                                 onDismissFolderSheet = pageVm::dismissFolderSheet,
                                 onDownloadFolderAll = pageVm::downloadFolderFiles,
                                 onOpenAssignment = { assignId ->
-                                    if (useTwoPane && assignmentDetailPane != null) {
+                                    if (AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                                            windowWidthDp = layoutInfo.widthDp,
+                                            useWorkspace = useWorkspace,
+                                            useTwoPane = useTwoPane,
+                                            hasDetailPane = assignmentDetailPane != null,
+                                        )
+                                    ) {
                                         selectedAssignId = assignId
+                                        revealDetailNonce++
                                         jumpFromCoursePage(CourseSection.ASSIGNMENTS)
                                     } else {
                                         onOpenAssignment(assignId)
@@ -316,8 +345,15 @@ fun CourseVideosScreen(
                                 },
                                 onJumpToAssignments = { jumpFromCoursePage(CourseSection.ASSIGNMENTS) },
                                 onOpenQuiz = { quizId ->
-                                    if (useTwoPane && quizDetailPane != null) {
+                                    if (AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                                            windowWidthDp = layoutInfo.widthDp,
+                                            useWorkspace = useWorkspace,
+                                            useTwoPane = useTwoPane,
+                                            hasDetailPane = quizDetailPane != null,
+                                        )
+                                    ) {
                                         selectedQuizId = quizId
+                                        revealDetailNonce++
                                         jumpFromCoursePage(CourseSection.QUIZZES)
                                     } else {
                                         onOpenQuiz(quizId)

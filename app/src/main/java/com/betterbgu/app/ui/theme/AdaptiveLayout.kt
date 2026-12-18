@@ -58,12 +58,48 @@ object AdaptiveLayoutRules {
 
     fun supportsCourseWorkspace(widthDp: Int): Boolean = widthDp >= EXPANDED_MIN_WIDTH_DP
 
+    const val SIDEBAR_COLLAPSED_WIDTH_DP = 72
+    const val SIDEBAR_EXPANDED_WIDTH_DP = 260
+
     /**
      * Returns true only when [availableWidthDp] (measured after any persistent rail or sidebar)
      * can fit both a list pane and a detail pane at >= [MIN_PANE_WIDTH_DP] plus a 1dp divider.
      */
     fun canFitTwoPanes(availableWidthDp: Int): Boolean =
         availableWidthDp >= MIN_TWO_PANE_AVAILABLE_WIDTH_DP
+
+    fun courseWorkspaceWidthDp(
+        windowWidthDp: Int,
+        useWorkspace: Boolean,
+        isSidebarCollapsed: Boolean,
+    ): Int {
+        val footprint = if (useWorkspace) {
+            (if (isSidebarCollapsed) SIDEBAR_COLLAPSED_WIDTH_DP else SIDEBAR_EXPANDED_WIDTH_DP) +
+                PANE_DIVIDER_WIDTH_DP
+        } else {
+            0
+        }
+        return (windowWidthDp - footprint).coerceAtLeast(0)
+    }
+
+    /**
+     * Returns true when an explicit item jump (Sidebar "Next assignment" or Course Page activity)
+     * can open inside the 2-pane workspace (collapsing an expanded sidebar on 840-901dp if needed).
+     */
+    fun canOpenItemInTwoPaneWorkspace(
+        windowWidthDp: Int,
+        useWorkspace: Boolean,
+        useTwoPane: Boolean,
+        hasDetailPane: Boolean,
+    ): Boolean {
+        if (!useTwoPane || !hasDetailPane) return false
+        val maxAvailableWidthDp = courseWorkspaceWidthDp(
+            windowWidthDp = windowWidthDp,
+            useWorkspace = useWorkspace,
+            isSidebarCollapsed = true,
+        )
+        return canFitTwoPanes(maxAvailableWidthDp)
+    }
 
     /**
      * Inside a course on 840-1099dp screens, auto-collapse the Course Sidebar to a 72dp rail

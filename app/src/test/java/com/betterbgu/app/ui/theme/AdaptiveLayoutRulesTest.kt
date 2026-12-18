@@ -100,4 +100,38 @@ class AdaptiveLayoutRulesTest {
         assertEquals(320, boundaryList)
         assertEquals(320, 641 - boundaryList - 1)
     }
+
+    @Test
+    fun courseItemJump_opensInTwoPaneWhenCollapsedSidebarFits() {
+        assertEquals(579, AdaptiveLayoutRules.courseWorkspaceWidthDp(840, useWorkspace = true, isSidebarCollapsed = false))
+        assertEquals(767, AdaptiveLayoutRules.courseWorkspaceWidthDp(840, useWorkspace = true, isSidebarCollapsed = true))
+        assertEquals(720, AdaptiveLayoutRules.courseWorkspaceWidthDp(720, useWorkspace = false, isSidebarCollapsed = false))
+
+        // On 840-901dp tablets, collapsing the sidebar makes 2-pane fit cleanly.
+        assertTrue(
+            AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                windowWidthDp = 840,
+                useWorkspace = true,
+                useTwoPane = true,
+                hasDetailPane = true,
+            ),
+        )
+        // Without a detail pane or on compact/medium windows, fall back to standalone route.
+        assertFalse(
+            AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                windowWidthDp = 840,
+                useWorkspace = true,
+                useTwoPane = true,
+                hasDetailPane = false,
+            ),
+        )
+        assertFalse(
+            AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                windowWidthDp = 700,
+                useWorkspace = false,
+                useTwoPane = false,
+                hasDetailPane = true,
+            ),
+        )
+    }
 }
