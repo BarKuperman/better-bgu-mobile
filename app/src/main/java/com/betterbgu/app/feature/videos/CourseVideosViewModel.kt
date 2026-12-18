@@ -70,6 +70,7 @@ data class CourseVideosUiState(
     val isSelectionMode: Boolean = false,
     val selectedLectureIds: Set<Long> = emptySet(),
     val isRefreshing: Boolean = false,
+    val loadingMorePages: Pair<Int, Int>? = null,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
     val pendingPrompt: PendingDownloadPrompt? = null,
@@ -92,6 +93,7 @@ class CourseVideosViewModel(
     private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
     private val selectionMode = MutableStateFlow(false)
     private val isRefreshing = MutableStateFlow(false)
+    private val loadingMorePages = MutableStateFlow<Pair<Int, Int>?>(null)
     private val errorMessage = MutableStateFlow<String?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
     private val pendingPrompt = MutableStateFlow<PendingDownloadPrompt?>(null)
@@ -122,12 +124,19 @@ class CourseVideosViewModel(
     }
 
     private val selectionFlow = combine(selectionMode, selectedIds) { mode, ids -> mode to ids }
-    private val transientFlow = combine(isRefreshing, errorMessage, snackbarMessage, pendingPrompt) { r, e, s, p ->
-        TransientState(r, e, s, p)
+    private val transientFlow = combine(
+        isRefreshing,
+        loadingMorePages,
+        errorMessage,
+        snackbarMessage,
+        pendingPrompt,
+    ) { r, pages, e, s, p ->
+        TransientState(r, pages, e, s, p)
     }
 
     private data class TransientState(
         val isRefreshing: Boolean,
+        val loadingMorePages: Pair<Int, Int>?,
         val errorMessage: String?,
         val snackbarMessage: String?,
         val pendingPrompt: PendingDownloadPrompt?,
@@ -190,6 +199,7 @@ class CourseVideosViewModel(
             isSelectionMode = inSelection,
             selectedLectureIds = ids,
             isRefreshing = transient.isRefreshing,
+            loadingMorePages = transient.loadingMorePages,
             errorMessage = transient.errorMessage,
             snackbarMessage = transient.snackbarMessage,
             pendingPrompt = transient.pendingPrompt,
@@ -213,14 +223,25 @@ class CourseVideosViewModel(
     }
 
     fun refresh() {
-        if (isRefreshing.value) return
+        if (isRefreshing.value || loadingMorePages.value != null) return
         viewModelScope.launch {
             isRefreshing.value = true
+            loadingMorePages.value = null
             errorMessage.value = null
-            repository.refreshCourseLectures(courseId).onFailure { err ->
+            repository.refreshCourseLectures(courseId) { loadedPages, totalPages ->
+                if (totalPages > 1 && loadedPages < totalPages) {
+                    // Page 0 is already written to Room and visible — dismiss the blocking refresh
+                    // indicator and show non-blocking page progress while remaining pages stream in.
+                    isRefreshing.value = false
+                    loadingMorePages.value = loadedPages to totalPages
+                } else {
+                    loadingMorePages.value = null
+                }
+            }.onFailure { err ->
                 errorMessage.value = err.message ?: "Offline — showing cached lectures"
             }
             isRefreshing.value = false
+            loadingMorePages.value = null
         }
     }
 

@@ -35,6 +35,7 @@ import com.betterbgu.app.core.network.ParsedAnnouncement
 import com.betterbgu.app.core.network.ParsedAssignment
 import com.betterbgu.app.core.network.ParsedAssignmentStatus
 import com.betterbgu.app.core.network.ParsedForumInfo
+import com.betterbgu.app.core.network.ParsedLecture
 import com.betterbgu.app.core.network.ParsedQuiz
 import com.betterbgu.app.core.network.ParsedQuizStatus
 import com.betterbgu.app.core.network.ResolvedVideoSources
@@ -433,33 +434,71 @@ class MoodleRepository(
         }
     }
 
-    suspend fun refreshCourseLectures(courseId: Long): Result<List<LectureEntity>> {
+    suspend fun refreshCourseLectures(
+        courseId: Long,
+        onPageProgress: (loadedPages: Int, totalPages: Int) -> Unit = { _, _ -> },
+    ): Result<List<LectureEntity>> {
         return runCatching {
-            val remote = apiClient.fetchAllCourseVideos(courseId)
             val now = System.currentTimeMillis()
+            var pageStride = 100
+            val streamedIds = mutableSetOf<Long>()
+
+            val remote = apiClient.fetchAllCourseVideos(courseId) { chunk ->
+                if (chunk.pageIndex == 0) {
+                    pageStride = maxOf(chunk.pageLectures.size, 100)
+                }
+                val novelLectures = chunk.pageLectures.filter { streamedIds.add(it.id) }
+                if (novelLectures.isNotEmpty()) {
+                    val pageEntities = novelLectures.mapIndexed { idx, lecture ->
+                        lecture.toLectureEntity(
+                            courseId = courseId,
+                            orderIndex = VideoPageStreamRules.provisionalOrderIndex(
+                                pageIndex = chunk.pageIndex,
+                                indexInPage = idx,
+                                pageStride = pageStride,
+                            ),
+                            syncedAtMs = now,
+                        )
+                    }
+                    lectureDao.upsertAll(pageEntities)
+                }
+                onPageProgress(chunk.loadedPagesCount, chunk.totalPages)
+            }
+
+            val finalSyncedAt = System.currentTimeMillis()
             val entities = remote.mapIndexed { index, lecture ->
-                LectureEntity(
-                    id = lecture.id,
+                lecture.toLectureEntity(
                     courseId = courseId,
-                    title = lecture.title,
-                    groupName = lecture.groupName,
-                    durationText = lecture.durationText,
-                    durationSeconds = lecture.durationSeconds,
-                    lecturer = lecture.lecturer,
-                    createdDateText = lecture.createdDateText,
-                    createdAtEpochMs = lecture.createdAtEpochMs,
-                    thumbnailUrl = lecture.thumbnailUrl,
-                    viewUrl = lecture.viewUrl,
-                    isDualStream = lecture.isDualStream,
                     orderIndex = index,
-                    lastSyncedAt = now,
+                    syncedAtMs = finalSyncedAt,
                 )
             }
             lectureDao.replaceForCourse(courseId, entities)
-            recordSectionSynced(courseId, "videos", now)
+            recordSectionSynced(courseId, "videos", finalSyncedAt)
             entities
         }
     }
+
+    private fun ParsedLecture.toLectureEntity(
+        courseId: Long,
+        orderIndex: Int,
+        syncedAtMs: Long,
+    ): LectureEntity = LectureEntity(
+        id = id,
+        courseId = courseId,
+        title = title,
+        groupName = groupName,
+        durationText = durationText,
+        durationSeconds = durationSeconds,
+        lecturer = lecturer,
+        createdDateText = createdDateText,
+        createdAtEpochMs = createdAtEpochMs,
+        thumbnailUrl = thumbnailUrl,
+        viewUrl = viewUrl,
+        isDualStream = isDualStream,
+        orderIndex = orderIndex,
+        lastSyncedAt = syncedAtMs,
+    )
 
     suspend fun refreshCourseAnnouncements(
         courseId: Long,
@@ -2061,6 +2100,15 @@ class MoodleRepository(
 }
 
 data class DeadlineBatchSummary(val itemCount: Int, val skippedCourses: Int)
+
+internal object VideoPageStreamRules {
+    /**
+     * Computes a deterministic page-scoped provisional `orderIndex` while video pages stream in
+     * out of order, ensuring page 0 items stay before page 1 items and page 1 before page 2.
+     */
+    fun provisionalOrderIndex(pageIndex: Int, indexInPage: Int, pageStride: Int = 100): Int =
+        pageIndex.coerceAtLeast(0) * pageStride.coerceAtLeast(1) + indexInPage.coerceAtLeast(0)
+}
 
 /** Course HTML may omit hidden sections. Never use a partial page as evidence of removal. */
 internal fun requireHtmlCoverage(cachedModuleIds: List<Long>, fetchedModuleIds: List<Long>) {

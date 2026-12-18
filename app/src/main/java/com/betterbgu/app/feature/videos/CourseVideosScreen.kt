@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -458,7 +459,7 @@ fun CourseVideosScreen(
                                         )
                                     }
 
-                                    if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing) {
+                                    if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing && uiState.loadingMorePages == null) {
                                         item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                                             Box(
                                                 modifier = Modifier
@@ -514,7 +515,47 @@ fun CourseVideosScreen(
                                                 },
                                             )
                                         }
+
+                                        uiState.loadingMorePages?.let { (loadedPages, totalPages) ->
+                                            item(key = "loading_more_pages", span = { GridItemSpan(maxLineSpan) }) {
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 4.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    ) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(16.dp),
+                                                            strokeWidth = 2.dp,
+                                                        )
+                                                        Text(
+                                                            text = "Loading more videos ($loadedPages/$totalPages pages)…",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
+                                }
+
+                                uiState.loadingMorePages?.let { (loadedPages, totalPages) ->
+                                    LinearProgressIndicator(
+                                        progress = { (loadedPages.toFloat() / totalPages.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.dp)
+                                            .align(Alignment.TopCenter),
+                                    )
                                 }
                             }
                         }
