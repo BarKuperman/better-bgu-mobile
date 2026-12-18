@@ -139,8 +139,12 @@ fun AcademicOverviewScreen(
             }
         }
     }
-    LaunchedEffect(visibleKeys) {
-        selectedKey = DeadlineCalendarRules.reconcileSelection(selectedKey, visibleKeys)
+    LaunchedEffect(uiState.isInitialLoading, visibleKeys) {
+        selectedKey = DeadlineCalendarRules.reconcileSelection(
+            selectedKey = selectedKey,
+            visibleKeys = visibleKeys,
+            isInitialLoading = uiState.isInitialLoading,
+        )
     }
 
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)

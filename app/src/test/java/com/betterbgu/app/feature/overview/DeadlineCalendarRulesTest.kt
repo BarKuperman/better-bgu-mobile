@@ -228,6 +228,14 @@ class DeadlineCalendarRulesTest {
         assertEquals("quiz_1", DeadlineCalendarRules.reconcileSelection("quiz_1", visible))
         assertNull(DeadlineCalendarRules.reconcileSelection("assign_99", visible))
         assertNull(DeadlineCalendarRules.reconcileSelection(null, visible))
+        // Restored selection must survive frame-0 empty keys while Room is still loading
+        assertEquals(
+            "assign_1",
+            DeadlineCalendarRules.reconcileSelection("assign_1", emptySet(), isInitialLoading = true),
+        )
+        assertNull(
+            DeadlineCalendarRules.reconcileSelection("assign_1", emptySet(), isInitialLoading = false),
+        )
     }
 
     @Test

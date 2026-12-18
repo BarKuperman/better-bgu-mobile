@@ -173,10 +173,16 @@ object DeadlineCalendarRules {
     }
 
     /**
-     * Clears a tablet detail pane selection whenever filtering, muting, or collapsing hides it.
+     * Clears a tablet detail pane selection whenever filtering, muting, or collapsing hides it,
+     * while preserving any restored selection until initial Room loading completes.
      */
-    fun reconcileSelection(selectedKey: String?, visibleKeys: Set<String>): String? {
+    fun reconcileSelection(
+        selectedKey: String?,
+        visibleKeys: Set<String>,
+        isInitialLoading: Boolean = false,
+    ): String? {
         if (selectedKey == null) return null
+        if (isInitialLoading) return selectedKey
         return if (selectedKey in visibleKeys) selectedKey else null
     }
 
