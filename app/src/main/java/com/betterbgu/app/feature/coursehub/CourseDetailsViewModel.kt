@@ -49,18 +49,12 @@ class CourseDetailsViewModel(
     fun setAccentColor(hex: String?) {
         viewModelScope.launch {
             repository.setCourseAccentColor(courseId, hex)
-            snackbar.update {
-                if (hex == null) "Course color reset to default" else "Course color updated"
-            }
         }
     }
 
     fun setIconKey(iconKey: String?) {
         viewModelScope.launch {
             repository.setCourseIconKey(courseId, iconKey)
-            snackbar.update {
-                if (iconKey == null) "Course logo set to Auto" else "Course logo updated"
-            }
         }
     }
 

@@ -3,7 +3,6 @@ package com.betterbgu.app.feature.coursehub
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,22 +22,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,7 +53,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +70,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,6 +99,23 @@ import java.util.Locale
 private val termDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
+private val rainbowColors = listOf(
+    Color(0xFFEF4444),
+    Color(0xFFF59E0B),
+    Color(0xFFEAB308),
+    Color(0xFF22C55E),
+    Color(0xFF06B6D4),
+    Color(0xFF3B82F6),
+    Color(0xFF8B5CF6),
+    Color(0xFFEC4899),
+    Color(0xFFEF4444),
+)
+
+private sealed interface ColorGridSlot {
+    data class Preset(val hex: String, val label: String) : ColorGridSlot
+    data object CustomRainbow : ColorGridSlot
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CourseDetailsScreen(
@@ -110,6 +126,7 @@ fun CourseDetailsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showCustomColorDialog by remember { mutableStateOf(false) }
 
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
@@ -127,47 +144,21 @@ fun CourseDetailsScreen(
     val staffList = remember(course?.teachers) {
         CourseIconRules.parseCourseStaff(course?.teachers)
     }
-
-    var customColorExpanded by remember { mutableStateOf(false) }
-    val activeHex = remember(course?.accentColorHex, courseId) {
+    val savedAccentHex = remember(course?.accentColorHex) {
         CourseAccentColors.normalizeHexOrNull(course?.accentColorHex)
-            ?: CourseAccentColors.defaultHex(courseId)
     }
-    val initialArgb = remember(activeHex) {
-        CourseAccentColors.parseArgbOrNull(activeHex)!!
-    }
-    val initialHsv = remember(initialArgb) { CourseAccentColors.argbToHsv(initialArgb) }
-
-    var hue by remember { mutableFloatStateOf(initialHsv.first) }
-    var saturation by remember { mutableFloatStateOf(initialHsv.second) }
-    var value by remember { mutableFloatStateOf(initialHsv.third) }
-    var hexInput by remember { mutableStateOf(activeHex) }
-    var hexError by remember { mutableStateOf(false) }
-
-    LaunchedEffect(activeHex) {
-        val argb = CourseAccentColors.parseArgbOrNull(activeHex) ?: return@LaunchedEffect
-        val (h, s, v) = CourseAccentColors.argbToHsv(argb)
-        hue = h
-        saturation = s
-        value = v
-        hexInput = activeHex
-        hexError = false
+    val activeHex = savedAccentHex ?: CourseAccentColors.defaultHex(courseId)
+    val isCustomNonPresetColor = remember(savedAccentHex) {
+        CourseAccentColors.isCustomGridColor(savedAccentHex)
     }
 
-    fun syncFromHsv(h: Float, s: Float, v: Float) {
-        hue = h.coerceIn(0f, 360f)
-        saturation = s.coerceIn(0f, 1f)
-        value = v.coerceIn(0f, 1f)
-        val argb = CourseAccentColors.hsvToArgb(hue, saturation, value)
-        hexInput = CourseAccentColors.formatHex(argb)
-        hexError = false
-    }
-
-    val draftCustomHex = CourseAccentColors.formatHex(CourseAccentColors.hsvToArgb(hue, saturation, value))
-    val previewAccent = if (customColorExpanded) {
-        requireNotNull(rememberCourseAccent(draftCustomHex, courseId))
-    } else {
-        resolvedAccent
+    val colorSlots = remember {
+        buildList<ColorGridSlot> {
+            CourseAccentColors.DETAIL_GRID_PRESETS.forEach { (hex, label) ->
+                add(ColorGridSlot.Preset(hex, label))
+            }
+            add(ColorGridSlot.CustomRainbow)
+        }
     }
 
     fun copyToClipboard(label: String, text: String) {
@@ -215,13 +206,13 @@ fun CourseDetailsScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    // 1. Live appearance preview banner
+                    // 1. Live appearance preview banner (rendered on frame 0 via cached course snapshot)
                     item(key = "preview") {
                         CourseDetailsPreviewCard(
                             courseName = courseName,
                             courseNumber = course?.shortname.orEmpty(),
                             teachers = course?.teachers.orEmpty(),
-                            accent = previewAccent,
+                            accent = resolvedAccent,
                             icon = resolvedIcon,
                         )
                     }
@@ -291,30 +282,25 @@ fun CourseDetailsScreen(
                         }
                     }
 
-                    // 3. Logo Options
+                    // 3. Logo Options (locked header height — zero shift on selection/reset)
                     item(key = "logo") {
                         val isAuto = course?.iconKey.isNullOrBlank()
                         DetailsSectionCard(
                             title = "Logo",
                             headerTrailing = {
-                                if (!isAuto) {
-                                    TextButton(onClick = { viewModel.setIconKey(null) }) {
-                                        Text("Reset to Auto")
-                                    }
-                                } else {
-                                    Text(
-                                        text = "Auto (${autoIcon.label})",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                SectionStatusOrReset(
+                                    isCustomized = !isAuto,
+                                    defaultLabel = "Auto (${autoIcon.label})",
+                                    resetLabel = "Reset to Auto",
+                                    onReset = { viewModel.setIconKey(null) },
+                                )
                             },
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 CourseIconOption.entries.chunked(4).forEach { rowIcons ->
                                     Row(
@@ -322,11 +308,10 @@ fun CourseDetailsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         rowIcons.forEach { option ->
-                                            val isSelected = resolvedIcon == option
                                             CourseLogoChoiceTile(
                                                 option = option,
-                                                selected = isSelected,
-                                                accent = previewAccent,
+                                                selected = resolvedIcon == option,
+                                                accent = resolvedAccent,
                                                 onClick = { viewModel.setIconKey(option.key) },
                                                 modifier = Modifier.weight(1f),
                                             )
@@ -340,244 +325,83 @@ fun CourseDetailsScreen(
                         }
                     }
 
-                    // 4. Color Options
+                    // 4. Color Options (2x6 grid: 11 presets + 1 rainbow custom swatch)
                     item(key = "color") {
-                        val hasCustomColor = !course?.accentColorHex.isNullOrBlank()
+                        val hasCustomColor = savedAccentHex != null
                         DetailsSectionCard(
                             title = "Color",
                             headerTrailing = {
-                                if (hasCustomColor) {
-                                    TextButton(
-                                        onClick = {
-                                            customColorExpanded = false
-                                            viewModel.setAccentColor(null)
-                                        },
-                                    ) {
-                                        Text("Reset")
-                                    }
-                                } else {
-                                    Text(
-                                        text = "Default",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                SectionStatusOrReset(
+                                    isCustomized = hasCustomColor,
+                                    defaultLabel = "Default",
+                                    resetLabel = "Reset",
+                                    onReset = { viewModel.setAccentColor(null) },
+                                )
                             },
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    CourseAccentColors.PRESET_PALETTE.chunked(6).forEach { rowSwatches ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            rowSwatches.forEach { (swatchHex, label) ->
-                                                val swatchArgb = CourseAccentColors.parseArgbOrNull(swatchHex)!!
-                                                val swatchColor = Color(swatchArgb)
-                                                val isSelected = activeHex.equals(swatchHex, ignoreCase = true)
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(40.dp)
-                                                        .clip(CircleShape)
-                                                        .background(swatchColor)
-                                                        .border(
-                                                            width = if (isSelected) 2.5.dp else 1.dp,
-                                                            color = if (isSelected) {
-                                                                MaterialTheme.colorScheme.onSurface
-                                                            } else {
-                                                                Color.Black.copy(alpha = 0.15f)
-                                                            },
-                                                            shape = CircleShape,
-                                                        )
-                                                        .clickable {
-                                                            customColorExpanded = false
-                                                            viewModel.setAccentColor(swatchHex)
-                                                        },
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    if (isSelected) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Check,
-                                                            contentDescription = "$label selected",
-                                                            tint = Color.White,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                )
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { customColorExpanded = !customColorExpanded }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Palette,
-                                        contentDescription = null,
-                                        tint = previewAccent.accent,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Text(
-                                        text = "Custom color (HSV & Hex)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Icon(
-                                        imageVector = if (customColorExpanded) {
-                                            Icons.Outlined.ExpandLess
-                                        } else {
-                                            Icons.Outlined.ExpandMore
-                                        },
-                                        contentDescription = if (customColorExpanded) "Collapse" else "Expand",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                AnimatedVisibility(visible = customColorExpanded) {
-                                    Column(
+                                colorSlots.chunked(6).forEach { rowSlots ->
+                                    Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        val pureHueColor = Color(CourseAccentColors.hsvToArgb(hue, 1f, 1f))
-                                        Canvas(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(148.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.outlineVariant,
-                                                    RoundedCornerShape(12.dp),
-                                                )
-                                                .pointerInput(hue) {
-                                                    detectTapGestures { offset ->
-                                                        val s = (offset.x / size.width).coerceIn(0f, 1f)
-                                                        val v = (1f - offset.y / size.height).coerceIn(0f, 1f)
-                                                        syncFromHsv(hue, s, v)
+                                        rowSlots.forEach { slot ->
+                                            when (slot) {
+                                                is ColorGridSlot.Preset -> {
+                                                    val swatchArgb = CourseAccentColors.parseArgbOrNull(slot.hex)!!
+                                                    val swatchColor = Color(swatchArgb)
+                                                    val isSelected = !isCustomNonPresetColor &&
+                                                        activeHex.equals(slot.hex, ignoreCase = true)
+                                                    val checkTint = if (swatchColor.luminance() > 0.5f) {
+                                                        Color(0xFF151719)
+                                                    } else {
+                                                        Color.White
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(40.dp)
+                                                            .clip(CircleShape)
+                                                            .background(swatchColor)
+                                                            .border(
+                                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                                color = if (isSelected) {
+                                                                    MaterialTheme.colorScheme.onSurface
+                                                                } else {
+                                                                    Color.Black.copy(alpha = 0.15f)
+                                                                },
+                                                                shape = CircleShape,
+                                                            )
+                                                            .clickable { viewModel.setAccentColor(slot.hex) },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        if (isSelected) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Check,
+                                                                contentDescription = "${slot.label} selected",
+                                                                tint = checkTint,
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
                                                     }
                                                 }
-                                                .pointerInput(hue) {
-                                                    detectDragGestures { change, _ ->
-                                                        change.consume()
-                                                        val pos = change.position
-                                                        val s = (pos.x / size.width).coerceIn(0f, 1f)
-                                                        val v = (1f - pos.y / size.height).coerceIn(0f, 1f)
-                                                        syncFromHsv(hue, s, v)
+                                                ColorGridSlot.CustomRainbow -> {
+                                                    val customFillColor = remember(savedAccentHex, isCustomNonPresetColor) {
+                                                        if (isCustomNonPresetColor) {
+                                                            CourseAccentColors.toComposeColorOrNull(savedAccentHex)
+                                                        } else {
+                                                            null
+                                                        }
                                                     }
-                                                },
-                                        ) {
-                                            drawRect(
-                                                brush = Brush.horizontalGradient(
-                                                    colors = listOf(Color.White, pureHueColor),
-                                                ),
-                                            )
-                                            drawRect(
-                                                brush = Brush.verticalGradient(
-                                                    colors = listOf(Color.Transparent, Color.Black),
-                                                ),
-                                            )
-                                            val cx = saturation * size.width
-                                            val cy = (1f - value) * size.height
-                                            drawCircle(
-                                                color = Color.White,
-                                                radius = 10.dp.toPx(),
-                                                center = Offset(cx, cy),
-                                                style = Stroke(width = 2.5.dp.toPx()),
-                                            )
-                                            drawCircle(
-                                                color = Color.Black.copy(alpha = 0.5f),
-                                                radius = 11.5.dp.toPx(),
-                                                center = Offset(cx, cy),
-                                                style = Stroke(width = 1.dp.toPx()),
-                                            )
-                                        }
-
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(10.dp)
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(
-                                                        Brush.horizontalGradient(
-                                                            colors = listOf(
-                                                                Color.Red,
-                                                                Color.Yellow,
-                                                                Color.Green,
-                                                                Color.Cyan,
-                                                                Color.Blue,
-                                                                Color.Magenta,
-                                                                Color.Red,
-                                                            ),
-                                                        ),
-                                                    ),
-                                            )
-                                            Slider(
-                                                value = hue,
-                                                onValueChange = { nextHue -> syncFromHsv(nextHue, saturation, value) },
-                                                valueRange = 0f..360f,
-                                                colors = SliderDefaults.colors(
-                                                    thumbColor = pureHueColor,
-                                                    activeTrackColor = Color.Transparent,
-                                                    inactiveTrackColor = Color.Transparent,
-                                                ),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            OutlinedTextField(
-                                                value = hexInput,
-                                                onValueChange = { raw ->
-                                                    val filtered = raw.take(7)
-                                                    hexInput = filtered
-                                                    val parsed = CourseAccentColors.parseArgbOrNull(filtered)
-                                                    if (parsed != null) {
-                                                        val (h, s, v) = CourseAccentColors.argbToHsv(parsed)
-                                                        hue = h
-                                                        saturation = s
-                                                        value = v
-                                                        hexError = false
-                                                    } else {
-                                                        hexError = filtered.isNotBlank()
-                                                    }
-                                                },
-                                                label = { Text("Hex") },
-                                                placeholder = { Text("#F47B20") },
-                                                isError = hexError,
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Button(
-                                                enabled = !hexError,
-                                                onClick = {
-                                                    val normalized = CourseAccentColors.normalizeHexOrNull(hexInput)
-                                                        ?: draftCustomHex
-                                                    viewModel.setAccentColor(normalized)
-                                                },
-                                            ) {
-                                                Text("Apply")
+                                                    CustomColorRainbowSwatch(
+                                                        activeCustomColor = customFillColor,
+                                                        onClick = { showCustomColorDialog = true },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -589,6 +413,324 @@ fun CourseDetailsScreen(
             }
         }
     }
+
+    if (showCustomColorDialog) {
+        CustomCourseColorDialog(
+            courseName = courseName,
+            courseIcon = resolvedIcon,
+            initialHex = activeHex,
+            onSave = { normalizedHex ->
+                showCustomColorDialog = false
+                viewModel.setAccentColor(normalizedHex)
+            },
+            onDismiss = { showCustomColorDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun SectionStatusOrReset(
+    isCustomized: Boolean,
+    defaultLabel: String,
+    resetLabel: String,
+    onReset: () -> Unit,
+) {
+    // Fixed 32dp container keeps the header row identical height in both states (zero layout shift).
+    Box(
+        modifier = Modifier.height(32.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        if (isCustomized) {
+            Box(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onReset)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = resetLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        } else {
+            Text(
+                text = defaultLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomColorRainbowSwatch(
+    activeCustomColor: Color?,
+    onClick: () -> Unit,
+) {
+    val surfaceBg = MaterialTheme.colorScheme.surfaceContainerLow
+    if (activeCustomColor != null) {
+        val checkTint = if (activeCustomColor.luminance() > 0.5f) Color(0xFF151719) else Color.White
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Brush.sweepGradient(rainbowColors))
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(3.5.dp)
+                .clip(CircleShape)
+                .background(surfaceBg)
+                .padding(1.5.dp)
+                .clip(CircleShape)
+                .background(activeCustomColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = "Custom color selected",
+                tint = checkTint,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Brush.sweepGradient(rainbowColors))
+                .border(1.dp, Color.Black.copy(alpha = 0.14f), CircleShape)
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.28f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = "Pick custom color",
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomCourseColorDialog(
+    courseName: String,
+    courseIcon: CourseIconOption,
+    initialHex: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val startArgb = remember(initialHex) {
+        CourseAccentColors.parseArgbOrNull(initialHex) ?: 0xFF2563EB.toInt()
+    }
+    val startHsv = remember(startArgb) { CourseAccentColors.argbToHsv(startArgb) }
+
+    var hue by remember { mutableFloatStateOf(startHsv.first) }
+    var saturation by remember { mutableFloatStateOf(startHsv.second) }
+    var value by remember { mutableFloatStateOf(startHsv.third) }
+    var hexInput by remember { mutableStateOf(CourseAccentColors.formatHex(startArgb)) }
+    var hexError by remember { mutableStateOf(false) }
+
+    fun syncFromHsv(h: Float, s: Float, v: Float) {
+        hue = h.coerceIn(0f, 360f)
+        saturation = s.coerceIn(0f, 1f)
+        value = v.coerceIn(0f, 1f)
+        val argb = CourseAccentColors.hsvToArgb(hue, saturation, value)
+        hexInput = CourseAccentColors.formatHex(argb)
+        hexError = false
+    }
+
+    val currentHex = CourseAccentColors.formatHex(CourseAccentColors.hsvToArgb(hue, saturation, value))
+    val previewAccent = requireNotNull(rememberCourseAccent(currentHex))
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom Course Color", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Compact live preview pill (logo + course name)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = previewAccent.container,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(previewAccent.accent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = courseIcon.imageVector(),
+                                contentDescription = null,
+                                tint = previewAccent.onAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        BidiText(
+                            text = courseName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = previewAccent.onContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // Interactive HSV Saturation x Value picker
+                val pureHueColor = Color(CourseAccentColors.hsvToArgb(hue, 1f, 1f))
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(148.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .pointerInput(hue) {
+                            detectTapGestures { offset ->
+                                val s = (offset.x / size.width).coerceIn(0f, 1f)
+                                val v = (1f - offset.y / size.height).coerceIn(0f, 1f)
+                                syncFromHsv(hue, s, v)
+                            }
+                        }
+                        .pointerInput(hue) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val pos = change.position
+                                val s = (pos.x / size.width).coerceIn(0f, 1f)
+                                val v = (1f - pos.y / size.height).coerceIn(0f, 1f)
+                                syncFromHsv(hue, s, v)
+                            }
+                        },
+                ) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(colors = listOf(Color.White, pureHueColor)),
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black)),
+                    )
+                    val cx = saturation * size.width
+                    val cy = (1f - value) * size.height
+                    drawCircle(
+                        color = Color.White,
+                        radius = 10.dp.toPx(),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2.5.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.5f),
+                        radius = 11.5.dp.toPx(),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+
+                // Rainbow Hue Slider
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Red,
+                                        Color.Yellow,
+                                        Color.Green,
+                                        Color.Cyan,
+                                        Color.Blue,
+                                        Color.Magenta,
+                                        Color.Red,
+                                    ),
+                                ),
+                            ),
+                    )
+                    Slider(
+                        value = hue,
+                        onValueChange = { nextHue -> syncFromHsv(nextHue, saturation, value) },
+                        valueRange = 0f..360f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = pureHueColor,
+                            activeTrackColor = Color.Transparent,
+                            inactiveTrackColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // Direct Hex input
+                OutlinedTextField(
+                    value = hexInput,
+                    onValueChange = { raw ->
+                        val filtered = raw.take(7)
+                        hexInput = filtered
+                        val parsed = CourseAccentColors.parseArgbOrNull(filtered)
+                        if (parsed != null) {
+                            val (h, s, v) = CourseAccentColors.argbToHsv(parsed)
+                            hue = h
+                            saturation = s
+                            value = v
+                            hexError = false
+                        } else {
+                            hexError = true
+                        }
+                    },
+                    label = { Text("Hex color") },
+                    placeholder = { Text("#F47B20") },
+                    isError = hexError,
+                    supportingText = if (hexError) {
+                        { Text("Enter a valid 6-digit hex (e.g. #F47B20)") }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val normalized = CourseAccentColors.normalizeHexOrNull(hexInput) ?: currentHex
+                    onSave(normalized)
+                },
+                enabled = !hexError,
+            ) {
+                Text("Save", fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
 }
 
 @Composable
@@ -664,10 +806,11 @@ private fun DetailsSectionCard(
     headerTrailing: @Composable (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(36.dp)
                 .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -801,35 +944,39 @@ private fun CourseLogoChoiceTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) accent.container else MaterialTheme.colorScheme.surfaceContainer,
-        border = if (selected) BorderStroke(1.5.dp, accent.accent) else null,
-        modifier = modifier,
+    val tileShape = RoundedCornerShape(14.dp)
+    val bgColor = if (selected) accent.container else MaterialTheme.colorScheme.surfaceContainer
+    val contentTint = if (selected) accent.onContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = modifier
+            .clip(tileShape)
+            .background(bgColor)
+            .then(
+                if (selected) {
+                    Modifier.border(1.5.dp, accent.accent, tileShape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = option.imageVector(),
-                contentDescription = option.label,
-                tint = if (selected) accent.onContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                text = option.label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) accent.onContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Icon(
+            imageVector = option.imageVector(),
+            contentDescription = option.label,
+            tint = contentTint,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = option.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = contentTint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

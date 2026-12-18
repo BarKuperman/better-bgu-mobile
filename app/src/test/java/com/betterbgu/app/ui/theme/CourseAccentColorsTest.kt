@@ -98,6 +98,25 @@ class CourseAccentColorsTest {
     }
 
     @Test
+    fun detailGridPresetsHaveElevenColorsAndDetectCustomHexAccurately() {
+        assertEquals(11, CourseAccentColors.DETAIL_GRID_PRESETS.size)
+        val hexes = CourseAccentColors.DETAIL_GRID_PRESETS.map { it.first }
+        assertEquals(hexes.size, hexes.toSet().size)
+        assertTrue("#475569" !in hexes)
+        for (hex in hexes) {
+            assertNotNull(CourseAccentColors.parseArgbOrNull(hex))
+            assertTrue(!CourseAccentColors.isCustomGridColor(hex))
+            assertTrue(!CourseAccentColors.isCustomGridColor(hex.lowercase()))
+        }
+        assertTrue(!CourseAccentColors.isCustomGridColor(null))
+        assertTrue(!CourseAccentColors.isCustomGridColor(""))
+        assertTrue(!CourseAccentColors.isCustomGridColor("#ZZZ"))
+        assertTrue(CourseAccentColors.isCustomGridColor("#123456"))
+        assertTrue(CourseAccentColors.isCustomGridColor("475569"))
+        assertTrue(CourseAccentColors.isCustomGridColor("#ff00aa"))
+    }
+
+    @Test
     fun roundTripsArgbThroughHsvAccurately() {
         for ((hex, _) in CourseAccentColors.PRESET_PALETTE) {
             val argb = CourseAccentColors.parseArgbOrNull(hex)

@@ -36,6 +36,18 @@ object CourseAccentColors {
         "#475569" to "Slate",
     )
 
+    /** 11 presets paired with 1 rainbow custom-color swatch to form a 2x6 grid in Course Details. */
+    val DETAIL_GRID_PRESETS: List<Pair<String, String>> = PRESET_PALETTE.filterNot { it.first == "#475569" }
+
+    /**
+     * Returns `true` when [savedAccentHex] is an explicit custom hex that does not match any of
+     * the 11 [DETAIL_GRID_PRESETS] swatches.
+     */
+    fun isCustomGridColor(savedAccentHex: String?): Boolean {
+        val normalized = normalizeHexOrNull(savedAccentHex) ?: return false
+        return DETAIL_GRID_PRESETS.none { (presetHex, _) -> presetHex.equals(normalized, ignoreCase = true) }
+    }
+
     /**
      * Normalizes a user-typed hex string like "3f51b5" or "#3F51B5" into canonical "#RRGGBB",
      * or returns null if invalid.
