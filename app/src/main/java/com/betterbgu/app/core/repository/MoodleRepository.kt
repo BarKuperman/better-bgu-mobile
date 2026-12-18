@@ -46,10 +46,12 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 object WatchProgressRules {
@@ -190,6 +192,7 @@ class MoodleRepository(
     private val quizDao = database.quizDao()
     private val zoomMeetingDao = database.zoomMeetingDao()
     private val json = Json { ignoreUnknownKeys = true }
+    private val courseSnapshotCache = ConcurrentHashMap<Long, CourseEntity>()
 
     fun observeZoomMeetings(courseId: Long): Flow<List<ZoomMeetingEntity>> =
         zoomMeetingDao.observeByCourse(courseId)
@@ -279,11 +282,19 @@ class MoodleRepository(
 
     suspend fun setCourseAccentColor(courseId: Long, accentColorHex: String?) {
         courseDao.setAccentColor(courseId, accentColorHex)
+        courseSnapshotCache.computeIfPresent(courseId) { _, existing ->
+            existing.copy(accentColorHex = accentColorHex)
+        }
     }
 
     suspend fun setCourseIconKey(courseId: Long, iconKey: String?) {
         courseDao.setIconKey(courseId, iconKey)
+        courseSnapshotCache.computeIfPresent(courseId) { _, existing ->
+            existing.copy(iconKey = iconKey)
+        }
     }
+
+    fun getCachedCourseSnapshot(courseId: Long): CourseEntity? = courseSnapshotCache[courseId]
 
     suspend fun getSectionLastSyncedAt(courseId: Long, sectionKey: String): Long {
         return courseSectionSyncDao.getLastSyncedAt(
@@ -312,14 +323,24 @@ class MoodleRepository(
     }
 
     fun observeCourses(classification: CourseClassification): Flow<List<CourseEntity>> {
-        return when (classification) {
+        val source = when (classification) {
             CourseClassification.IN_PROGRESS -> courseDao.observeInProgressCourses()
             CourseClassification.FAVOURITES -> courseDao.observeStarredCourses()
             CourseClassification.ALL -> courseDao.observeAllCourses()
         }
+        return source.onEach { list ->
+            list.forEach { course -> courseSnapshotCache[course.id] = course }
+        }
     }
 
-    fun observeCourse(courseId: Long): Flow<CourseEntity?> = courseDao.observeCourse(courseId)
+    fun observeCourse(courseId: Long): Flow<CourseEntity?> =
+        courseDao.observeCourse(courseId).onEach { course ->
+            if (course != null) {
+                courseSnapshotCache[course.id] = course
+            } else {
+                courseSnapshotCache.remove(courseId)
+            }
+        }
 
     suspend fun getCourse(courseId: Long): CourseEntity? = courseDao.getCourseById(courseId)
 
@@ -2131,6 +2152,7 @@ class MoodleRepository(
     }
 
     suspend fun clearAllUserData() {
+        courseSnapshotCache.clear()
         database.withTransaction {
             courseDao.clearAll()
             lectureDao.clearAll()

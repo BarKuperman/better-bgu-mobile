@@ -407,7 +407,10 @@ class CourseHubViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = CourseHubUiState(),
+        initialValue = CourseHubUiState(
+            isInitialLoading = true,
+            course = repository.getCachedCourseSnapshot(courseId),
+        ),
     )
 
     fun setAccentColor(hex: String?) {

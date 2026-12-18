@@ -26,6 +26,8 @@ class CourseDetailsViewModel(
 
     private val snackbar = MutableStateFlow<String?>(null)
 
+    private val initialCourse = repository.getCachedCourseSnapshot(courseId)
+
     val uiState: StateFlow<CourseDetailsUiState> = combine(
         repository.observeCourse(courseId),
         snackbar,
@@ -38,7 +40,10 @@ class CourseDetailsViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = CourseDetailsUiState(),
+        initialValue = CourseDetailsUiState(
+            isInitialLoading = initialCourse == null,
+            course = initialCourse,
+        ),
     )
 
     fun setAccentColor(hex: String?) {

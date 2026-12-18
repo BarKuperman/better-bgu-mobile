@@ -34,41 +34,41 @@ object AppMotion {
 
     fun screenEnter(travelPx: Int): EnterTransition {
         return slideInHorizontally(
-            animationSpec = tween(durationMillis = 180, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 260, easing = StandardEasing),
         ) { travelPx } + fadeIn(
-            animationSpec = tween(durationMillis = 130),
+            animationSpec = tween(durationMillis = 200, easing = StandardEasing),
         )
     }
 
     fun screenExit(travelPx: Int): ExitTransition {
         return slideOutHorizontally(
-            animationSpec = tween(durationMillis = 180, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 220, easing = StandardEasing),
         ) { -travelPx / 2 } + fadeOut(
-            animationSpec = tween(durationMillis = 110),
+            animationSpec = tween(durationMillis = 140, easing = StandardEasing),
         )
     }
 
     fun screenPopEnter(travelPx: Int): EnterTransition {
         return slideInHorizontally(
-            animationSpec = tween(durationMillis = 170, easing = EmphasizedDecelerate),
+            animationSpec = tween(durationMillis = 240, easing = StandardEasing),
         ) { -travelPx / 2 } + fadeIn(
-            animationSpec = tween(durationMillis = 130),
+            animationSpec = tween(durationMillis = 180, easing = StandardEasing),
         )
     }
 
     fun screenPopExit(travelPx: Int, isTablet: Boolean): ExitTransition {
         val slideAndFade = slideOutHorizontally(
-            animationSpec = tween(durationMillis = 170, easing = EmphasizedAccelerate),
+            animationSpec = tween(durationMillis = 220, easing = StandardEasing),
         ) { travelPx } + fadeOut(
-            animationSpec = tween(durationMillis = 110),
+            animationSpec = tween(durationMillis = 140, easing = StandardEasing),
         )
         return if (isTablet) {
             slideAndFade
         } else {
             scaleOut(
-                targetScale = 0.94f,
+                targetScale = 0.96f,
                 transformOrigin = TransformOrigin(0.5f, 0.5f),
-                animationSpec = tween(durationMillis = 170, easing = EmphasizedAccelerate),
+                animationSpec = tween(durationMillis = 220, easing = StandardEasing),
             ) + slideAndFade
         }
     }

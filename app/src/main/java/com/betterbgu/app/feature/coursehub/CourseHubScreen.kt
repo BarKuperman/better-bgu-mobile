@@ -183,7 +183,7 @@ fun CourseHubScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (uiState.isInitialLoading) {
+            if (uiState.isInitialLoading && uiState.course == null) {
                 Box(modifier = Modifier.fillMaxSize())
             } else {
                 val layoutInfo = com.betterbgu.app.ui.theme.LocalWindowLayoutInfo.current
