@@ -27,7 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -218,7 +218,7 @@ fun CoursePageDetailScreen(
             )
         },
     ) { innerPadding ->
-        PullToRefreshBox(
+        AppRefreshBox(
             isRefreshing = uiState.isLoading && !module?.pageContentHtml.isNullOrBlank(),
             onRefresh = viewModel::refresh,
             modifier = Modifier

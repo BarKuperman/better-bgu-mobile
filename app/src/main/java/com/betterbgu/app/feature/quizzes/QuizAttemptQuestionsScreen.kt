@@ -44,7 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -140,7 +140,7 @@ fun QuizAttemptQuestionsScreen(
             )
         },
     ) { innerPadding ->
-        PullToRefreshBox(
+        AppRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = viewModel::refresh,
             modifier = Modifier

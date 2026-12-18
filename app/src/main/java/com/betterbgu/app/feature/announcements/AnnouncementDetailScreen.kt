@@ -45,7 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -216,7 +216,7 @@ fun AnnouncementDetailScreen(
             )
         }
 
-        PullToRefreshBox(
+        AppRefreshBox(
             isRefreshing = uiState.isLoadingDetail,
             onRefresh = viewModel::loadDetail,
             modifier = Modifier

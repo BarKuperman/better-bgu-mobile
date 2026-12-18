@@ -76,7 +76,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,6 +102,7 @@ import com.betterbgu.app.feature.coursehub.CourseSidebar
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppMotion
+import com.betterbgu.app.ui.theme.AppRefreshBox
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
@@ -399,9 +399,13 @@ fun CourseVideosScreen(
                                 }
                             },
                         ) { innerPadding ->
-                            PullToRefreshBox(
-                                isRefreshing = uiState.isRefreshing,
+                            val pagesProgress = uiState.loadingMorePages
+                            AppRefreshBox(
+                                isRefreshing = uiState.isRefreshing || uiState.isBackgroundChecking,
                                 onRefresh = videosVm::refresh,
+                                progress = pagesProgress?.let { (loadedPages, totalPages) ->
+                                    (loadedPages.toFloat() / totalPages.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(innerPadding),
@@ -516,46 +520,38 @@ fun CourseVideosScreen(
                                             )
                                         }
 
-                                        uiState.loadingMorePages?.let { (loadedPages, totalPages) ->
-                                            item(key = "loading_more_pages", span = { GridItemSpan(maxLineSpan) }) {
-                                                Surface(
-                                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(top = 4.dp),
-                                                ) {
-                                                    Row(
+                                        if (uiState.showLoadingMoreFooter) {
+                                            uiState.loadingMorePages?.let { (loadedPages, totalPages) ->
+                                                item(key = "loading_more_pages", span = { GridItemSpan(maxLineSpan) }) {
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                        shape = RoundedCornerShape(12.dp),
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                            .padding(top = 4.dp),
                                                     ) {
-                                                        CircularProgressIndicator(
-                                                            modifier = Modifier.size(16.dp),
-                                                            strokeWidth = 2.dp,
-                                                        )
-                                                        Text(
-                                                            text = "Loading more videos ($loadedPages/$totalPages pages)…",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        )
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        ) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(16.dp),
+                                                                strokeWidth = 2.dp,
+                                                            )
+                                                            Text(
+                                                                text = "Loading more videos ($loadedPages/$totalPages pages)…",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
-
-                                uiState.loadingMorePages?.let { (loadedPages, totalPages) ->
-                                    LinearProgressIndicator(
-                                        progress = { (loadedPages.toFloat() / totalPages.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(2.dp)
-                                            .align(Alignment.TopCenter),
-                                    )
                                 }
                             }
                         }

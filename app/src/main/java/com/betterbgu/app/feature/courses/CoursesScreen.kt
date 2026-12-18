@@ -45,7 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -163,7 +163,7 @@ internal fun CoursesContent(
             }
         },
     ) { padding ->
-        PullToRefreshBox(
+        AppRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = refresh,
             modifier = Modifier.fillMaxSize().padding(padding),
