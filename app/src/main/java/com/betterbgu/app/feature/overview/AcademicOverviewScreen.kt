@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -260,7 +261,7 @@ fun AcademicOverviewScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Text(
                                     text = if (uiState.deadlinesLastSyncedMs > 0L) {
@@ -270,22 +271,15 @@ fun AcademicOverviewScreen(
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (hasExportableUpcoming) {
-                                        TextButton(onClick = { viewModel.exportUpcomingToCalendar(context) }) {
-                                            Text("Export all upcoming", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                    }
-                                    FilterChip(
-                                        selected = uiState.onlyActiveCourses,
-                                        onClick = viewModel::toggleOnlyActiveCourses,
-                                        label = { Text("Active") },
-                                    )
-                                }
+                                FilterChip(
+                                    selected = uiState.onlyActiveCourses,
+                                    onClick = viewModel::toggleOnlyActiveCourses,
+                                    label = { Text("Active") },
+                                )
                             }
                         }
                     }
