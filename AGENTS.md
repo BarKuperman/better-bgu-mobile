@@ -9,7 +9,7 @@ Guidance for AI coding agents working on **Better BGU Mobile** (`com.betterbgu.a
 - **Language & Toolchain:** Kotlin `2.1.10`, AGP `8.9.1`, KSP `2.1.10-1.0.31`, **JDK 17**
 - **Android SDK:** `compileSdk = 36`, `targetSdk = 35`, `minSdk = 26`
 - **UI:** Jetpack Compose (BOM `2025.02.00`), Material 3 + `material3-window-size-class`, Navigation Compose `2.8.8`, Coil 3 (`coil-compose`, `coil-network-okhttp`)
-- **Data & Background:** Room `2.7.0` (**schema version 8**, exported to `app/schemas/`), DataStore Preferences, WorkManager `2.10.0`
+- **Data & Background:** Room `2.7.0` (**schema version 10**, exported to `app/schemas/`), DataStore Preferences, WorkManager `2.10.0`
 - **Networking & Parsing:** OkHttp `4.12.0`, Kotlinx Serialization JSON `1.8.0`, Jsoup `1.18.3`
 - **Media:** AndroidX Media3 / ExoPlayer `1.5.1` (MP4/HLS, dual-stream sync, PiP, WebVTT Hebrew captions)
 - **DI:** Manual lazy singleton graph in [`AppContainer.kt`](app/src/main/java/com/betterbgu/app/di/AppContainer.kt) (no Hilt/Koin)
@@ -46,17 +46,17 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
 
 ### Key Source Packages (`app/src/main/java/com/betterbgu/app/`)
 - `di/AppContainer.kt` — App-wide dependency wiring (OkHttp, Coil `imageHttpClient`, Room DB, repositories, schedulers, managers).
-- `core/database/` — `Entities.kt`, `Daos.kt`, `AppDatabase.kt` (Room v8, migrations `MIGRATION_1_2` .. `MIGRATION_7_8`).
+- `core/database/` — `Entities.kt`, `Daos.kt`, `AppDatabase.kt` (Room v10, migrations `MIGRATION_1_2` .. `MIGRATION_9_10`).
 - `core/network/` — Dual-track Moodle client:
   - `MoodleMobileClient.kt`: Mobile REST (`wstoken` via `/login/token.php` & `/webservice/rest/server.php`), global pacing, Akamai WAF circuit breaker, `/pluginfile.php/` token auth.
   - `MoodleAuthManager.kt` & `MoodleCookieJar.kt`: Web session (`MoodleSession` + CSRF `sesskey`) for BGU-custom video pages, enrolled courses AJAX, and HTML fallbacks.
   - `MoodleApiClient.kt`: Orchestrates REST primary + Boost HTML fallback and logs REST failures to `ApiErrorLogDao`.
-  - Pure JVM parsers: `MoodleParsers.kt`, `MoodleAnnouncementParsers.kt`, `MoodleCourseFilesParsers.kt`, `MoodleCoursePageParsers.kt`, `MoodleAssignmentsGradesParsers.kt`, `MoodleQuizParsers.kt`.
-- `core/repository/` — `MoodleRepository.kt` (single source of truth backed by Room `Flow`s) + pure JVM `*Rules.kt` helpers.
-- `core/download/`, `core/files/`, `core/storage/`, `core/calendar/`, `core/notifications/`, `core/security/`, `core/settings/` — Resumable video downloads, offline course files, storage cleanup, RFC 5545 `.ics` export, WorkManager sync/reminders, encrypted credentials, DataStore settings.
-- `feature/` — Self-contained Compose screens & ViewModels (`auth`, `courses`, `coursehub`, `coursepage`, `videos`, `files`, `assignments`, `quizzes`, `grades`, `announcements`, `forums`, `overview`, `watchlist`, `downloads`, `player`, `settings`).
-- `ui/navigation/AppNavHost.kt` — Single `NavHost`, routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
-- `ui/theme/` — `Theme.kt`, `Color.kt`, `CourseAccentColors.kt`, `BidiText.kt`, `AdaptiveLayout.kt`, `AdaptiveTwoPane.kt`, `AppMotion.kt`, `AppSnackbarHost.kt`, `TimeFormatting.kt`.
+  - Pure JVM parsers & validators: `MoodleParsers.kt`, `MoodleAnnouncementParsers.kt`, `MoodleCourseFilesParsers.kt`, `MoodleCoursePageParsers.kt`, `MoodleAssignmentsGradesParsers.kt`, `MoodleQuizParsers.kt`, `MoodleZoomParsers.kt`, `DeadlineResponse.kt`.
+- `core/repository/` — `MoodleRepository.kt` (single source of truth backed by Room `Flow`s + in-memory course snapshot cache) + pure JVM `*Rules.kt` helpers.
+- `core/download/`, `core/files/`, `core/storage/`, `core/calendar/`, `core/notifications/`, `core/security/`, `core/settings/` — Resumable video downloads, offline course files, storage cleanup, RFC 5545 `.ics` export, WorkManager sync/reminders, encrypted credentials, DataStore settings (`AppAccentColor` defaulting to BGU Orange).
+- `feature/` — Self-contained Compose screens & ViewModels (`auth`, `courses`, `coursehub` incl. `CourseDetailsScreen`, `coursepage`, `videos`, `files`, `assignments`, `quizzes`, `grades`, `announcements`, `forums`, `zoom`, `overview`, `saved`, `watchlist`, `downloads`, `player`, `settings`).
+- `ui/navigation/AppNavHost.kt` — Single `NavHost` (4-tab root shell: Courses, Deadlines, Saved, Settings), routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
+- `ui/theme/` — `Theme.kt`, `Color.kt`, `CourseAccentColors.kt`, `CourseIcons.kt`, `StudyComponents.kt`, `BidiText.kt`, `AdaptiveLayout.kt`, `AdaptiveTwoPane.kt`, `AppMotion.kt`, `AppRefreshBox.kt`, `AppSnackbarHost.kt`, `TimeFormatting.kt`.
 
 ---
 
@@ -83,24 +83,26 @@ BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns H
   - `uservisible` is a JSON boolean (`true`/`false`), whereas `visible` is an int (`1`/`0`).
   - `gradereport_user_get_grade_items` and `mod_quiz_get_user_attempts` must pass explicit `userid` resolved via `MoodleMobileClient.getOrResolveUserId()`.
   - Moodle 4.5 delegated subsections (`mod_subsection`) appear both as a placeholder module and as a top-level section with `component == "mod_subsection"`.
+  - `mod_assign_get_assignments` sends `includenotenrolledcourses=1` and emits expected per-module access warnings (`item == "module"`, `warningcode == "1"`) for hidden/availability-restricted assignments while still returning all visible assignments; `DeadlineResponse` permits those warnings when `allowModuleAccessWarnings = true`.
   - Boost `<time>` elements leave `datetime=""` empty in server HTML — always read `data-timestamp` first.
 
 ### UI, Hebrew Bidi, Adaptive Tablets & One UI Insets
 - **Hebrew/English Bidi:** App chrome is locked to `LayoutDirection.Ltr`. **Every** Moodle-sourced string (course names, titles, filenames, section names, authors, descriptions, questions) MUST render with `BidiText` (`TextDirection.Content`), and rich HTML bodies with `HtmlBlocksRenderer` (native Compose — no WebView).
-- **Zero initial empty-state flash:** Every Room-backed `*UiState` must default `isInitialLoading: Boolean = true` (set `false` on first Room emission) and suppress empty-state views while `isInitialLoading == true`.
+- **Zero initial empty-state flash:** Every Room-backed `*UiState` must default `isInitialLoading: Boolean = true` (set `false` on first Room emission) and suppress empty-state views (and tablet selection clearing) while `isInitialLoading == true`. Seed `CourseHub` and `CourseDetails` frame 0 synchronously via `MoodleRepository.getCachedCourseSnapshot(courseId)`.
+- **Refresh UX (`AppRefreshBox`):** Use `AppRefreshBox` across screens instead of raw `PullToRefreshBox` so automatic/button refreshes show a zero-layout-shift `2dp` top progress bar and only physical swipe-down gestures display the circular pull spinner.
 - **Snackbar & One UI bottom-bar clearance (Samsung tablets):**
   - Use `appScaffoldContentWindowInsets()` and `AppSnackbarHost(snackbarHostState)` on top-level `Scaffold`s (`WindowInsets(0)` + `scaffoldHandlesSystemBars = false` only on embedded 2-pane detail screens).
   - Add `.consumeWindowInsets(innerPadding)` on `ListDetailPane` hosts.
   - Pair snackbar state with `AppSnackbarEffect(...)` (never launch snackbar coroutines directly in a `LaunchedEffect` that immediately clears the event).
 - **Adaptive layouts & Course Workspace:**
-  - `CourseVideosScreen` hosts all 8 `CourseSection` tabs in-place (`Crossfade`) with **lazily scoped** per-section ViewModels so `CourseSidebar` stays stationary and unused sections don't allocate/sync eagerly.
+  - `CourseVideosScreen` hosts all 9 `CourseSection` tabs (including Zoom) in-place (`Crossfade`) with **lazily scoped** per-section ViewModels so `CourseSidebar` stays stationary and unused sections don't allocate/sync eagerly.
   - Preserve orientation-aware back navigation via `CourseHubRules.resolveCourseSectionBackAction(useWorkspace, hasCourseHubBelow)` (no sidebar → Back goes to `CourseHub`; sidebar visible → Back exits to `Courses`).
 
 ---
 
 ## 5. Testing & Git Conventions
 
-- **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, and navigation rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/` (currently 140 tests).
+- **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, and navigation rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/` (currently 225 tests).
 - **Keep docs in sync:** When adding features, endpoints, migrations, or resolving tracked items, update `docs/moodle-api-and-html.md`, `docs/design.md`, `docs/planned-features.md`, and `docs/issues.md`.
 - **Git hygiene:**
   - Keep `local.properties` untracked (never commit machine-local SDK paths).
