@@ -12,6 +12,10 @@ import com.betterbgu.app.core.download.DownloadCoordinator
 import com.betterbgu.app.core.download.DualStreamDownloadChoice
 import com.betterbgu.app.core.download.MediaStoreExporter
 import com.betterbgu.app.core.repository.MoodleRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -256,41 +260,25 @@ class CourseVideosViewModel(
         refreshInternal(isManualFullRefresh = true)
     }
 
-    private fun refreshInternal(isManualFullRefresh: Boolean) {
-        if (isRefreshing.value || isBackgroundChecking.value || loadingMorePages.value != null) return
-        viewModelScope.launch {
-            val hasCachedLectures = repository.hasCachedLectures(courseId)
-            val useSubtleAutoCheck = !isManualFullRefresh && hasCachedLectures
-            val showFooterOnMultiPage = !hasCachedLectures
-
-            isRefreshing.value = !useSubtleAutoCheck
-            isBackgroundChecking.value = useSubtleAutoCheck
-            loadingMorePages.value = null
-            showLoadingMoreFooter.value = false
-            errorMessage.value = null
-
+    private val refreshCoordinator = VideoRefreshCoordinator(
+        scope = viewModelScope,
+        isRefreshing = isRefreshing,
+        isBackgroundChecking = isBackgroundChecking,
+        loadingMorePages = loadingMorePages,
+        showLoadingMoreFooter = showLoadingMoreFooter,
+        errorMessage = errorMessage,
+        hasCachedLectures = { repository.hasCachedLectures(courseId) },
+        refreshLectures = { incrementalIfCached, onPageProgress ->
             repository.refreshCourseLectures(
                 courseId = courseId,
-                incrementalIfCached = !isManualFullRefresh,
-            ) { loadedPages, totalPages ->
-                if (totalPages > 1 && loadedPages < totalPages) {
-                    isRefreshing.value = false
-                    if (!useSubtleAutoCheck) {
-                        loadingMorePages.value = loadedPages to totalPages
-                        showLoadingMoreFooter.value = showFooterOnMultiPage
-                    }
-                } else {
-                    loadingMorePages.value = null
-                    showLoadingMoreFooter.value = false
-                }
-            }.onFailure { err ->
-                errorMessage.value = err.message ?: "Offline — showing cached lectures"
-            }
-            isRefreshing.value = false
-            isBackgroundChecking.value = false
-            loadingMorePages.value = null
-            showLoadingMoreFooter.value = false
-        }
+                incrementalIfCached = incrementalIfCached,
+                onPageProgress = onPageProgress,
+            )
+        },
+    )
+
+    private fun refreshInternal(isManualFullRefresh: Boolean) {
+        refreshCoordinator.startRefresh(isManualFullRefresh)
     }
 
     fun onSearchQueryChange(query: String) {
@@ -547,4 +535,109 @@ object LectureListFilter {
         return rows.filter { !it.isWatched }.map { it.lecture.id }.toSet()
     }
 }
+
+/**
+ * Pure-JVM coordinator for [CourseVideosViewModel] lecture refreshes:
+ * - Enforces single-flight execution via [activeJob] assigned before coroutine start (no TOCTOU race).
+ * - Sets [isRefreshing] synchronously on manual refresh so `AppRefreshBox` never misses the pull gesture.
+ * - Supersedes an active automatic incremental check when the user triggers a manual full refresh.
+ * - Always clears loading flags in `finally` for the active generation and never surfaces `CancellationException`.
+ */
+internal class VideoRefreshCoordinator(
+    private val scope: CoroutineScope,
+    private val isRefreshing: MutableStateFlow<Boolean>,
+    private val isBackgroundChecking: MutableStateFlow<Boolean>,
+    private val loadingMorePages: MutableStateFlow<Pair<Int, Int>?>,
+    private val showLoadingMoreFooter: MutableStateFlow<Boolean>,
+    private val errorMessage: MutableStateFlow<String?>,
+    private val hasCachedLectures: suspend () -> Boolean,
+    private val refreshLectures: suspend (incrementalIfCached: Boolean, onPageProgress: (Int, Int) -> Unit) -> Result<*>,
+) {
+    private var activeJob: Job? = null
+    private var activeIsManual: Boolean = false
+    private var activeGeneration: Long = 0L
+
+    fun startRefresh(isManualFullRefresh: Boolean): Boolean {
+        val currentJob = activeJob
+        var supersededAutoJob: Job? = null
+        if (currentJob?.isActive == true) {
+            if (!isManualFullRefresh || activeIsManual) {
+                return false
+            }
+            supersededAutoJob = currentJob
+            currentJob.cancel()
+        }
+
+        val generation = ++activeGeneration
+        activeIsManual = isManualFullRefresh
+
+        if (isManualFullRefresh) {
+            isRefreshing.value = true
+            isBackgroundChecking.value = false
+        } else {
+            isRefreshing.value = false
+            isBackgroundChecking.value = true
+        }
+        loadingMorePages.value = null
+        showLoadingMoreFooter.value = false
+        errorMessage.value = null
+
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                supersededAutoJob?.join()
+                val hasCached = hasCachedLectures()
+                val useSubtleAutoCheck = !isManualFullRefresh && hasCached
+                val showFooterOnMultiPage = !hasCached
+
+                if (activeGeneration == generation) {
+                    isRefreshing.value = !useSubtleAutoCheck
+                    isBackgroundChecking.value = useSubtleAutoCheck
+                }
+
+                val result = refreshLectures(!isManualFullRefresh) { loadedPages, totalPages ->
+                    if (activeGeneration != generation) return@refreshLectures
+                    if (totalPages > 1 && loadedPages < totalPages) {
+                        isRefreshing.value = false
+                        if (!useSubtleAutoCheck) {
+                            loadingMorePages.value = loadedPages to totalPages
+                            showLoadingMoreFooter.value = showFooterOnMultiPage
+                        }
+                    } else {
+                        loadingMorePages.value = null
+                        showLoadingMoreFooter.value = false
+                    }
+                }
+                result.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    if (activeGeneration == generation) {
+                        errorMessage.value = err.message ?: "Offline — showing cached lectures"
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (activeGeneration == generation) {
+                    errorMessage.value = e.message ?: "Offline — showing cached lectures"
+                }
+            } finally {
+                if (activeGeneration == generation) {
+                    isRefreshing.value = false
+                    isBackgroundChecking.value = false
+                    loadingMorePages.value = null
+                    showLoadingMoreFooter.value = false
+                    activeJob = null
+                    activeIsManual = false
+                }
+            }
+        }
+        activeJob = job
+        job.start()
+        return true
+    }
+
+    internal suspend fun joinActiveForTest() {
+        activeJob?.join()
+    }
+}
+
 

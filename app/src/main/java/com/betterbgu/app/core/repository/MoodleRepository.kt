@@ -40,6 +40,7 @@ import com.betterbgu.app.core.network.ParsedQuiz
 import com.betterbgu.app.core.network.ParsedQuizStatus
 import com.betterbgu.app.core.network.ResolvedVideoSources
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -557,6 +558,8 @@ class MoodleRepository(
             lectureDao.replaceForCourse(courseId, entities)
             recordSectionSynced(courseId, "videos", finalSyncedAt)
             entities
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
         }
     }
 
