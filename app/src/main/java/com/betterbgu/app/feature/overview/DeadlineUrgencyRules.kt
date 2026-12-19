@@ -51,6 +51,17 @@ object DeadlineUrgencyRules {
         return state == QuizDisplayState.IN_PROGRESS || state == QuizDisplayState.DUE_SOON
     }
 
+    fun isUrgentItem(item: DeadlineItemUi): Boolean = when (item) {
+        is DeadlineItemUi.AssignmentItem ->
+            !item.row.entity.isMuted &&
+                (item.row.state == AssignmentDisplayState.OVERDUE ||
+                    item.row.state == AssignmentDisplayState.DUE_SOON)
+        is DeadlineItemUi.QuizItem ->
+            !item.row.entity.isMuted &&
+                (item.row.state == QuizDisplayState.IN_PROGRESS ||
+                    item.row.state == QuizDisplayState.DUE_SOON)
+    }
+
     fun countUrgentDeadlines(
         assignments: List<AssignmentEntity>,
         quizzes: List<QuizEntity>,

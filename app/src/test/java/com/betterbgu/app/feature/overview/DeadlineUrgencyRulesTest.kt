@@ -118,4 +118,57 @@ class DeadlineUrgencyRulesTest {
 
         assertEquals(4, DeadlineUrgencyRules.countUrgentDeadlines(assignments, quizzes, nowMs))
     }
+
+    @Test
+    fun isUrgentItemExcludesClosedQuizzesAndMutedItems() {
+        val closedQuiz = DeadlineItemUi.QuizItem(
+            com.betterbgu.app.feature.quizzes.QuizRowUi(
+                entity = quiz(12L, timeCloseMs = nowMs - 2 * hourMs),
+                state = com.betterbgu.app.core.network.QuizDisplayState.CLOSED,
+                closeText = "",
+                countdownText = "",
+                timeLimitText = "",
+                attemptsText = "",
+                courseAccentColorHex = null,
+            ),
+        )
+        val dueSoonQuiz = DeadlineItemUi.QuizItem(
+            com.betterbgu.app.feature.quizzes.QuizRowUi(
+                entity = quiz(10L, timeCloseMs = nowMs + 10 * hourMs),
+                state = com.betterbgu.app.core.network.QuizDisplayState.DUE_SOON,
+                closeText = "",
+                countdownText = "",
+                timeLimitText = "",
+                attemptsText = "",
+                courseAccentColorHex = null,
+            ),
+        )
+        val overdueAssignment = DeadlineItemUi.AssignmentItem(
+            com.betterbgu.app.feature.assignments.AssignmentRowUi(
+                entity = assign(1L, dueDateMs = nowMs - 2 * hourMs),
+                state = com.betterbgu.app.core.network.AssignmentDisplayState.OVERDUE,
+                dueText = "",
+                extensionText = null,
+                countdownText = "",
+                hasIntroAttachments = false,
+                courseAccentColorHex = null,
+            ),
+        )
+        val mutedOverdueAssignment = DeadlineItemUi.AssignmentItem(
+            com.betterbgu.app.feature.assignments.AssignmentRowUi(
+                entity = assign(3L, dueDateMs = nowMs - 2 * hourMs, isMuted = true),
+                state = com.betterbgu.app.core.network.AssignmentDisplayState.OVERDUE,
+                dueText = "",
+                extensionText = null,
+                countdownText = "",
+                hasIntroAttachments = false,
+                courseAccentColorHex = null,
+            ),
+        )
+
+        org.junit.Assert.assertFalse(DeadlineUrgencyRules.isUrgentItem(closedQuiz))
+        org.junit.Assert.assertTrue(DeadlineUrgencyRules.isUrgentItem(dueSoonQuiz))
+        org.junit.Assert.assertTrue(DeadlineUrgencyRules.isUrgentItem(overdueAssignment))
+        org.junit.Assert.assertFalse(DeadlineUrgencyRules.isUrgentItem(mutedOverdueAssignment))
+    }
 }

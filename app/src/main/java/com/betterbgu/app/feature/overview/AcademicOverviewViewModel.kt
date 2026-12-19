@@ -270,7 +270,10 @@ class AcademicOverviewViewModel(
         }
 
         val weekStart = DeadlineCalendarRules.weekStartFor(today).plusWeeks(ui.weekOffset.toLong())
-        val urgentKeys = (sortedOverdue + sortedDueSoon).map { it.stableKey }.toSet()
+        val urgentKeys = (sortedOverdue + sortedDueSoon)
+            .filter(DeadlineUrgencyRules::isUrgentItem)
+            .map { it.stableKey }
+            .toSet()
         val weekDays = DeadlineCalendarRules.buildWeekStrip(
             weekStart = weekStart,
             today = today,
