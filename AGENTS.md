@@ -102,7 +102,7 @@ BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns H
 
 ## 5. Testing & Git Conventions
 
-- **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, and navigation rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/` (currently 225 tests).
+- **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, and navigation rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/` (currently 228 tests).
 - **Keep docs in sync:** When adding features, endpoints, migrations, or resolving tracked items, update `docs/moodle-api-and-html.md`, `docs/design.md`, `docs/planned-features.md`, and `docs/issues.md`.
 - **Git hygiene:**
   - Keep `local.properties` untracked (never commit machine-local SDK paths).

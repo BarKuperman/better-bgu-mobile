@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Cameraswitch
@@ -29,19 +28,14 @@ import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,65 +46,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.betterbgu.app.core.database.WatchlistVideoItem
-import com.betterbgu.app.ui.theme.AppSnackbarEffect
-import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.StudyCardShape
 import com.betterbgu.app.ui.theme.rememberCourseAccent
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun WatchlistScreen(
-    viewModel: WatchlistViewModel,
-    onNavigateBack: () -> Unit,
-    onPlayVideo: (WatchlistVideoItem) -> Unit,
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
-
-    Scaffold(
-        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Watchlist", fontWeight = FontWeight.Bold)
-                        if (uiState.totalCount > 0) {
-                            Text(
-                                text = "${uiState.totalCount} lecture(s) queued",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        WatchlistTabContent(
-            uiState = uiState,
-            offlineLectureIds = emptySet(),
-            onSelectCourse = viewModel::selectCourse,
-            onPlayVideo = onPlayVideo,
-            onMarkWatched = viewModel::markWatched,
-            onRemoveFromWatchlist = viewModel::removeFromWatchlist,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        )
-    }
-}
 
 @Composable
 fun WatchlistTabContent(

@@ -473,7 +473,6 @@ private fun AuthenticatedNavHost(
                                     )
                                     AcademicOverviewScreen(
                                         viewModel = overviewVm,
-                                        onNavigateBack = null,
                                         onOpenAssignment = { assignId ->
                                             navController.navigate(
                                                 Routes.assignmentDetail(

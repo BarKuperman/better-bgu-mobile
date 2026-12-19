@@ -212,13 +212,6 @@ class CoursesViewModel(
         }
     }
 
-    fun setCourseAccentColor(courseId: Long, hex: String?) {
-        viewModelScope.launch {
-            repository.setCourseAccentColor(courseId, hex)
-            snackbarMessage.value = if (hex == null) "Course accent reset to default" else "Course accent updated"
-        }
-    }
-
     fun dismissError() {
         errorMessage.value = null
     }

@@ -71,7 +71,6 @@ data class AcademicOverviewUiState(
     val errorMessage: String? = null,
     val snackbarEvent: AppSnackbarEvent? = null,
 ) {
-    val urgentDeadlinesCount: Int get() = overdue.size + dueSoon.size
     val totalDeadlinesCount: Int get() = overdue.size + dueSoon.size + upcoming.size + completed.size
 }
 

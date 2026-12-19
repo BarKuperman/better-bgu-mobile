@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -85,7 +84,6 @@ import java.time.LocalDate
 @Composable
 fun AcademicOverviewScreen(
     viewModel: AcademicOverviewViewModel,
-    onNavigateBack: (() -> Unit)? = null,
     onOpenAssignment: (Long) -> Unit,
     onOpenQuiz: (Long) -> Unit,
     assignmentDetailPane: (@Composable (Long) -> Unit)? = null,
@@ -179,20 +177,9 @@ fun AcademicOverviewScreen(
                 title = {
                     Text(
                         text = "Deadlines",
-                        style = if (onNavigateBack == null) {
-                            MaterialTheme.typography.headlineLarge
-                        } else {
-                            MaterialTheme.typography.titleLarge
-                        },
+                        style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                     )
-                },
-                navigationIcon = {
-                    if (onNavigateBack != null) {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
                 },
                 actions = {
                     if (hasExportableUpcoming) {

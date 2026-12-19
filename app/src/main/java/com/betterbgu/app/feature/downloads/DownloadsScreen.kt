@@ -27,81 +27,30 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.database.DownloadEntity
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.database.StreamRole
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
-import com.betterbgu.app.ui.theme.AppSnackbarEffect
-import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.StudyCardShape
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DownloadsScreen(
-    viewModel: DownloadsViewModel,
-    onPlayDownload: (DownloadEntity) -> Unit,
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
-
-    Scaffold(
-        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Downloads", fontWeight = FontWeight.Bold)
-                        if (uiState.totalOfflineBytes > 0L) {
-                            Text(
-                                text = "${formatBytes(uiState.totalOfflineBytes)} saved offline",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        DownloadsTabContent(
-            uiState = uiState,
-            viewModel = viewModel,
-            onPlayDownload = onPlayDownload,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        )
-    }
-}
 
 @Composable
 fun DownloadsTabContent(

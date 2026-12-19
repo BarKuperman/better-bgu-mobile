@@ -42,7 +42,6 @@ data class NextDueBannerUi(
 data class CourseHubUiState(
     val isInitialLoading: Boolean = true,
     val course: CourseEntity? = null,
-    val gradeSummaryText: String? = null,
     val nextDueAssignment: NextDueBannerUi? = null,
     val tiles: List<CourseSectionTileMeta> = CourseSection.entries.map {
         CourseSectionTileMeta(section = it, subtitle = "")
@@ -396,7 +395,6 @@ class CourseHubViewModel(
         CourseHubUiState(
             isInitialLoading = false,
             course = course,
-            gradeSummaryText = ag.gradeSummaryText,
             nextDueAssignment = nextDueBanner,
             tiles = tiles,
             lastSyncedAtMs = maxOf(vf.lastSyncedMs, ag.lastSyncedMs, comms.lastSyncedMs),
@@ -412,17 +410,6 @@ class CourseHubViewModel(
             course = repository.getCachedCourseSnapshot(courseId),
         ),
     )
-
-    fun setAccentColor(hex: String?) {
-        viewModelScope.launch {
-            repository.setCourseAccentColor(courseId, hex)
-            _ui.update {
-                it.copy(
-                    snackbarMessage = if (hex == null) "Course accent reset to default" else "Course accent updated",
-                )
-            }
-        }
-    }
 
     fun refreshEverything() {
         if (_ui.value.isRefreshingAll) return
