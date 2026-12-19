@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +52,7 @@ import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
+import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.DetailEmptyPlaceholder
 import com.betterbgu.app.ui.theme.ListDetailPane
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
@@ -171,7 +173,7 @@ fun AllAnnouncementsScreen(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
+                                    BidiText(
                                         text = uiState.errorMessage.orEmpty(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -198,6 +200,7 @@ fun AllAnnouncementsScreen(
                             OutlinedTextField(
                                 value = uiState.searchQuery,
                                 onValueChange = viewModel::onSearchQueryChange,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                                 placeholder = {
                                     Text(
                                         text = if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {

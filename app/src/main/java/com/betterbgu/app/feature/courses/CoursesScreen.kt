@@ -126,11 +126,13 @@ internal fun CoursesContent(
     onSync: (CourseEntity) -> Unit,
 ) {
     var searching by rememberSaveable { mutableStateOf(state.searchQuery.isNotEmpty()) }
+    var requestSearchFocus by rememberSaveable { mutableStateOf(false) }
     val columns = AdaptiveLayoutRules.courseGridColumns(LocalWindowLayoutInfo.current.mainTabContentWidthDp)
     val grid = rememberLazyGridState()
     val refresh = { if (!state.isRefreshing) onRefresh() }
     val closeSearch = {
         searching = false
+        requestSearchFocus = false
         onSearch("")
     }
     BackHandler(enabled = searching, onBack = closeSearch)
@@ -143,6 +145,8 @@ internal fun CoursesContent(
                 if (searching) {
                     CourseSearch(
                         query = state.searchQuery,
+                        shouldRequestFocus = requestSearchFocus,
+                        onFocusRequested = { requestSearchFocus = false },
                         onChange = { query ->
                             grid.requestScrollToItem(0)
                             onSearch(query)
@@ -155,6 +159,7 @@ internal fun CoursesContent(
                         onSearch = {
                             grid.requestScrollToItem(0)
                             searching = true
+                            requestSearchFocus = true
                         },
                         onUpdates = onUpdates,
                         onRefresh = refresh,
@@ -251,7 +256,13 @@ private val courseFilters = listOf(
 )
 
 @Composable
-private fun CourseSearch(query: String, onChange: (String) -> Unit, onClose: () -> Unit) {
+private fun CourseSearch(
+    query: String,
+    shouldRequestFocus: Boolean,
+    onFocusRequested: () -> Unit,
+    onChange: (String) -> Unit,
+    onClose: () -> Unit,
+) {
     val focus = remember { FocusRequester() }
     OutlinedTextField(
         value = query,
@@ -274,7 +285,12 @@ private fun CourseSearch(query: String, onChange: (String) -> Unit, onClose: () 
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focus),
     )
-    LaunchedEffect(focus) { focus.requestFocus() }
+    LaunchedEffect(shouldRequestFocus) {
+        if (shouldRequestFocus) {
+            focus.requestFocus()
+            onFocusRequested()
+        }
+    }
 }
 
 @Composable

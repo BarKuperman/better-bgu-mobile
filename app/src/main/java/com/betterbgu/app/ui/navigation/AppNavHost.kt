@@ -41,6 +41,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -197,6 +198,12 @@ fun AppNavHost(
         authUiSessionVm.onAuthStateCommitted(authState)
     }
 
+    LaunchedEffect(authState, pendingDeepLink) {
+        if (authState is AuthSessionState.Unauthenticated && pendingDeepLink != null) {
+            onDeepLinkConsumed()
+        }
+    }
+
     when (val state = authState) {
         AuthSessionState.Loading -> {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -247,6 +254,10 @@ private fun AuthenticatedNavHost(
     val navController = rememberNavController()
     val context = LocalContext.current
     val layoutInfo = LocalWindowLayoutInfo.current
+    var allAnnouncementsTabSyncNonce by remember { mutableIntStateOf(0) }
+    var requestedNotificationsTab by remember {
+        mutableStateOf<com.betterbgu.app.feature.announcements.NotificationsHubTab?>(null)
+    }
 
     fun openCourse(courseId: Long) {
         if (layoutInfo.useCourseWorkspace) {
@@ -260,9 +271,15 @@ private fun AuthenticatedNavHost(
         val link = pendingDeepLink ?: return@LaunchedEffect
         when (link) {
             DeepLinkRequest.OpenAllAnnouncements -> {
+                requestedNotificationsTab =
+                    com.betterbgu.app.feature.announcements.NotificationsHubTab.ANNOUNCEMENTS
+                allAnnouncementsTabSyncNonce++
                 navController.navigate(Routes.allAnnouncements(tab = 0)) { launchSingleTop = true }
             }
             DeepLinkRequest.OpenWatchedForums -> {
+                requestedNotificationsTab =
+                    com.betterbgu.app.feature.announcements.NotificationsHubTab.WATCHED_FORUMS
+                allAnnouncementsTabSyncNonce++
                 navController.navigate(Routes.allAnnouncements(tab = 1)) { launchSingleTop = true }
             }
             is DeepLinkRequest.OpenForumDiscussion -> {
@@ -686,6 +703,13 @@ private fun AuthenticatedNavHost(
                         initialTab = initialTab,
                     ),
                 )
+                LaunchedEffect(allAnnouncementsTabSyncNonce) {
+                    val targetTab = requestedNotificationsTab ?: return@LaunchedEffect
+                    if (allAnnouncementsTabSyncNonce > 0) {
+                        allVm.selectTab(targetTab)
+                        requestedNotificationsTab = null
+                    }
+                }
                 AllAnnouncementsScreen(
                     viewModel = allVm,
                     onNavigateBack = { navController.popBackStack() },

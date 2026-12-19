@@ -1236,7 +1236,10 @@ private fun CourseVideosFilterBar(
                     FilterChip(
                         selected = uiState.selectedGroup != null,
                         onClick = { groupMenuExpanded = true },
-                        label = { Text(uiState.selectedGroup ?: "Group") },
+                        label = {
+                            val selected = uiState.selectedGroup
+                            if (selected != null) BidiText(selected) else Text("Group")
+                        },
                     )
                     DropdownMenu(
                         expanded = groupMenuExpanded,
@@ -1266,7 +1269,10 @@ private fun CourseVideosFilterBar(
                     FilterChip(
                         selected = uiState.selectedLecturer != null,
                         onClick = { lecturerMenuExpanded = true },
-                        label = { Text(uiState.selectedLecturer ?: "Lecturer") },
+                        label = {
+                            val selected = uiState.selectedLecturer
+                            if (selected != null) BidiText(selected) else Text("Lecturer")
+                        },
                     )
                     DropdownMenu(
                         expanded = lecturerMenuExpanded,
