@@ -112,7 +112,7 @@ fun DownloadsTabContent(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val layoutInfo = LocalWindowLayoutInfo.current
-    val gridColumns = AdaptiveLayoutRules.downloadsGridColumns(layoutInfo.widthDp)
+    val gridColumns = AdaptiveLayoutRules.downloadsGridColumns(layoutInfo.mainTabContentWidthDp)
 
     Column(modifier = modifier.fillMaxSize()) {
         // Secondary filter shown only inside Downloads

@@ -126,7 +126,7 @@ internal fun CoursesContent(
     onSync: (CourseEntity) -> Unit,
 ) {
     var searching by rememberSaveable { mutableStateOf(state.searchQuery.isNotEmpty()) }
-    val columns = AdaptiveLayoutRules.courseGridColumns(LocalWindowLayoutInfo.current.widthDp)
+    val columns = AdaptiveLayoutRules.courseGridColumns(LocalWindowLayoutInfo.current.mainTabContentWidthDp)
     val grid = rememberLazyGridState()
     val refresh = { if (!state.isRefreshing) onRefresh() }
     val closeSearch = {

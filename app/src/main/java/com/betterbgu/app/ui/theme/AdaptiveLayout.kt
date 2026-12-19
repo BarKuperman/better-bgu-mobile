@@ -29,6 +29,8 @@ data class AppWindowLayoutInfo(
     val useNavigationRail: Boolean get() = AdaptiveLayoutRules.supportsNavigationRail(widthDp)
     val useTwoPane: Boolean get() = AdaptiveLayoutRules.supportsTwoPane(widthDp)
     val useCourseWorkspace: Boolean get() = AdaptiveLayoutRules.supportsCourseWorkspace(widthDp)
+    val mainTabContentWidthDp: Int
+        get() = AdaptiveLayoutRules.mainTabContentWidthDp(widthDp, useNavigationRail)
 }
 
 val LocalWindowLayoutInfo = staticCompositionLocalOf { AppWindowLayoutInfo() }
@@ -45,6 +47,8 @@ object AdaptiveLayoutRules {
     const val MIN_PANE_WIDTH_DP = 320
     const val PANE_DIVIDER_WIDTH_DP = 1
     const val MIN_TWO_PANE_AVAILABLE_WIDTH_DP = MIN_PANE_WIDTH_DP * 2 + PANE_DIVIDER_WIDTH_DP
+    const val NAVIGATION_RAIL_WIDTH_DP = 80
+    const val NAVIGATION_RAIL_FOOTPRINT_DP = NAVIGATION_RAIL_WIDTH_DP + PANE_DIVIDER_WIDTH_DP
 
     fun widthClassFor(widthDp: Int): AppWidthClass = when {
         widthDp >= EXPANDED_MIN_WIDTH_DP -> AppWidthClass.EXPANDED
@@ -57,6 +61,11 @@ object AdaptiveLayoutRules {
     fun supportsTwoPane(widthDp: Int): Boolean = widthDp >= EXPANDED_MIN_WIDTH_DP
 
     fun supportsCourseWorkspace(widthDp: Int): Boolean = widthDp >= EXPANDED_MIN_WIDTH_DP
+
+    fun mainTabContentWidthDp(windowWidthDp: Int, useNavigationRail: Boolean): Int {
+        val railFootprint = if (useNavigationRail) NAVIGATION_RAIL_FOOTPRINT_DP else 0
+        return (windowWidthDp - railFootprint).coerceAtLeast(0)
+    }
 
     const val SIDEBAR_COLLAPSED_WIDTH_DP = 72
     const val SIDEBAR_EXPANDED_WIDTH_DP = 260

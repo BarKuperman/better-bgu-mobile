@@ -123,7 +123,7 @@ fun WatchlistTabContent(
     modifier: Modifier = Modifier,
 ) {
     val layoutInfo = com.betterbgu.app.ui.theme.LocalWindowLayoutInfo.current
-    val videoColumns = com.betterbgu.app.ui.theme.AdaptiveLayoutRules.videoGridColumns(layoutInfo.widthDp)
+    val videoColumns = com.betterbgu.app.ui.theme.AdaptiveLayoutRules.videoGridColumns(layoutInfo.mainTabContentWidthDp)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),

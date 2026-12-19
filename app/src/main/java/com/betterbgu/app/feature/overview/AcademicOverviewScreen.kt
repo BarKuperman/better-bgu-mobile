@@ -113,9 +113,7 @@ fun AcademicOverviewScreen(
         viewModel.refreshClock()
     }
 
-    val availableWidthDp = (
-        layoutInfo.widthDp - if (layoutInfo.useNavigationRail) 81 else 0
-    ).coerceAtLeast(0)
+    val availableWidthDp = layoutInfo.mainTabContentWidthDp
     val useTwoPane = layoutInfo.useTwoPane &&
         AdaptiveLayoutRules.canFitTwoPanes(availableWidthDp) &&
         assignmentDetailPane != null &&

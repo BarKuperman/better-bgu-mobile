@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -398,7 +401,16 @@ private fun AuthenticatedNavHost(
                         label = "main_tab_crossfade",
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .then(
+                                if (useRail) {
+                                    Modifier.consumeWindowInsets(
+                                        WindowInsets.systemBars.only(WindowInsetsSides.Start),
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     ) { tab ->
                         saveableStateHolder.SaveableStateProvider(key = tab.name) {
                             when (tab) {

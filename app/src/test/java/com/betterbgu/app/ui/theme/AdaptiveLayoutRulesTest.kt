@@ -134,4 +134,22 @@ class AdaptiveLayoutRulesTest {
             ),
         )
     }
+
+    @Test
+    fun mainTabContentWidthDp_subtractsNavigationRailFootprint() {
+        assertEquals(412, AdaptiveLayoutRules.mainTabContentWidthDp(412, useNavigationRail = false))
+        // 600dp foldable with 80dp NavigationRail + 1dp divider -> 519dp content -> 1 column (not cramped 2-col)
+        val foldableContent = AdaptiveLayoutRules.mainTabContentWidthDp(600, useNavigationRail = true)
+        assertEquals(519, foldableContent)
+        assertEquals(1, AdaptiveLayoutRules.videoGridColumns(foldableContent))
+        assertEquals(1, AdaptiveLayoutRules.courseGridColumns(foldableContent))
+        assertEquals(1, AdaptiveLayoutRules.downloadsGridColumns(foldableContent))
+
+        // 681dp -> 600dp content -> 2 columns cleanly
+        val twoColContent = AdaptiveLayoutRules.mainTabContentWidthDp(681, useNavigationRail = true)
+        assertEquals(600, twoColContent)
+        assertEquals(2, AdaptiveLayoutRules.videoGridColumns(twoColContent))
+        assertEquals(2, AdaptiveLayoutRules.courseGridColumns(twoColContent))
+        assertEquals(2, AdaptiveLayoutRules.downloadsGridColumns(twoColContent))
+    }
 }
