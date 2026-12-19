@@ -17,9 +17,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -31,20 +34,27 @@ import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Grade
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -56,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +77,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.network.CourseClassification
@@ -85,7 +100,14 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showUpdatePasswordDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+
+    LaunchedEffect(uiState.passwordUpdateSuccessCount) {
+        if (uiState.passwordUpdateSuccessCount > 0) {
+            showUpdatePasswordDialog = false
+        }
+    }
 
     com.betterbgu.app.ui.theme.AppSnackbarEffect(
         event = uiState.snackbarEvent,
@@ -673,16 +695,31 @@ fun SettingsScreen(
                         supportingContent = { Text("Credentials encrypted on-device via Android Keystore") },
                         leadingContent = { Icon(Icons.Outlined.Person, contentDescription = null) },
                     )
+                    FilledTonalButton(
+                        onClick = {
+                            viewModel.clearUpdatePasswordError()
+                            showUpdatePasswordDialog = true
+                        },
+                        enabled = !uiState.isSigningOut && !uiState.isUpdatingPassword,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Lock, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Update Password")
+                    }
                     OutlinedButton(
                         onClick = { showSignOutDialog = true },
-                        enabled = !uiState.isSigningOut,
+                        enabled = !uiState.isSigningOut && !uiState.isUpdatingPassword,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
                         Spacer(modifier = Modifier.padding(horizontal = 4.dp))
@@ -701,6 +738,22 @@ fun SettingsScreen(
             }
         }
         }
+    }
+
+    if (showUpdatePasswordDialog) {
+        UpdatePasswordDialog(
+            username = uiState.username,
+            isUpdating = uiState.isUpdatingPassword,
+            errorMessage = uiState.updatePasswordError,
+            onDismiss = {
+                if (!uiState.isUpdatingPassword) {
+                    viewModel.clearUpdatePasswordError()
+                    showUpdatePasswordDialog = false
+                }
+            },
+            onPasswordInputChanged = viewModel::clearUpdatePasswordError,
+            onConfirm = viewModel::updatePassword,
+        )
     }
 
     if (showSignOutDialog) {
@@ -764,6 +817,120 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun UpdatePasswordDialog(
+    username: String?,
+    isUpdating: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onPasswordInputChanged: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var newPassword by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Update BGU Password") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = if (!username.isNullOrBlank()) {
+                        "Verify your new password for $username. Your offline videos, files, watch progress, and settings will be kept."
+                    } else {
+                        "Verify your new BGU password. Your offline videos, files, watch progress, and settings will be kept."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = {
+                        newPassword = it
+                        onPasswordInputChanged()
+                    },
+                    label = { Text("New Password") },
+                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { passwordVisible = !passwordVisible },
+                            enabled = !isUpdating,
+                        ) {
+                            Icon(
+                                imageVector = if (passwordVisible) {
+                                    Icons.Outlined.VisibilityOff
+                                } else {
+                                    Icons.Outlined.Visibility
+                                },
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    enabled = !isUpdating,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (!isUpdating && newPassword.isNotBlank()) {
+                                onConfirm(newPassword)
+                            }
+                        },
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !isUpdating && newPassword.isNotBlank(),
+                onClick = { onConfirm(newPassword) },
+            ) {
+                if (isUpdating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Verifying...")
+                } else {
+                    Text("Update")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !isUpdating,
+                onClick = onDismiss,
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable

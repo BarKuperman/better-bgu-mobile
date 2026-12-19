@@ -38,6 +38,8 @@ interface CredentialProvider {
     suspend fun clearMobileToken() {}
     suspend fun saveMoodleUserId(userId: Long) {}
     suspend fun getMoodleUserId(): Long? = null
+    suspend fun getLastAuthenticatedUsername(): String? = getUsername()
+    suspend fun clearCredentialsForReauth() { clear() }
     suspend fun clear()
 }
 
@@ -63,6 +65,7 @@ class CredentialStore(
             prefs[KEY_CIPHERTEXT] = ciphertextB64
             prefs[KEY_IV] = ivB64
             prefs[KEY_USERNAME_HINT] = username
+            prefs[KEY_LAST_AUTHENTICATED_USERNAME] = username
         }
     }
 
@@ -79,6 +82,13 @@ class CredentialStore(
     override suspend fun getUsername(): String? {
         val prefs = context.credentialsDataStore.data.first()
         return prefs[KEY_USERNAME_HINT] ?: getCredentials()?.username
+    }
+
+    override suspend fun getLastAuthenticatedUsername(): String? {
+        val prefs = context.credentialsDataStore.data.first()
+        return prefs[KEY_LAST_AUTHENTICATED_USERNAME]
+            ?: prefs[KEY_USERNAME_HINT]
+            ?: getCredentials()?.username
     }
 
     override suspend fun hasCredentials(): Boolean {
@@ -121,6 +131,21 @@ class CredentialStore(
     override suspend fun getMoodleUserId(): Long? {
         val prefs = context.credentialsDataStore.data.first()
         return prefs[KEY_MOODLE_USER_ID]?.toLongOrNull()?.takeIf { it > 0L }
+    }
+
+    override suspend fun clearCredentialsForReauth() {
+        context.credentialsDataStore.edit { prefs ->
+            val ownerUsername = prefs[KEY_LAST_AUTHENTICATED_USERNAME] ?: prefs[KEY_USERNAME_HINT]
+            prefs.remove(KEY_CIPHERTEXT)
+            prefs.remove(KEY_IV)
+            prefs.remove(KEY_USERNAME_HINT)
+            prefs.remove(KEY_TOKEN_CIPHERTEXT)
+            prefs.remove(KEY_TOKEN_IV)
+            prefs.remove(KEY_MOODLE_USER_ID)
+            if (!ownerUsername.isNullOrBlank()) {
+                prefs[KEY_LAST_AUTHENTICATED_USERNAME] = ownerUsername
+            }
+        }
     }
 
     override suspend fun clear() {
@@ -179,5 +204,6 @@ class CredentialStore(
         private val KEY_TOKEN_CIPHERTEXT = stringPreferencesKey("enc_mobile_token")
         private val KEY_TOKEN_IV = stringPreferencesKey("enc_mobile_token_iv")
         private val KEY_MOODLE_USER_ID = stringPreferencesKey("moodle_user_id")
+        private val KEY_LAST_AUTHENTICATED_USERNAME = stringPreferencesKey("last_authenticated_username")
     }
 }

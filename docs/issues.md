@@ -11,6 +11,10 @@ Tracked improvements and feature requests to tackle next.
 ## Auth session routing & login lifecycle
 - [x] Make `AuthSessionController.sessionState` the single source of truth for auth routing, remove the sticky `loginSucceeded` flag from `LoginViewModel`, clear transient input and dispose `LoginViewModel` on success via per-session `ViewModelStore`s (`AuthUiSessionViewModel`), dispose signed-in ViewModels on sign-out/invalidation, and keep expired sessions on `LoginScreen` across rotation and reopen until a fresh sign-in succeeds.
 
+## Non-destructive password updates & account-switch isolation
+- [x] Add an in-place **Update Password** dialog in Settings (`SettingsScreen` / `MoodleAuthManager.updatePassword`) that verifies new credentials in an isolated temporary `MoodleCookieJar` so failed attempts never disturb the active session and successful updates preserve all Room data, offline downloads, watch progress, and custom colors while clearing stale REST tokens.
+- [x] Preserve `lastAuthenticatedUsername` across re-auth invalidations (`CredentialStore.clearCredentialsForReauth`), clear in-memory `MoodleMobileClient` token/userId caches on invalidation and fresh login, trigger race-safe session invalidation when `/login/token.php` returns `invalidlogin`, pre-fill the previous username on expired-session `LoginScreen` with a cross-account warning banner, and strictly wipe prior local data (`SignOutCoordinator.clearLocalAccountData`) before committing a verified login for a different account.
+
 ## Offline lecture download validation
 - [x] Enforce streaming-only for HLS `.m3u8` sources in offline MP4 downloads, reject playlist and HTML/XML payloads before modifying or finalizing files, strictly validate HTTP `206` `Content-Range` start/end/total and received byte counts, keep valid short/interrupted ranges resumable in `.part`, and never mark incomplete files completed.
 

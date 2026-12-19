@@ -185,15 +185,44 @@ fun LoginScreen(
 
                 val bannerMessage = uiState.errorMessage?.takeIf { it.isNotBlank() }
                     ?: sessionExpiredMessage?.takeIf { it.isNotBlank() }
+                val showSameAccountHint = sessionExpiredMessage != null &&
+                    !uiState.willClearPreviousAccountData &&
+                    !uiState.previousAccountUsername.isNullOrBlank()
                 AnimatedVisibility(visible = bannerMessage != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = bannerMessage.orEmpty(),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (showSameAccountHint) {
+                                Text(
+                                    text = "Sign in with your updated password to keep your offline downloads and settings.",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = uiState.willClearPreviousAccountData) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(
-                            text = bannerMessage.orEmpty(),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            text = "Signing in as a different account will clear the previous account's cached data and offline downloads on this device.",
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(12.dp),
                         )

@@ -1,5 +1,6 @@
 package com.betterbgu.app.core.network
 
+import com.betterbgu.app.core.security.AccountSwitchRules
 import com.betterbgu.app.core.security.CredentialProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -38,6 +39,8 @@ class MoodleAuthManager(
     private val cookieJar: MoodleCookieJar,
     private val credentialProvider: CredentialProvider,
     val baseUrl: String = MoodleHttpClient.BASE_URL,
+    private val onClearTokenCache: () -> Unit = {},
+    private val onAccountSwitchCleanup: (suspend () -> Unit)? = null,
 ) {
     private val reloginMutex = Mutex()
     private val sessionGeneration = AtomicLong(0L)
@@ -53,6 +56,9 @@ class MoodleAuthManager(
 
     private val normalizedBaseUrl: String = baseUrl.trimEnd('/')
 
+    suspend fun getLastAuthenticatedUsername(): String? =
+        credentialProvider.getLastAuthenticatedUsername()
+
     suspend fun login(
         username: String,
         password: String,
@@ -60,17 +66,96 @@ class MoodleAuthManager(
     ): Result<AuthSession> = withContext(Dispatchers.IO) {
         reloginMutex.withLock {
             runCatching {
-                val session = performLoginLocked(username.trim(), password)
+                val trimmedUsername = username.trim()
+                val (session, verifiedCookieJar) = performLoginWithIsolatedJarLocked(
+                    username = trimmedUsername,
+                    password = password,
+                )
                 if (saveCredentials) {
-                    credentialProvider.saveCredentials(username.trim(), password)
-                }
-                cachedSesskey = session.sesskey
-                sessionGeneration.incrementAndGet()
-                if (saveCredentials) {
+                    val previousOwner = credentialProvider.getLastAuthenticatedUsername()
+                    val isAccountSwitch = AccountSwitchRules.requiresLocalDataCleanup(
+                        previousOwnerUsername = previousOwner,
+                        incomingUsername = trimmedUsername,
+                    )
+                    if (isAccountSwitch) {
+                        onAccountSwitchCleanup?.invoke()
+                        credentialProvider.clear()
+                    } else {
+                        credentialProvider.clearMobileToken()
+                    }
+                    onClearTokenCache()
+                    cookieJar.replaceAllFrom(verifiedCookieJar)
+                    credentialProvider.saveCredentials(trimmedUsername, password)
+                    cachedSesskey = session.sesskey
+                    sessionGeneration.incrementAndGet()
                     _loginSucceeded.tryEmit(Unit)
+                } else {
+                    onClearTokenCache()
+                    cookieJar.replaceAllFrom(verifiedCookieJar)
+                    cachedSesskey = session.sesskey
+                    sessionGeneration.incrementAndGet()
                 }
                 session
             }
+        }
+    }
+
+    /**
+     * Verifies and updates the stored BGU password for the currently signed-in account without
+     * wiping local Room data, offline downloads, watch progress, or tearing down the active session.
+     *
+     * Verification runs in an isolated temporary [MoodleCookieJar] so an incorrect password or
+     * transient network error never disrupts the existing valid session.
+     */
+    suspend fun updatePassword(newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
+        reloginMutex.withLock {
+            runCatching {
+                if (newPassword.isBlank()) {
+                    throw AuthenticationException(
+                        message = "Please enter your new BGU password.",
+                        isInvalidCredentials = true,
+                    )
+                }
+                val username = (credentialProvider.getUsername()
+                    ?: credentialProvider.getLastAuthenticatedUsername())
+                    ?.trim()
+                    .orEmpty()
+                if (username.isEmpty()) {
+                    throw AuthenticationException(
+                        message = "No signed-in BGU account found.",
+                        isInvalidCredentials = true,
+                    )
+                }
+                val (session, verifiedCookieJar) = performLoginWithIsolatedJarLocked(
+                    username = username,
+                    password = newPassword,
+                )
+                cookieJar.replaceAllFrom(verifiedCookieJar)
+                cachedSesskey = session.sesskey
+                sessionGeneration.incrementAndGet()
+                credentialProvider.clearMobileToken()
+                onClearTokenCache()
+                credentialProvider.saveCredentials(username, newPassword)
+                Unit
+            }
+        }
+    }
+
+    /**
+     * Invalidates the active session when an external path (such as Moodle Mobile REST
+     * `/login/token.php` returning `invalidlogin`) rejects [failedPassword].
+     *
+     * Checks that the currently stored password still matches [failedPassword] under
+     * [reloginMutex] so a concurrent [updatePassword] cannot be clobbered by a stale failure.
+     */
+    suspend fun invalidateIfPasswordMatches(
+        failedPassword: String,
+        reason: String,
+    ) = withContext(Dispatchers.IO) {
+        reloginMutex.withLock {
+            val current = credentialProvider.getCredentials() ?: return@withLock
+            if (current.password != failedPassword) return@withLock
+            invalidateForReauthLocked(reason.ifBlank { "Invalid BGU username or password" })
         }
     }
 
@@ -134,6 +219,7 @@ class MoodleAuthManager(
             cachedSesskey = null
             sessionGeneration.incrementAndGet()
             cookieJar.clear()
+            onClearTokenCache()
             credentialProvider.clear()
         }
     }
@@ -176,31 +262,48 @@ class MoodleAuthManager(
             ?: throw AuthenticationException(
                 "No saved credentials available. Please sign in again.",
                 isInvalidCredentials = true,
-            ).also { _sessionInvalidated.tryEmit(it.message ?: "Sign in required") }
+            ).also {
+                onClearTokenCache()
+                _sessionInvalidated.tryEmit(it.message ?: "Sign in required")
+            }
 
         return try {
-            performLoginLocked(creds.username, creds.password)
+            val (session, verifiedCookieJar) = performLoginWithIsolatedJarLocked(
+                username = creds.username,
+                password = creds.password,
+            )
+            cookieJar.replaceAllFrom(verifiedCookieJar)
+            session
         } catch (e: AuthenticationException) {
             if (e.isInvalidCredentials) {
-                cachedSesskey = null
-                sessionGeneration.incrementAndGet()
-                cookieJar.clear()
-                credentialProvider.clear()
-                _sessionInvalidated.tryEmit(e.message ?: "Invalid BGU credentials")
+                invalidateForReauthLocked(e.message ?: "Invalid BGU credentials")
             }
             throw e
         }
     }
 
-    private fun performLoginLocked(username: String, password: String): AuthSession {
-        val loginUrl = "$normalizedBaseUrl/login/index.php"
-
-        // Clear stale session cookies before fetching fresh login token
+    private suspend fun invalidateForReauthLocked(reason: String) {
+        cachedSesskey = null
+        sessionGeneration.incrementAndGet()
         cookieJar.clear()
+        onClearTokenCache()
+        credentialProvider.clearCredentialsForReauth()
+        _sessionInvalidated.tryEmit(reason)
+    }
+
+    private fun performLoginWithIsolatedJarLocked(
+        username: String,
+        password: String,
+    ): Pair<AuthSession, MoodleCookieJar> {
+        val loginUrl = "$normalizedBaseUrl/login/index.php"
+        val tempCookieJar = MoodleCookieJar()
+        val isolatedClient = httpClient.newBuilder()
+            .cookieJar(tempCookieJar)
+            .build()
 
         // Step 1: GET login/index.php to obtain logintoken & initial MoodleSession
         val getLoginRequest = Request.Builder().url(loginUrl).get().build()
-        val loginToken = httpClient.newCall(getLoginRequest).execute().use { response ->
+        val loginToken = isolatedClient.newCall(getLoginRequest).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("Failed to load BGU Moodle login page (HTTP ${response.code})")
             }
@@ -222,7 +325,7 @@ class MoodleAuthManager(
             .post(formBody)
             .build()
 
-        val postResultHtmlAndUrl = httpClient.newCall(postLoginRequest).execute().use { response ->
+        val postResultHtmlAndUrl = isolatedClient.newCall(postLoginRequest).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("BGU Moodle login request failed (HTTP ${response.code})")
             }
@@ -241,12 +344,12 @@ class MoodleAuthManager(
         // Step 3: Extract sesskey from post-login dashboard or fetch /my/
         val sesskeyFromPost = MoodleParsers.parseSesskey(responseHtml)
         if (!sesskeyFromPost.isNullOrBlank()) {
-            return AuthSession(sesskey = sesskeyFromPost, username = username)
+            return AuthSession(sesskey = sesskeyFromPost, username = username) to tempCookieJar
         }
 
         val myUrl = "$normalizedBaseUrl/my/"
         val myRequest = Request.Builder().url(myUrl).get().build()
-        val sesskeyFromMy = httpClient.newCall(myRequest).execute().use { response ->
+        val sesskeyFromMy = isolatedClient.newCall(myRequest).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("Failed to load Moodle dashboard after login (HTTP ${response.code})")
             }
@@ -261,6 +364,6 @@ class MoodleAuthManager(
             MoodleParsers.parseSesskey(myHtml)
         } ?: throw IOException("Authenticated to Moodle, but could not extract CSRF sesskey")
 
-        return AuthSession(sesskey = sesskeyFromMy, username = username)
+        return AuthSession(sesskey = sesskeyFromMy, username = username) to tempCookieJar
     }
 }

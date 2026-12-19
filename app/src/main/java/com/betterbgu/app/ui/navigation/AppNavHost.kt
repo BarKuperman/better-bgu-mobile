@@ -218,7 +218,10 @@ fun AppNavHost(
                 }
                 CompositionLocalProvider(LocalViewModelStoreOwner provides loginOwner) {
                     val loginViewModel: LoginViewModel = viewModel(
-                        factory = LoginViewModel.Factory(appContainer.authManager),
+                        factory = LoginViewModel.Factory(
+                            authManager = appContainer.authManager,
+                            prefillPreviousUsername = state.expiredMessage != null,
+                        ),
                     )
                     LoginScreen(
                         viewModel = loginViewModel,
@@ -564,6 +567,7 @@ private fun AuthenticatedNavHost(
                                         factory = SettingsViewModel.Factory(
                                             settingsRepository = appContainer.settingsRepository,
                                             credentialStore = appContainer.credentialStore,
+                                            authManager = appContainer.authManager,
                                             repository = appContainer.repository,
                                             apiErrorLogger = appContainer.apiErrorLogger,
                                             notificationScheduler = appContainer.announcementNotificationScheduler,
@@ -1202,6 +1206,7 @@ private fun AuthenticatedNavHost(
                     factory = SettingsViewModel.Factory(
                         settingsRepository = appContainer.settingsRepository,
                         credentialStore = appContainer.credentialStore,
+                        authManager = appContainer.authManager,
                         repository = appContainer.repository,
                         apiErrorLogger = appContainer.apiErrorLogger,
                         notificationScheduler = appContainer.announcementNotificationScheduler,

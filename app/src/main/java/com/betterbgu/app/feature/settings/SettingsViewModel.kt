@@ -7,6 +7,7 @@ import com.betterbgu.app.core.database.ApiErrorLogEntity
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.download.DownloadCoordinator
 import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.core.network.MoodleAuthManager
 import com.betterbgu.app.core.network.RoomApiErrorLogger
 import com.betterbgu.app.core.notifications.AnnouncementNotificationScheduler
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
@@ -25,12 +26,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val username: String? = null,
     val isSigningOut: Boolean = false,
+    val isUpdatingPassword: Boolean = false,
+    val updatePasswordError: String? = null,
+    val passwordUpdateSuccessCount: Int = 0,
     val apiErrorLogs: List<ApiErrorLogEntity> = emptyList(),
     val totalOfflineBytes: Long = 0L,
     val activeDownloadCount: Int = 0,
@@ -44,9 +49,16 @@ private data class SettingsOfflineSummary(
     val activeDownloadCount: Int = 0,
 )
 
+private data class PasswordUpdateState(
+    val isUpdating: Boolean = false,
+    val error: String? = null,
+    val successCount: Int = 0,
+)
+
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val credentialStore: CredentialStore,
+    private val authManager: MoodleAuthManager,
     private val repository: MoodleRepository,
     private val apiErrorLogger: RoomApiErrorLogger,
     private val notificationScheduler: AnnouncementNotificationScheduler,
@@ -57,6 +69,7 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     private val username = MutableStateFlow<String?>(null)
+    private val passwordUpdateState = MutableStateFlow(PasswordUpdateState())
     private val snackbarEvent = MutableStateFlow<AppSnackbarEvent?>(null)
 
     private val offlineSummaryFlow = combine(
@@ -99,9 +112,15 @@ class SettingsViewModel(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         baseUiStateFlow,
+        passwordUpdateState,
         snackbarEvent,
-    ) { base, snackbar ->
-        base.copy(snackbarEvent = snackbar)
+    ) { base, pwState, snackbar ->
+        base.copy(
+            isUpdatingPassword = pwState.isUpdating,
+            updatePasswordError = pwState.error,
+            passwordUpdateSuccessCount = pwState.successCount,
+            snackbarEvent = snackbar,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -259,8 +278,45 @@ class SettingsViewModel(
         snackbarEvent.value = null
     }
 
+    fun clearUpdatePasswordError() {
+        passwordUpdateState.update { it.copy(error = null) }
+    }
+
+    fun updatePassword(newPassword: String) {
+        if (passwordUpdateState.value.isUpdating || signOutCoordinator.isSigningOut.value) return
+        if (newPassword.isBlank()) {
+            passwordUpdateState.update { it.copy(error = "Please enter your new BGU password.") }
+            return
+        }
+        viewModelScope.launch {
+            passwordUpdateState.update { it.copy(isUpdating = true, error = null) }
+            val result = authManager.updatePassword(newPassword)
+            result.fold(
+                onSuccess = {
+                    passwordUpdateState.update {
+                        it.copy(
+                            isUpdating = false,
+                            error = null,
+                            successCount = it.successCount + 1,
+                        )
+                    }
+                    snackbarEvent.value = AppSnackbarEvent(message = "BGU password updated")
+                },
+                onFailure = { error ->
+                    passwordUpdateState.update {
+                        it.copy(
+                            isUpdating = false,
+                            error = error.message?.takeIf { msg -> msg.isNotBlank() }
+                                ?: "Could not verify your new password with BGU Moodle.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
     fun signOut() {
-        if (signOutCoordinator.isSigningOut.value) return
+        if (signOutCoordinator.isSigningOut.value || passwordUpdateState.value.isUpdating) return
         viewModelScope.launch {
             val result = signOutCoordinator.signOut()
             result.onFailure { error ->
@@ -275,6 +331,7 @@ class SettingsViewModel(
     class Factory(
         private val settingsRepository: SettingsRepository,
         private val credentialStore: CredentialStore,
+        private val authManager: MoodleAuthManager,
         private val repository: MoodleRepository,
         private val apiErrorLogger: RoomApiErrorLogger,
         private val notificationScheduler: AnnouncementNotificationScheduler,
@@ -288,6 +345,7 @@ class SettingsViewModel(
             return SettingsViewModel(
                 settingsRepository = settingsRepository,
                 credentialStore = credentialStore,
+                authManager = authManager,
                 repository = repository,
                 apiErrorLogger = apiErrorLogger,
                 notificationScheduler = notificationScheduler,

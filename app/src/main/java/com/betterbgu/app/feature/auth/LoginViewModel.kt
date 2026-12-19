@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.network.MoodleAuthManager
+import com.betterbgu.app.core.security.AccountSwitchRules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,16 +14,43 @@ import kotlinx.coroutines.launch
 data class LoginUiState(
     val username: String = "",
     val password: String = "",
+    val previousAccountUsername: String? = null,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-)
+) {
+    val willClearPreviousAccountData: Boolean
+        get() = AccountSwitchRules.requiresLocalDataCleanup(
+            previousOwnerUsername = previousAccountUsername,
+            incomingUsername = username,
+        )
+}
 
 class LoginViewModel(
     private val authManager: MoodleAuthManager,
+    private val prefillPreviousUsername: Boolean = false,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val previousOwner = authManager.getLastAuthenticatedUsername()?.trim()?.takeIf { it.isNotEmpty() }
+            if (previousOwner != null) {
+                _uiState.update { state ->
+                    val prefilledUsername = if (prefillPreviousUsername && state.username.isEmpty()) {
+                        previousOwner
+                    } else {
+                        state.username
+                    }
+                    state.copy(
+                        username = prefilledUsername,
+                        previousAccountUsername = previousOwner,
+                    )
+                }
+            }
+        }
+    }
 
     fun onUsernameChange(value: String) {
         _uiState.update { it.copy(username = value, errorMessage = null) }
@@ -67,10 +95,16 @@ class LoginViewModel(
         super.onCleared()
     }
 
-    class Factory(private val authManager: MoodleAuthManager) : ViewModelProvider.Factory {
+    class Factory(
+        private val authManager: MoodleAuthManager,
+        private val prefillPreviousUsername: Boolean = false,
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LoginViewModel(authManager) as T
+            return LoginViewModel(
+                authManager = authManager,
+                prefillPreviousUsername = prefillPreviousUsername,
+            ) as T
         }
     }
 }

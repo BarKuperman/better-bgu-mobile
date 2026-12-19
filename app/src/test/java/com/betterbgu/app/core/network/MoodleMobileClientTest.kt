@@ -433,4 +433,41 @@ class MoodleMobileClientTest {
         assertTrue(!MoodleMobileClient.isWafOrRateLimitResponse(404, "Not Found"))
         assertTrue(!MoodleMobileClient.isWafOrRateLimitResponse(403, """{"errorcode":"nopermission"}"""))
     }
+
+    @Test
+    fun `invalidlogin from token endpoint clears cached token and notifies onInvalidLogin outside token lock`() =
+        runTest {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    return when (request.path) {
+                        "/moodle/login/token.php" -> MockResponse().setBody(
+                            """{"error":"Invalid login, please try again","errorcode":"invalidlogin"}""",
+                        )
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+
+            val creds = FakeMobileCredentials(
+                creds = StoredCredentials("bguuser", "old_password"),
+                token = "STALE_TOKEN",
+            )
+            val invalidLoginEvents = mutableListOf<Pair<String, String>>()
+            val client = MoodleMobileClient(
+                httpClient = MoodleHttpClient.create(MoodleCookieJar()),
+                credentialProvider = creds,
+                baseUrl = server.url("/moodle").toString(),
+                minRequestSpacingMs = 0L,
+                onInvalidLogin = { failedPassword, reason ->
+                    invalidLoginEvents += failedPassword to reason
+                },
+            )
+
+            val failure = runCatching { client.getOrAcquireToken(forceRefresh = true) }.exceptionOrNull()
+            assertTrue(failure is MoodleRestException)
+            assertEquals("invalidlogin", (failure as MoodleRestException).errorCode)
+            assertEquals(1, invalidLoginEvents.size)
+            assertEquals("old_password", invalidLoginEvents.first().first)
+            assertTrue(invalidLoginEvents.first().second.contains("Invalid login"))
+        }
 }

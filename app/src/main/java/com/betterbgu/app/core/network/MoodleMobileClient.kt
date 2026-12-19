@@ -38,6 +38,7 @@ class MoodleMobileClient(
     private val minRequestSpacingMs: Long = DEFAULT_MIN_REQUEST_SPACING_MS,
     private val wafCooldownMs: Long = DEFAULT_WAF_COOLDOWN_MS,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val onInvalidLogin: (suspend (failedPassword: String, reason: String) -> Unit)? = null,
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
     private val tokenMutex = Mutex()
@@ -109,17 +110,18 @@ class MoodleMobileClient(
         if (!forceRefresh) {
             cachedToken?.takeIf { it.isNotBlank() }?.let { return@withContext it }
         }
-        tokenMutex.withLock {
+        var invalidLoginDetails: Pair<String, String>? = null
+        val tokenOrFailure: Pair<String?, MoodleRestException?> = tokenMutex.withLock {
             if (!forceRefresh) {
-                cachedToken?.takeIf { it.isNotBlank() }?.let { return@withLock it }
+                cachedToken?.takeIf { it.isNotBlank() }?.let { return@withLock it to null }
                 credentialProvider.getMobileToken()?.takeIf { it.isNotBlank() }?.let { stored ->
                     cachedToken = stored
-                    return@withLock stored
+                    return@withLock stored to null
                 }
             }
 
             val creds = credentialProvider.getCredentials()
-                ?: throw MoodleRestException(
+                ?: return@withLock null to MoodleRestException(
                     endpoint = ENDPOINT_LOGIN_TOKEN,
                     httpStatus = null,
                     errorCode = "no_credentials",
@@ -155,17 +157,23 @@ class MoodleMobileClient(
 
             val (code, body) = bodyAndCode
             if (code !in 200..299) {
-                throw tripWafCooldownIfNeeded(ENDPOINT_LOGIN_TOKEN, code, body)
+                return@withLock null to tripWafCooldownIfNeeded(ENDPOINT_LOGIN_TOKEN, code, body)
             }
 
             val (token, err) = MoodleAnnouncementParsers.parseMobileTokenResponse(body)
             if (token != null) {
                 cachedToken = token
                 credentialProvider.saveMobileToken(token)
-                return@withLock token
+                return@withLock token to null
             }
 
-            throw MoodleRestException(
+            if (err?.errorCode.equals("invalidlogin", ignoreCase = true)) {
+                cachedToken = null
+                cachedUserId = null
+                invalidLoginDetails = creds.password to (err?.message ?: "Invalid BGU username or password")
+            }
+
+            null to MoodleRestException(
                 endpoint = ENDPOINT_LOGIN_TOKEN,
                 httpStatus = code,
                 errorCode = err?.errorCode ?: "token_error",
@@ -173,6 +181,12 @@ class MoodleMobileClient(
                 responseSnippet = body,
             )
         }
+
+        invalidLoginDetails?.let { (failedPassword, reason) ->
+            onInvalidLogin?.invoke(failedPassword, reason)
+        }
+
+        tokenOrFailure.first ?: throw tokenOrFailure.second!!
     }
 
     /**

@@ -46,6 +46,8 @@ class AppContainer(context: Context) {
             httpClient = httpClient,
             cookieJar = cookieJar,
             credentialProvider = credentialStore,
+            onClearTokenCache = { mobileClient.clearCachedToken() },
+            onAccountSwitchCleanup = { signOutCoordinator.clearLocalAccountData().getOrThrow() },
         )
     }
 
@@ -54,6 +56,12 @@ class AppContainer(context: Context) {
             httpClient = httpClient,
             credentialProvider = credentialStore,
             errorSink = apiErrorLogger,
+            onInvalidLogin = { failedPassword, reason ->
+                authManager.invalidateIfPasswordMatches(
+                    failedPassword = failedPassword,
+                    reason = reason,
+                )
+            },
         )
     }
 

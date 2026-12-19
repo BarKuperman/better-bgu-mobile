@@ -63,6 +63,9 @@ class SignOutCoordinator(
     @Volatile
     private var activeSignOutDeferred: Deferred<Result<Unit>>? = null
 
+    @Volatile
+    private var activeLocalCleanupDeferred: Deferred<Result<Unit>>? = null
+
     suspend fun signOut(): Result<Unit> {
         val deferred = signOutMutex.withLock {
             activeSignOutDeferred?.takeIf { it.isActive } ?: appScope.async {
@@ -83,6 +86,34 @@ class SignOutCoordinator(
                 }
             }.also { created ->
                 activeSignOutDeferred = created
+            }
+        }
+        return deferred.await()
+    }
+
+    /**
+     * Clears local account data (background workers, app-private offline storage, and Room
+     * tables) without touching active authentication state. Used during account switches after
+     * the new account's credentials have been verified so no previous-account data leaks.
+     */
+    suspend fun clearLocalAccountData(): Result<Unit> {
+        val deferred = signOutMutex.withLock {
+            val activeSignOut = activeSignOutDeferred?.takeIf { it.isActive }
+            activeLocalCleanupDeferred?.takeIf { it.isActive } ?: appScope.async {
+                try {
+                    activeSignOut?.await()
+                    actions.stopBackgroundWork()
+                    actions.clearAppPrivateOfflineStorage()
+                    actions.clearDatabase()
+                    Result.success(Unit)
+                } catch (t: Throwable) {
+                    if (t is CancellationException && !appScope.isActive) {
+                        throw t
+                    }
+                    Result.failure(t)
+                }
+            }.also { created ->
+                activeLocalCleanupDeferred = created
             }
         }
         return deferred.await()

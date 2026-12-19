@@ -146,6 +146,21 @@ class MoodleCookieJar(
     }
 
     @Synchronized
+    fun snapshotCookies(): List<Cookie> {
+        val now = System.currentTimeMillis()
+        return cookieStore.values.filter { it.expiresAt > now }
+    }
+
+    @Synchronized
+    fun replaceAllFrom(source: MoodleCookieJar) {
+        cookieStore.clear()
+        for (cookie in source.snapshotCookies()) {
+            cookieStore[cookieKey(cookie)] = cookie
+        }
+        persistSnapshot()
+    }
+
+    @Synchronized
     fun clear() {
         cookieStore.clear()
         persistence?.clear()

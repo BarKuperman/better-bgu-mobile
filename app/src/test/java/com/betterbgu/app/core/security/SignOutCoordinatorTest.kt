@@ -261,4 +261,38 @@ class SignOutCoordinatorTest {
             parentDir.setWritable(true)
         }
     }
+
+    @Test
+    fun `clearLocalAccountData runs stop, storage, and database cleanup in order without clearing auth state`() = runTest {
+        val steps = mutableListOf<String>()
+        var authCleared = false
+        val appScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val coordinator = SignOutCoordinator(
+            appScope = appScope,
+            actions = object : SignOutActions {
+                override suspend fun stopBackgroundWork() {
+                    steps += "stop_work"
+                }
+
+                override suspend fun clearAppPrivateOfflineStorage() {
+                    steps += "clear_storage"
+                }
+
+                override suspend fun clearDatabase() {
+                    steps += "clear_db"
+                }
+
+                override suspend fun clearAuthState() {
+                    authCleared = true
+                    steps += "clear_auth"
+                }
+            },
+        )
+
+        val result = coordinator.clearLocalAccountData()
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("stop_work", "clear_storage", "clear_db"), steps)
+        assertFalse("clearLocalAccountData must not clear the newly verified session's auth state", authCleared)
+        assertFalse(coordinator.isSigningOut.value)
+    }
 }

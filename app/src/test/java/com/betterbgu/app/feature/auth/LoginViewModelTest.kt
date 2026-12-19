@@ -55,20 +55,29 @@ class LoginViewModelTest {
 
     private class InMemoryCredentials : CredentialProvider {
         private var creds: StoredCredentials? = null
+        private var lastUsername: String? = null
         private val flow = MutableStateFlow(false)
         override val hasCredentialsFlow: Flow<Boolean> = flow
 
         override suspend fun saveCredentials(username: String, password: String) {
             creds = StoredCredentials(username, password)
+            lastUsername = username
             flow.value = true
         }
 
         override suspend fun getCredentials(): StoredCredentials? = creds
         override suspend fun getUsername(): String? = creds?.username
+        override suspend fun getLastAuthenticatedUsername(): String? = lastUsername ?: creds?.username
         override suspend fun hasCredentials(): Boolean = creds != null
+
+        override suspend fun clearCredentialsForReauth() {
+            creds = null
+            flow.value = false
+        }
 
         override suspend fun clear() {
             creds = null
+            lastUsername = null
             flow.value = false
         }
     }
@@ -243,4 +252,39 @@ class LoginViewModelTest {
         assertFalse(loginVm.uiState.value.isLoading)
         assertTrue(loginVm.uiState.value.errorMessage.orEmpty().contains("Invalid login"))
     }
+
+    @Test
+    fun `expired session pre-fills previous username and flags account switch only when username changes`() =
+        runTest(mainDispatcher) {
+            val creds = InMemoryCredentials()
+            creds.saveCredentials("studentA", "oldpass")
+            creds.clearCredentialsForReauth()
+
+            val cookieJar = MoodleCookieJar()
+            val httpClient = MoodleHttpClient.create(cookieJar)
+            val authManager = MoodleAuthManager(
+                httpClient = httpClient,
+                cookieJar = cookieJar,
+                credentialProvider = creds,
+                baseUrl = server.url("/moodle").toString(),
+            )
+
+            val loginVm = LoginViewModel(
+                authManager = authManager,
+                prefillPreviousUsername = true,
+            )
+            advanceUntilIdle()
+
+            assertEquals("studentA", loginVm.uiState.value.username)
+            assertEquals("studentA", loginVm.uiState.value.previousAccountUsername)
+            assertFalse(loginVm.uiState.value.willClearPreviousAccountData)
+
+            // Same username with different casing/whitespace -> no account-switch warning.
+            loginVm.onUsernameChange("  STUDENTA ")
+            assertFalse(loginVm.uiState.value.willClearPreviousAccountData)
+
+            // Different username -> shows account-switch local-data warning.
+            loginVm.onUsernameChange("studentB")
+            assertTrue(loginVm.uiState.value.willClearPreviousAccountData)
+        }
 }
