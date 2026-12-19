@@ -26,8 +26,6 @@ data class CoursesUiState(
     val courses: List<CourseEntity> = emptyList(),
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
     val totalUnreadAnnouncements: Int = 0,
-    val urgentDeadlinesCount: Int = 0,
-    val watchlistCount: Int = 0,
     val syncingCourseIds: Set<Long> = emptySet(),
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
@@ -54,69 +52,47 @@ class CoursesViewModel(
 
     private data class CoursesMeta(
         val unreadAnnouncements: Int,
-        val urgentDeadlinesCount: Int,
-        val watchlistCount: Int,
         val isRefreshing: Boolean,
         val errorMessage: String?,
         val syncingCourseIds: Set<Long>,
         val snackbarMessage: String?,
     )
 
-    private val badgesFlow = combine(
+    private val unreadUpdatesFlow = combine(
         repository.observeTotalUnreadAnnouncements(),
         repository.observeUnreadWatchedForumCount(),
-        repository.observeAllAssignments(),
-        repository.observeAllQuizzes(),
-        repository.observeWatchlistCount(),
-    ) { annUnread, forumUnread, assignments, quizzes, watchlistCount ->
-        val now = System.currentTimeMillis()
-        val urgentAssignments = assignments.count { entity ->
-            if (entity.isMuted) return@count false
-            val state = com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers.classifyAssignmentState(
-                submissionStatus = entity.submissionStatus,
-                isGraded = entity.isGraded,
-                gradeForDisplay = entity.gradeForDisplay,
-                dueDateMs = entity.dueDateMs,
-                extensionDueDateMs = entity.extensionDueDateMs,
-                nowMs = now,
-            )
-            state == com.betterbgu.app.core.network.AssignmentDisplayState.OVERDUE ||
-                state == com.betterbgu.app.core.network.AssignmentDisplayState.DUE_SOON
-        }
-        val urgentQuizzes = quizzes.count { entity ->
-            if (entity.isMuted) return@count false
-            val state = com.betterbgu.app.core.network.MoodleQuizParsers.classifyQuizState(
-                hasInProgressAttempt = entity.hasInProgressAttempt,
-                attemptCount = entity.attemptCount,
-                maxAttempts = entity.maxAttempts,
-                latestAttemptState = entity.latestAttemptState,
-                bestGradeRaw = entity.bestGradeRaw,
-                bestGradeFormatted = entity.bestGradeFormatted,
-                timeOpenMs = entity.timeOpenMs,
-                timeCloseMs = entity.timeCloseMs,
-                nowMs = now,
-            )
-            state == com.betterbgu.app.core.network.QuizDisplayState.IN_PROGRESS ||
-                state == com.betterbgu.app.core.network.QuizDisplayState.DUE_SOON
-        }
-        Triple(annUnread + forumUnread, urgentAssignments + urgentQuizzes, watchlistCount)
+    ) { annUnread, forumUnread ->
+        annUnread + forumUnread
     }
 
     private val metaFlow = combine(
-        badgesFlow,
+        unreadUpdatesFlow,
         isRefreshing,
         errorMessage,
         syncingCourseIds,
         snackbarMessage,
-    ) { (unread, urgentDeadlines, watchlistCount), refreshing, err, syncing, snack ->
-        CoursesMeta(unread, urgentDeadlines, watchlistCount, refreshing, err, syncing, snack)
+    ) { unread, refreshing, err, syncing, snack ->
+        CoursesMeta(unread, refreshing, err, syncing, snack)
+    }
+
+    private val continueWatchingFlow = combine(
+        repository.observeContinueWatching(),
+        settingsRepository.settingsFlow
+            .map { it.showContinueWatching to it.continueWatchingDismissedAtMs }
+            .distinctUntilChanged(),
+    ) { lectures, (showContinueWatching, dismissedAtMs) ->
+        ContinueWatchingVisibilityRules.visibleLectures(
+            lectures = lectures,
+            showContinueWatching = showContinueWatching,
+            dismissedAtMs = dismissedAtMs,
+        )
     }
 
     val uiState: StateFlow<CoursesUiState> = combine(
         selectedFilter,
         searchQuery,
         cachedCourses,
-        repository.observeContinueWatching(),
+        continueWatchingFlow,
         metaFlow,
     ) { filter, query, courses, continueWatching, meta ->
         val trimmed = query.trim()
@@ -137,8 +113,6 @@ class CoursesViewModel(
             courses = filtered,
             continueWatching = continueWatching,
             totalUnreadAnnouncements = meta.unreadAnnouncements,
-            urgentDeadlinesCount = meta.urgentDeadlinesCount,
-            watchlistCount = meta.watchlistCount,
             syncingCourseIds = meta.syncingCourseIds,
             isRefreshing = meta.isRefreshing,
             errorMessage = meta.errorMessage,
@@ -228,16 +202,13 @@ class CoursesViewModel(
         }
     }
 
-    fun togglePin(courseId: Long) {
+    fun dismissContinueWatching(latest: ContinueWatchingItem) {
         viewModelScope.launch {
-            repository.togglePinCourse(courseId)
-        }
-    }
-
-    fun setCourseAccentColor(courseId: Long, hex: String?) {
-        viewModelScope.launch {
-            repository.setCourseAccentColor(courseId, hex)
-            snackbarMessage.value = if (hex == null) "Course accent reset to default" else "Course accent updated"
+            val watermark = ContinueWatchingVisibilityRules.dismissTimestamp(
+                nowMs = System.currentTimeMillis(),
+                latestUpdatedAtMs = latest.updatedAt,
+            )
+            settingsRepository.setContinueWatchingDismissedAtMs(watermark)
         }
     }
 

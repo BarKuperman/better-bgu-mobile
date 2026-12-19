@@ -15,10 +15,23 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.core.settings.ThemeMode
+
+private val AppTypography = Typography().run {
+    copy(
+        headlineLarge = headlineLarge.copy(
+            fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
+        ),
+        titleLarge = titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+        titleMedium = titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+        bodySmall = bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+    )
+}
 
 @Composable
 fun BetterBguTheme(
@@ -39,8 +52,8 @@ fun BetterBguTheme(
         settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (useDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        useDarkTheme -> BetterBguDarkColorScheme
-        else -> BetterBguLightColorScheme
+        useDarkTheme -> betterBguDarkColorScheme(settings.accentColor)
+        else -> betterBguLightColorScheme(settings.accentColor)
     }
 
     val colorScheme = if (useDarkTheme && settings.amoledDark) {
@@ -65,7 +78,7 @@ fun BetterBguTheme(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography(),
+            typography = AppTypography,
             content = content,
         )
     }

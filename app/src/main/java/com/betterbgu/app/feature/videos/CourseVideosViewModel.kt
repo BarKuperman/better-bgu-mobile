@@ -12,6 +12,10 @@ import com.betterbgu.app.core.download.DownloadCoordinator
 import com.betterbgu.app.core.download.DualStreamDownloadChoice
 import com.betterbgu.app.core.download.MediaStoreExporter
 import com.betterbgu.app.core.repository.MoodleRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +74,9 @@ data class CourseVideosUiState(
     val isSelectionMode: Boolean = false,
     val selectedLectureIds: Set<Long> = emptySet(),
     val isRefreshing: Boolean = false,
+    val isBackgroundChecking: Boolean = false,
+    val loadingMorePages: Pair<Int, Int>? = null,
+    val showLoadingMoreFooter: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
     val pendingPrompt: PendingDownloadPrompt? = null,
@@ -92,6 +99,9 @@ class CourseVideosViewModel(
     private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
     private val selectionMode = MutableStateFlow(false)
     private val isRefreshing = MutableStateFlow(false)
+    private val isBackgroundChecking = MutableStateFlow(false)
+    private val loadingMorePages = MutableStateFlow<Pair<Int, Int>?>(null)
+    private val showLoadingMoreFooter = MutableStateFlow(false)
     private val errorMessage = MutableStateFlow<String?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
     private val pendingPrompt = MutableStateFlow<PendingDownloadPrompt?>(null)
@@ -122,12 +132,43 @@ class CourseVideosViewModel(
     }
 
     private val selectionFlow = combine(selectionMode, selectedIds) { mode, ids -> mode to ids }
-    private val transientFlow = combine(isRefreshing, errorMessage, snackbarMessage, pendingPrompt) { r, e, s, p ->
-        TransientState(r, e, s, p)
+    private val loadingStateFlow = combine(
+        isRefreshing,
+        isBackgroundChecking,
+        loadingMorePages,
+        showLoadingMoreFooter,
+    ) { refreshing, checking, pages, showFooter ->
+        LoadingUiState(refreshing, checking, pages, showFooter)
     }
+    private val transientFlow = combine(
+        loadingStateFlow,
+        errorMessage,
+        snackbarMessage,
+        pendingPrompt,
+    ) { loading, e, s, p ->
+        TransientState(
+            isRefreshing = loading.isRefreshing,
+            isBackgroundChecking = loading.isBackgroundChecking,
+            loadingMorePages = loading.loadingMorePages,
+            showLoadingMoreFooter = loading.showLoadingMoreFooter,
+            errorMessage = e,
+            snackbarMessage = s,
+            pendingPrompt = p,
+        )
+    }
+
+    private data class LoadingUiState(
+        val isRefreshing: Boolean,
+        val isBackgroundChecking: Boolean,
+        val loadingMorePages: Pair<Int, Int>?,
+        val showLoadingMoreFooter: Boolean,
+    )
 
     private data class TransientState(
         val isRefreshing: Boolean,
+        val isBackgroundChecking: Boolean,
+        val loadingMorePages: Pair<Int, Int>?,
+        val showLoadingMoreFooter: Boolean,
         val errorMessage: String?,
         val snackbarMessage: String?,
         val pendingPrompt: PendingDownloadPrompt?,
@@ -190,6 +231,9 @@ class CourseVideosViewModel(
             isSelectionMode = inSelection,
             selectedLectureIds = ids,
             isRefreshing = transient.isRefreshing,
+            isBackgroundChecking = transient.isBackgroundChecking,
+            loadingMorePages = transient.loadingMorePages,
+            showLoadingMoreFooter = transient.showLoadingMoreFooter,
             errorMessage = transient.errorMessage,
             snackbarMessage = transient.snackbarMessage,
             pendingPrompt = transient.pendingPrompt,
@@ -207,21 +251,34 @@ class CourseVideosViewModel(
         viewModelScope.launch {
             val lastSynced = repository.getSectionLastSyncedAt(courseId, "videos")
             if (com.betterbgu.app.core.repository.CourseSectionSyncRules.isStale(lastSynced, System.currentTimeMillis())) {
-                refresh()
+                refreshInternal(isManualFullRefresh = false)
             }
         }
     }
 
     fun refresh() {
-        if (isRefreshing.value) return
-        viewModelScope.launch {
-            isRefreshing.value = true
-            errorMessage.value = null
-            repository.refreshCourseLectures(courseId).onFailure { err ->
-                errorMessage.value = err.message ?: "Offline — showing cached lectures"
-            }
-            isRefreshing.value = false
-        }
+        refreshInternal(isManualFullRefresh = true)
+    }
+
+    private val refreshCoordinator = VideoRefreshCoordinator(
+        scope = viewModelScope,
+        isRefreshing = isRefreshing,
+        isBackgroundChecking = isBackgroundChecking,
+        loadingMorePages = loadingMorePages,
+        showLoadingMoreFooter = showLoadingMoreFooter,
+        errorMessage = errorMessage,
+        hasCachedLectures = { repository.hasCachedLectures(courseId) },
+        refreshLectures = { incrementalIfCached, onPageProgress ->
+            repository.refreshCourseLectures(
+                courseId = courseId,
+                incrementalIfCached = incrementalIfCached,
+                onPageProgress = onPageProgress,
+            )
+        },
+    )
+
+    private fun refreshInternal(isManualFullRefresh: Boolean) {
+        refreshCoordinator.startRefresh(isManualFullRefresh)
     }
 
     fun onSearchQueryChange(query: String) {
@@ -478,4 +535,109 @@ object LectureListFilter {
         return rows.filter { !it.isWatched }.map { it.lecture.id }.toSet()
     }
 }
+
+/**
+ * Pure-JVM coordinator for [CourseVideosViewModel] lecture refreshes:
+ * - Enforces single-flight execution via [activeJob] assigned before coroutine start (no TOCTOU race).
+ * - Sets [isRefreshing] synchronously on manual refresh so `AppRefreshBox` never misses the pull gesture.
+ * - Supersedes an active automatic incremental check when the user triggers a manual full refresh.
+ * - Always clears loading flags in `finally` for the active generation and never surfaces `CancellationException`.
+ */
+internal class VideoRefreshCoordinator(
+    private val scope: CoroutineScope,
+    private val isRefreshing: MutableStateFlow<Boolean>,
+    private val isBackgroundChecking: MutableStateFlow<Boolean>,
+    private val loadingMorePages: MutableStateFlow<Pair<Int, Int>?>,
+    private val showLoadingMoreFooter: MutableStateFlow<Boolean>,
+    private val errorMessage: MutableStateFlow<String?>,
+    private val hasCachedLectures: suspend () -> Boolean,
+    private val refreshLectures: suspend (incrementalIfCached: Boolean, onPageProgress: (Int, Int) -> Unit) -> Result<*>,
+) {
+    private var activeJob: Job? = null
+    private var activeIsManual: Boolean = false
+    private var activeGeneration: Long = 0L
+
+    fun startRefresh(isManualFullRefresh: Boolean): Boolean {
+        val currentJob = activeJob
+        var supersededAutoJob: Job? = null
+        if (currentJob?.isActive == true) {
+            if (!isManualFullRefresh || activeIsManual) {
+                return false
+            }
+            supersededAutoJob = currentJob
+            currentJob.cancel()
+        }
+
+        val generation = ++activeGeneration
+        activeIsManual = isManualFullRefresh
+
+        if (isManualFullRefresh) {
+            isRefreshing.value = true
+            isBackgroundChecking.value = false
+        } else {
+            isRefreshing.value = false
+            isBackgroundChecking.value = true
+        }
+        loadingMorePages.value = null
+        showLoadingMoreFooter.value = false
+        errorMessage.value = null
+
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                supersededAutoJob?.join()
+                val hasCached = hasCachedLectures()
+                val useSubtleAutoCheck = !isManualFullRefresh && hasCached
+                val showFooterOnMultiPage = !hasCached
+
+                if (activeGeneration == generation) {
+                    isRefreshing.value = !useSubtleAutoCheck
+                    isBackgroundChecking.value = useSubtleAutoCheck
+                }
+
+                val result = refreshLectures(!isManualFullRefresh) { loadedPages, totalPages ->
+                    if (activeGeneration != generation) return@refreshLectures
+                    if (totalPages > 1 && loadedPages < totalPages) {
+                        isRefreshing.value = false
+                        if (!useSubtleAutoCheck) {
+                            loadingMorePages.value = loadedPages to totalPages
+                            showLoadingMoreFooter.value = showFooterOnMultiPage
+                        }
+                    } else {
+                        loadingMorePages.value = null
+                        showLoadingMoreFooter.value = false
+                    }
+                }
+                result.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    if (activeGeneration == generation) {
+                        errorMessage.value = err.message ?: "Offline — showing cached lectures"
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (activeGeneration == generation) {
+                    errorMessage.value = e.message ?: "Offline — showing cached lectures"
+                }
+            } finally {
+                if (activeGeneration == generation) {
+                    isRefreshing.value = false
+                    isBackgroundChecking.value = false
+                    loadingMorePages.value = null
+                    showLoadingMoreFooter.value = false
+                    activeJob = null
+                    activeIsManual = false
+                }
+            }
+        }
+        activeJob = job
+        job.start()
+        return true
+    }
+
+    internal suspend fun joinActiveForTest() {
+        activeJob?.join()
+    }
+}
+
 

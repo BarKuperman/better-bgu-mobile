@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 enum class DeadlineTypeFilter(val label: String) {
     ALL("All"),
@@ -56,6 +57,12 @@ data class AcademicOverviewUiState(
     val dueSoon: List<DeadlineItemUi> = emptyList(),
     val upcoming: List<DeadlineItemUi> = emptyList(),
     val completed: List<DeadlineItemUi> = emptyList(),
+    val agenda: DeadlineAgendaSections = DeadlineAgendaSections(),
+    val today: LocalDate = DeadlineCalendarRules.todayFor(System.currentTimeMillis()),
+    val selectedDate: LocalDate? = null,
+    val weekOffset: Int = 0,
+    val weekHeaderLabel: String = "",
+    val weekDays: List<CalendarDayCell> = emptyList(),
     val typeFilter: DeadlineTypeFilter = DeadlineTypeFilter.ALL,
     val showCompleted: Boolean = false,
     val onlyActiveCourses: Boolean = false,
@@ -64,13 +71,11 @@ data class AcademicOverviewUiState(
     val errorMessage: String? = null,
     val snackbarEvent: AppSnackbarEvent? = null,
 ) {
-    val urgentDeadlinesCount: Int get() = overdue.size + dueSoon.size
     val totalDeadlinesCount: Int get() = overdue.size + dueSoon.size + upcoming.size + completed.size
 }
 
 /**
- * ViewModel for the cross-course Deadlines overview screen (Assignments + Quizzes)
- * launched from the Courses top bar.
+ * ViewModel for the cross-course Deadlines overview screen (Assignments + Quizzes).
  */
 class AcademicOverviewViewModel(
     private val repository: MoodleRepository,
@@ -82,23 +87,27 @@ class AcademicOverviewViewModel(
         val typeFilter: DeadlineTypeFilter = DeadlineTypeFilter.ALL,
         val showCompleted: Boolean = false,
         val onlyActiveCourses: Boolean = false,
+        val selectedDate: LocalDate? = null,
+        val weekOffset: Int = 0,
         val isRefreshingDeadlines: Boolean = false,
         val errorMessage: String? = null,
         val snackbarEvent: AppSnackbarEvent? = null,
     )
 
     private val _ui = MutableStateFlow(MutableUi())
+    private val _clockMs = MutableStateFlow(System.currentTimeMillis())
 
     val uiState: StateFlow<AcademicOverviewUiState> = combine(
         repository.observeAllAssignments(),
         repository.observeAllQuizzes(),
         repository.observeCourses(CourseClassification.ALL),
         _ui,
-    ) { assignments, quizzes, courses, ui ->
-        val now = System.currentTimeMillis()
+        _clockMs,
+    ) { assignments, quizzes, courses, ui, now ->
+        val today = DeadlineCalendarRules.todayFor(now)
         val coursesById = courses.associateBy { it.id }
         val activeCourseIds = courses
-            .filter { it.isInProgress || it.isFavourite || it.isPinned }
+            .filter { it.isInProgress || it.isFavourite }
             .map { it.id }
             .toSet()
 
@@ -232,14 +241,18 @@ class AcademicOverviewViewModel(
             }
         }
 
-        val sortedOverdue = overdue.sortedByDescending { it.effectiveDueMs }
+        val sortedOverdue = overdue.sortedWith(
+            compareByDescending<DeadlineItemUi> { it.effectiveDueMs }.thenBy { it.stableKey },
+        )
         val sortedDueSoon = dueSoon.sortedWith(
             compareBy<DeadlineItemUi> { if (it.effectiveDueMs > 0L) 0 else 1 }
-                .thenBy { it.effectiveDueMs },
+                .thenBy { it.effectiveDueMs }
+                .thenBy { it.stableKey },
         )
         val sortedUpcoming = upcoming.sortedWith(
             compareBy<DeadlineItemUi> { if (it.effectiveDueMs > 0L) 0 else 1 }
-                .thenBy { it.effectiveDueMs },
+                .thenBy { it.effectiveDueMs }
+                .thenBy { it.stableKey },
         )
         val sortedCompleted = completed.sortedByDescending { item ->
             when (item) {
@@ -255,6 +268,28 @@ class AcademicOverviewViewModel(
             }
         }
 
+        val weekStart = DeadlineCalendarRules.weekStartFor(today).plusWeeks(ui.weekOffset.toLong())
+        val urgentKeys = (sortedOverdue + sortedDueSoon)
+            .filter(DeadlineUrgencyRules::isUrgentItem)
+            .map { it.stableKey }
+            .toSet()
+        val weekDays = DeadlineCalendarRules.buildWeekStrip(
+            weekStart = weekStart,
+            today = today,
+            selectedDate = ui.selectedDate,
+            openItems = sortedOverdue + sortedDueSoon + sortedUpcoming,
+            completedItems = sortedCompleted,
+            urgentKeys = urgentKeys,
+        )
+        val agenda = DeadlineCalendarRules.groupAgenda(
+            overdue = sortedOverdue,
+            dueSoon = sortedDueSoon,
+            upcoming = sortedUpcoming,
+            completed = sortedCompleted,
+            today = today,
+            selectedDate = ui.selectedDate,
+        )
+
         val lastSynced = maxOf(
             assignments.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             quizzes.maxOfOrNull { it.lastSyncedAt } ?: 0L,
@@ -266,6 +301,12 @@ class AcademicOverviewViewModel(
             dueSoon = sortedDueSoon,
             upcoming = sortedUpcoming,
             completed = sortedCompleted,
+            agenda = agenda,
+            today = today,
+            selectedDate = ui.selectedDate,
+            weekOffset = ui.weekOffset,
+            weekHeaderLabel = DeadlineCalendarRules.formatWeekHeader(weekStart),
+            weekDays = weekDays,
             typeFilter = ui.typeFilter,
             showCompleted = ui.showCompleted,
             onlyActiveCourses = ui.onlyActiveCourses,
@@ -279,6 +320,29 @@ class AcademicOverviewViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AcademicOverviewUiState(),
     )
+
+    fun refreshClock(nowMs: Long = System.currentTimeMillis()) {
+        _clockMs.value = nowMs
+    }
+
+    fun selectDate(date: LocalDate) {
+        _ui.update { current ->
+            val next = if (current.selectedDate == date) null else date
+            current.copy(selectedDate = next)
+        }
+    }
+
+    fun clearSelectedDate() {
+        _ui.update { it.copy(selectedDate = null) }
+    }
+
+    fun shiftWeek(deltaWeeks: Int) {
+        _ui.update { it.copy(weekOffset = (it.weekOffset + deltaWeeks).coerceIn(-52, 52)) }
+    }
+
+    fun jumpToCurrentWeek() {
+        _ui.update { it.copy(weekOffset = 0) }
+    }
 
     fun setTypeFilter(filter: DeadlineTypeFilter) {
         _ui.update { it.copy(typeFilter = filter) }
@@ -340,7 +404,7 @@ class AcademicOverviewViewModel(
                 allCourses = repository.observeCourses(CourseClassification.ALL).first()
             }
             val activeIds = allCourses
-                .filter { it.isInProgress || it.isFavourite || it.isPinned }
+                .filter { it.isInProgress || it.isFavourite }
                 .map { it.id }
             val targetIds = if (activeIds.isNotEmpty()) activeIds else allCourses.map { it.id }
             if (targetIds.isEmpty()) {

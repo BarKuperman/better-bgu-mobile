@@ -33,10 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Grade
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowRight
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -68,6 +67,7 @@ import com.betterbgu.app.ui.theme.rememberCourseAccent
  */
 @Composable
 fun CourseSidebar(
+    courseId: Long,
     hubState: CourseHubUiState,
     activeSection: CourseSection,
     isCollapsed: Boolean,
@@ -75,7 +75,7 @@ fun CourseSidebar(
     onNavigateBack: () -> Unit,
     onSelectSection: (CourseSection) -> Unit,
     onOpenNextDueAssignment: (Long) -> Unit,
-    onOpenAccentPicker: () -> Unit,
+    onOpenCourseDetails: () -> Unit,
     onRefreshAll: () -> Unit,
     onOpenInMoodle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -87,7 +87,7 @@ fun CourseSidebar(
     )
     val course = hubState.course
     val courseName = course?.fullname ?: if (hubState.isInitialLoading) "" else "Course"
-    val courseAccent = rememberCourseAccent(course?.accentColorHex)
+    val courseAccent = rememberCourseAccent(course?.accentColorHex, course?.id ?: courseId)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -141,14 +141,14 @@ fun CourseSidebar(
                         ExpandedCourseSidebarContent(
                             hubState = hubState,
                             courseName = courseName,
-                            shortname = course?.shortname,
+                            teachers = course?.teachers,
                             activeSection = activeSection,
                             courseAccent = courseAccent,
                             onNavigateBack = onNavigateBack,
                             onCollapse = onToggleCollapsed,
                             onSelectSection = onSelectSection,
                             onOpenNextDueAssignment = onOpenNextDueAssignment,
-                            onOpenAccentPicker = onOpenAccentPicker,
+                            onOpenCourseDetails = onOpenCourseDetails,
                             onRefreshAll = onRefreshAll,
                             onOpenInMoodle = onOpenInMoodle,
                         )
@@ -262,14 +262,14 @@ private fun CollapsedCourseSidebarContent(
 private fun ExpandedCourseSidebarContent(
     hubState: CourseHubUiState,
     courseName: String,
-    shortname: String?,
+    teachers: String?,
     activeSection: CourseSection,
     courseAccent: com.betterbgu.app.ui.theme.ResolvedCourseAccent?,
     onNavigateBack: () -> Unit,
     onCollapse: () -> Unit,
     onSelectSection: (CourseSection) -> Unit,
     onOpenNextDueAssignment: (Long) -> Unit,
-    onOpenAccentPicker: () -> Unit,
+    onOpenCourseDetails: () -> Unit,
     onRefreshAll: () -> Unit,
     onOpenInMoodle: () -> Unit,
 ) {
@@ -280,7 +280,7 @@ private fun ExpandedCourseSidebarContent(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Top action bar: Back + Palette + Refresh + Moodle + Collapse
+        // Top action bar: Back + Details + Refresh + Moodle + Collapse
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -297,13 +297,12 @@ private fun ExpandedCourseSidebarContent(
             }
             Spacer(modifier = Modifier.weight(1f))
             IconButton(
-                onClick = onOpenAccentPicker,
+                onClick = onOpenCourseDetails,
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Palette,
-                    contentDescription = "Course accent color",
-                    tint = courseAccent?.accent ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "Course details & appearance",
                     modifier = Modifier.size(19.dp),
                 )
             }
@@ -344,7 +343,7 @@ private fun ExpandedCourseSidebarContent(
             }
         }
 
-        // Course title & metadata
+        // Course title & lecturers (no overall course grade)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -358,54 +357,24 @@ private fun ExpandedCourseSidebarContent(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!shortname.isNullOrBlank()) {
-                Text(
-                    text = shortname,
+            if (!teachers.isNullOrBlank()) {
+                BidiText(
+                    text = teachers,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            if (!hubState.gradeSummaryText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer,
-                    onClick = { onSelectSection(CourseSection.GRADES) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Grade,
-                            contentDescription = null,
-                            tint = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "Grade: ${hubState.gradeSummaryText}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
         }
 
-        // Compact Next Due banner
+        // Compact Next assignment banner
         hubState.nextDueAssignment?.let { nextDue ->
             val isUrgent = nextDue.state == AssignmentDisplayState.OVERDUE ||
                 nextDue.state == AssignmentDisplayState.DUE_SOON
             Surface(
                 onClick = { onOpenNextDueAssignment(nextDue.assignId) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = if (isUrgent) {
                     MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
                 } else {
@@ -430,7 +399,11 @@ private fun ExpandedCourseSidebarContent(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = nextDue.countdownText,
+                            text = if (nextDue.state == AssignmentDisplayState.OVERDUE) {
+                                "Overdue · ${nextDue.countdownText}"
+                            } else {
+                                "Next assignment · ${nextDue.countdownText}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (isUrgent) {
@@ -463,7 +436,7 @@ private fun ExpandedCourseSidebarContent(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
         )
 
-        // All 6 course sections
+        // All 9 course sections
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             hubState.tiles.forEach { tile ->
                 val selected = tile.section == activeSection

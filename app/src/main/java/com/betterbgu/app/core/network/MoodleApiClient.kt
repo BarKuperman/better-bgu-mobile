@@ -4,7 +4,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonArray
@@ -15,12 +17,26 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class CourseClassification(val apiValue: String) {
     IN_PROGRESS("inprogress"),
     FAVOURITES("favourites"),
     ALL("all"),
 }
+
+data class CourseVideosPageChunk(
+    val pageIndex: Int,
+    val totalPages: Int,
+    val pageLectures: List<ParsedLecture>,
+    val loadedPagesCount: Int,
+)
+
+data class CourseVideosIncrementalResult(
+    val lectures: List<ParsedLecture>,
+    val isCompleteCatalog: Boolean,
+)
 
 /**
  * High-level authenticated BGU Moodle API client.
@@ -141,30 +157,123 @@ class MoodleApiClient(
     }
 
     /**
-     * Fetches page 0 of `blocks/video/videoslist.php?courseid=<courseId>`, discovers `maxPage`
-     * from `nav.pagination`, then fetches pages `1..maxPage` concurrently with bounded concurrency = 3.
-     * Deduplicates by lecture ID while preserving server newest-first order.
+     * Fetches page 0 of `blocks/video/videoslist.php?courseid=<courseId>`, immediately emits page 0
+     * via [onPageLoaded], discovers `maxPage` from `nav.pagination`, then fetches pages `1..maxPage`
+     * concurrently with bounded concurrency = 3 and invokes [onPageLoaded] as each page completes.
+     * Returns the full deduplicated list in exact server newest-first page order (`0..maxPage`).
      */
-    suspend fun fetchAllCourseVideos(courseId: Long): List<ParsedLecture> = coroutineScope {
+    suspend fun fetchAllCourseVideos(
+        courseId: Long,
+        onPageLoaded: suspend (CourseVideosPageChunk) -> Unit = {},
+    ): List<ParsedLecture> = coroutineScope {
         val firstPage = fetchVideosPage(courseId = courseId, page = 0)
+        val totalPages = (firstPage.maxPage + 1).coerceAtLeast(1)
+        val firstUnique = deduplicatePreservingOrder(firstPage.lectures)
+        onPageLoaded(
+            CourseVideosPageChunk(
+                pageIndex = 0,
+                totalPages = totalPages,
+                pageLectures = firstUnique,
+                loadedPagesCount = 1,
+            ),
+        )
         if (firstPage.maxPage <= 0) {
-            return@coroutineScope deduplicatePreservingOrder(firstPage.lectures)
+            return@coroutineScope firstUnique
         }
 
         val semaphore = Semaphore(permits = MAX_PAGE_CONCURRENCY)
-        val remainingPages = (1..firstPage.maxPage).map { pageIndex ->
+        val loadedCounter = AtomicInteger(1)
+        val callbackMutex = Mutex()
+        val pagesByIndex = ConcurrentHashMap<Int, List<ParsedLecture>>()
+        pagesByIndex[0] = firstUnique
+
+        (1..firstPage.maxPage).map { pageIndex ->
             async(Dispatchers.IO) {
-                semaphore.withPermit {
+                val page = semaphore.withPermit {
                     fetchVideosPage(courseId = courseId, page = pageIndex)
+                }
+                val uniquePage = deduplicatePreservingOrder(page.lectures)
+                pagesByIndex[pageIndex] = uniquePage
+                callbackMutex.withLock {
+                    val loadedSoFar = loadedCounter.incrementAndGet()
+                    onPageLoaded(
+                        CourseVideosPageChunk(
+                            pageIndex = pageIndex,
+                            totalPages = totalPages,
+                            pageLectures = uniquePage,
+                            loadedPagesCount = loadedSoFar,
+                        ),
+                    )
                 }
             }
         }.awaitAll()
 
         val combined = buildList {
-            addAll(firstPage.lectures)
-            remainingPages.forEach { addAll(it.lectures) }
+            for (pageIndex in 0..firstPage.maxPage) {
+                pagesByIndex[pageIndex]?.let(::addAll)
+            }
         }
         deduplicatePreservingOrder(combined)
+    }
+
+    /**
+     * Incrementally fetches `blocks/video/videoslist.php?courseid=<courseId>` page-by-page starting
+     * from page 0 (newest first), invoking [onPageLoaded] after each page and stopping as soon as
+     * [shouldStopAfterPage] returns `true` (e.g. once already-cached lectures are reached).
+     */
+    suspend fun fetchCourseVideosIncremental(
+        courseId: Long,
+        shouldStopAfterPage: (CourseVideosPageChunk) -> Boolean,
+        onPageLoaded: suspend (CourseVideosPageChunk) -> Unit = {},
+    ): CourseVideosIncrementalResult {
+        val firstPage = fetchVideosPage(courseId = courseId, page = 0)
+        val totalPages = (firstPage.maxPage + 1).coerceAtLeast(1)
+        val firstUnique = deduplicatePreservingOrder(firstPage.lectures)
+        val firstChunk = CourseVideosPageChunk(
+            pageIndex = 0,
+            totalPages = totalPages,
+            pageLectures = firstUnique,
+            loadedPagesCount = 1,
+        )
+        onPageLoaded(firstChunk)
+        if (firstPage.maxPage <= 0) {
+            return CourseVideosIncrementalResult(
+                lectures = firstUnique,
+                isCompleteCatalog = true,
+            )
+        }
+        if (shouldStopAfterPage(firstChunk)) {
+            return CourseVideosIncrementalResult(
+                lectures = firstUnique,
+                isCompleteCatalog = false,
+            )
+        }
+
+        val combined = firstUnique.toMutableList()
+        var reachedEnd = false
+        for (pageIndex in 1..firstPage.maxPage) {
+            val page = fetchVideosPage(courseId = courseId, page = pageIndex)
+            val uniquePage = deduplicatePreservingOrder(page.lectures)
+            combined.addAll(uniquePage)
+            val chunk = CourseVideosPageChunk(
+                pageIndex = pageIndex,
+                totalPages = totalPages,
+                pageLectures = uniquePage,
+                loadedPagesCount = pageIndex + 1,
+            )
+            onPageLoaded(chunk)
+            if (pageIndex >= firstPage.maxPage) {
+                reachedEnd = true
+                break
+            }
+            if (shouldStopAfterPage(chunk)) {
+                break
+            }
+        }
+        return CourseVideosIncrementalResult(
+            lectures = deduplicatePreservingOrder(combined),
+            isCompleteCatalog = reachedEnd,
+        )
     }
 
     private suspend fun fetchVideosPage(courseId: Long, page: Int): ParsedVideosPage {
@@ -972,7 +1081,7 @@ class MoodleApiClient(
         if (mobile != null) {
             try {
                 val assignments = mobile.getAssignmentsByCourses(listOf(courseId))[courseId]
-                    ?: throw IncompleteDeadlineResponse()
+                    ?: throw IncompleteDeadlineResponse("missing_requested_course")
                 return CourseAssignmentsFetchResult(
                     assignments = assignments,
                     usedHtmlFallback = false,
@@ -1268,7 +1377,7 @@ class MoodleApiClient(
                 val quizzes = mobile.getQuizzesByCourses(
                     courseIds = listOf(courseId),
                     courseNamesById = mapOf(courseId to courseName),
-                )[courseId] ?: throw IncompleteDeadlineResponse()
+                )[courseId] ?: throw IncompleteDeadlineResponse("missing_requested_course")
                 return CourseQuizzesFetchResult(
                     quizzes = quizzes,
                     usedHtmlFallback = false,

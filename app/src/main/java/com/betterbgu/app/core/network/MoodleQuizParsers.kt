@@ -158,12 +158,12 @@ object MoodleQuizParsers {
         val byCourse = response.eligibleCourses.associateWith { mutableListOf<ParsedQuiz>() }
         val seenIds = mutableSetOf<Long>()
         for (el in response.rows) {
-            val obj = el as? JsonObject ?: throw IncompleteDeadlineResponse()
-            val courseId = obj.deadlineId("course")
-            if (courseId !in requestedCourseIds) throw IncompleteDeadlineResponse()
+            val obj = el as? JsonObject ?: throw IncompleteDeadlineResponse("invalid_quiz_row")
+            val courseId = obj.deadlineId("course", "invalid_quiz_row")
+            if (courseId !in requestedCourseIds) throw IncompleteDeadlineResponse("invalid_quiz_row")
             val result = byCourse[courseId] ?: continue
-            val quizId = obj.deadlineId("id")
-            if (!seenIds.add(quizId)) throw IncompleteDeadlineResponse()
+            val quizId = obj.deadlineId("id", "invalid_quiz_row")
+            if (!seenIds.add(quizId)) throw IncompleteDeadlineResponse("invalid_quiz_row")
             val cmId = obj.longField("coursemodule") ?: 0L
             val visible = obj.intField("visible") ?: 1
             if (visible == 0) continue

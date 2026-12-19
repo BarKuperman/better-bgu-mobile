@@ -14,6 +14,7 @@ import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
 import com.betterbgu.app.core.security.SignOutCoordinator
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
+import com.betterbgu.app.core.settings.AppAccentColor
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.core.settings.SettingsRepository
 import com.betterbgu.app.core.settings.ThemeMode
@@ -125,8 +126,16 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setDynamicColor(enabled) }
     }
 
+    fun setAccentColor(color: AppAccentColor) {
+        viewModelScope.launch { settingsRepository.setAccentColor(color) }
+    }
+
     fun setDefaultCourseFilter(filter: CourseClassification) {
         viewModelScope.launch { settingsRepository.setDefaultCourseFilter(filter) }
+    }
+
+    fun setShowContinueWatching(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setShowContinueWatching(enabled) }
     }
 
     fun setDefaultSpeed(speed: Float) {

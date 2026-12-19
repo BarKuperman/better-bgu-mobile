@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,10 +76,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -99,10 +100,10 @@ import com.betterbgu.app.core.database.LectureEntity
 import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.feature.coursehub.CourseSection
 import com.betterbgu.app.feature.coursehub.CourseSidebar
-import com.betterbgu.app.feature.courses.CourseAccentPickerDialog
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppMotion
+import com.betterbgu.app.ui.theme.AppRefreshBox
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
@@ -137,6 +138,7 @@ fun CourseVideosScreen(
     zoomViewModelProvider: @Composable () -> com.betterbgu.app.feature.zoom.CourseZoomViewModel,
     onNavigateBack: () -> Unit,
     onOpenCourseHub: () -> Unit,
+    onOpenCourseDetails: () -> Unit,
     onOpenCoursePageDetail: (Long) -> Unit,
     onPlayLecture: (lecture: LectureEntity, courseName: String) -> Unit,
     onOpenAssignment: (Long) -> Unit,
@@ -156,7 +158,6 @@ fun CourseVideosScreen(
     val layoutInfo = LocalWindowLayoutInfo.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showSectionSwitcher by remember { mutableStateOf(false) }
-    var showAccentPicker by remember { mutableStateOf(false) }
 
     val useWorkspace = layoutInfo.useCourseWorkspace
     val useTwoPane = layoutInfo.useTwoPane
@@ -209,8 +210,23 @@ fun CourseVideosScreen(
         isTwoPaneSection = isTwoPaneSection,
     )
     val isSidebarCollapsed = manualSidebarCollapsed ?: autoCollapsed
-    val workspaceWidthDp = (layoutInfo.widthDp - if (useWorkspace) (if (isSidebarCollapsed) 72 else 260) else 0)
-        .coerceAtLeast(360)
+    val workspaceWidthDp = AdaptiveLayoutRules.courseWorkspaceWidthDp(
+        windowWidthDp = layoutInfo.widthDp,
+        useWorkspace = useWorkspace,
+        isSidebarCollapsed = isSidebarCollapsed,
+    )
+    val canShowTwoPane = useTwoPane && AdaptiveLayoutRules.canFitTwoPanes(workspaceWidthDp)
+    var revealDetailNonce by remember { mutableIntStateOf(0) }
+    var lastHandledRevealNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(activeSection, revealDetailNonce) {
+        if (revealDetailNonce != lastHandledRevealNonce) {
+            lastHandledRevealNonce = revealDetailNonce
+            if (!canShowTwoPane) {
+                manualSidebarCollapsed = null
+            }
+        }
+    }
 
     AppSnackbarEffect(hubState.snackbarMessage, hubViewModel::consumeSnackbar, snackbarHostState)
 
@@ -230,6 +246,7 @@ fun CourseVideosScreen(
         Row(modifier = Modifier.fillMaxSize()) {
             if (useWorkspace) {
                 CourseSidebar(
+                    courseId = courseId,
                     hubState = hubState,
                     activeSection = activeSection,
                     isCollapsed = isSidebarCollapsed,
@@ -237,12 +254,23 @@ fun CourseVideosScreen(
                     onNavigateBack = onNavigateBack,
                     onSelectSection = selectSectionInPlace,
                     onOpenNextDueAssignment = { assignId ->
-                        selectedAssignId = assignId
-                        if (activeSection != CourseSection.ASSIGNMENTS) {
-                            selectSectionInPlace(CourseSection.ASSIGNMENTS)
+                        if (AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                                windowWidthDp = layoutInfo.widthDp,
+                                useWorkspace = useWorkspace,
+                                useTwoPane = useTwoPane,
+                                hasDetailPane = assignmentDetailPane != null,
+                            )
+                        ) {
+                            selectedAssignId = assignId
+                            revealDetailNonce++
+                            if (activeSection != CourseSection.ASSIGNMENTS) {
+                                selectSectionInPlace(CourseSection.ASSIGNMENTS)
+                            }
+                        } else {
+                            onOpenAssignment(assignId)
                         }
                     },
-                    onOpenAccentPicker = { showAccentPicker = true },
+                    onOpenCourseDetails = onOpenCourseDetails,
                     onRefreshAll = hubViewModel::refreshEverything,
                     onOpenInMoodle = { openInMoodleCustomTab(context, openInMoodleUrl) },
                 )
@@ -302,8 +330,15 @@ fun CourseVideosScreen(
                                 onDismissFolderSheet = pageVm::dismissFolderSheet,
                                 onDownloadFolderAll = pageVm::downloadFolderFiles,
                                 onOpenAssignment = { assignId ->
-                                    if (useTwoPane && assignmentDetailPane != null) {
+                                    if (AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                                            windowWidthDp = layoutInfo.widthDp,
+                                            useWorkspace = useWorkspace,
+                                            useTwoPane = useTwoPane,
+                                            hasDetailPane = assignmentDetailPane != null,
+                                        )
+                                    ) {
                                         selectedAssignId = assignId
+                                        revealDetailNonce++
                                         jumpFromCoursePage(CourseSection.ASSIGNMENTS)
                                     } else {
                                         onOpenAssignment(assignId)
@@ -311,8 +346,15 @@ fun CourseVideosScreen(
                                 },
                                 onJumpToAssignments = { jumpFromCoursePage(CourseSection.ASSIGNMENTS) },
                                 onOpenQuiz = { quizId ->
-                                    if (useTwoPane && quizDetailPane != null) {
+                                    if (AdaptiveLayoutRules.canOpenItemInTwoPaneWorkspace(
+                                            windowWidthDp = layoutInfo.widthDp,
+                                            useWorkspace = useWorkspace,
+                                            useTwoPane = useTwoPane,
+                                            hasDetailPane = quizDetailPane != null,
+                                        )
+                                    ) {
                                         selectedQuizId = quizId
+                                        revealDetailNonce++
                                         jumpFromCoursePage(CourseSection.QUIZZES)
                                     } else {
                                         onOpenQuiz(quizId)
@@ -394,9 +436,13 @@ fun CourseVideosScreen(
                                 }
                             },
                         ) { innerPadding ->
-                            PullToRefreshBox(
-                                isRefreshing = uiState.isRefreshing,
+                            val pagesProgress = uiState.loadingMorePages
+                            AppRefreshBox(
+                                isRefreshing = uiState.isRefreshing || uiState.isBackgroundChecking,
                                 onRefresh = videosVm::refresh,
+                                progress = pagesProgress?.let { (loadedPages, totalPages) ->
+                                    (loadedPages.toFloat() / totalPages.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(innerPadding),
@@ -454,7 +500,7 @@ fun CourseVideosScreen(
                                         )
                                     }
 
-                                    if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing) {
+                                    if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing && uiState.loadingMorePages == null) {
                                         item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                                             Box(
                                                 modifier = Modifier
@@ -509,6 +555,38 @@ fun CourseVideosScreen(
                                                     row.completedPrimary?.let { videosVm.exportCompletedDownload(it) }
                                                 },
                                             )
+                                        }
+
+                                        if (uiState.showLoadingMoreFooter) {
+                                            uiState.loadingMorePages?.let { (loadedPages, totalPages) ->
+                                                item(key = "loading_more_pages", span = { GridItemSpan(maxLineSpan) }) {
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(top = 4.dp),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        ) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(16.dp),
+                                                                strokeWidth = 2.dp,
+                                                            )
+                                                            Text(
+                                                                text = "Loading more videos ($loadedPages/$totalPages pages)…",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -645,7 +723,7 @@ fun CourseVideosScreen(
                                 )
                             },
                         ) { innerPadding ->
-                            if (useTwoPane && assignmentDetailPane != null) {
+                            if (canShowTwoPane && assignmentDetailPane != null) {
                                 val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
                                 ListDetailPane(
                                     listWidth = listWidth,
@@ -714,7 +792,7 @@ fun CourseVideosScreen(
                                 )
                             },
                         ) { innerPadding ->
-                            if (useTwoPane && quizDetailPane != null) {
+                            if (canShowTwoPane && quizDetailPane != null) {
                                 val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
                                 ListDetailPane(
                                     listWidth = listWidth,
@@ -821,7 +899,7 @@ fun CourseVideosScreen(
                                 )
                             },
                         ) { innerPadding ->
-                            if (useTwoPane && announcementDetailPane != null) {
+                            if (canShowTwoPane && announcementDetailPane != null) {
                                 val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
                                 ListDetailPane(
                                     listWidth = listWidth,
@@ -903,7 +981,7 @@ fun CourseVideosScreen(
                                 )
                             },
                         ) { innerPadding ->
-                            if (useTwoPane && forumsState.singleForum != null && forumDiscussionDetailPane != null) {
+                            if (canShowTwoPane && forumsState.singleForum != null && forumDiscussionDetailPane != null) {
                                 val listWidth = AdaptiveLayoutRules.listPaneWidthDp(workspaceWidthDp).dp
                                 ListDetailPane(
                                     listWidth = listWidth,
@@ -1023,18 +1101,6 @@ fun CourseVideosScreen(
             },
             onOpenCourseHub = onOpenCourseHub,
             onDismiss = { showSectionSwitcher = false },
-        )
-    }
-
-    if (showAccentPicker) {
-        CourseAccentPickerDialog(
-            courseName = courseName,
-            initialHex = hubState.course?.accentColorHex,
-            onSave = { hex ->
-                showAccentPicker = false
-                hubViewModel.setAccentColor(hex)
-            },
-            onDismiss = { showAccentPicker = false },
         )
     }
 }
@@ -1170,7 +1236,10 @@ private fun CourseVideosFilterBar(
                     FilterChip(
                         selected = uiState.selectedGroup != null,
                         onClick = { groupMenuExpanded = true },
-                        label = { Text(uiState.selectedGroup ?: "Group") },
+                        label = {
+                            val selected = uiState.selectedGroup
+                            if (selected != null) BidiText(selected) else Text("Group")
+                        },
                     )
                     DropdownMenu(
                         expanded = groupMenuExpanded,
@@ -1200,7 +1269,10 @@ private fun CourseVideosFilterBar(
                     FilterChip(
                         selected = uiState.selectedLecturer != null,
                         onClick = { lecturerMenuExpanded = true },
-                        label = { Text(uiState.selectedLecturer ?: "Lecturer") },
+                        label = {
+                            val selected = uiState.selectedLecturer
+                            if (selected != null) BidiText(selected) else Text("Lecturer")
+                        },
                     )
                     DropdownMenu(
                         expanded = lecturerMenuExpanded,
@@ -1252,7 +1324,7 @@ private fun LectureVideoCard(
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
@@ -1262,7 +1334,7 @@ private fun LectureVideoCard(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(com.betterbgu.app.ui.theme.StudyCardShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,

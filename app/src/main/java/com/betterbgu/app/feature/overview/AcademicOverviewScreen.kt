@@ -1,5 +1,7 @@
 package com.betterbgu.app.feature.overview
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,12 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -37,8 +40,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,9 +51,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.feature.assignments.AssignmentCard
 import com.betterbgu.app.feature.quizzes.QuizCard
@@ -60,14 +72,18 @@ import com.betterbgu.app.ui.theme.DetailEmptyPlaceholder
 import com.betterbgu.app.ui.theme.ListDetailPane
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
+import com.betterbgu.app.ui.theme.StudyCardShape
+import com.betterbgu.app.ui.theme.StudyTab
+import com.betterbgu.app.ui.theme.StudyTabs
 import com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets
 import com.betterbgu.app.ui.theme.formatLastUpdated
+import kotlinx.coroutines.delay
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AcademicOverviewScreen(
     viewModel: AcademicOverviewViewModel,
-    onNavigateBack: () -> Unit,
     onOpenAssignment: (Long) -> Unit,
     onOpenQuiz: (Long) -> Unit,
     assignmentDetailPane: (@Composable (Long) -> Unit)? = null,
@@ -75,11 +91,58 @@ fun AcademicOverviewScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val layoutInfo = LocalWindowLayoutInfo.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val useTwoPane = layoutInfo.useTwoPane && assignmentDetailPane != null && quizDetailPane != null
-    // Encoded as "assign:<id>" or "quiz:<id>" for rememberSaveable compatibility
+
+    // Refresh clock on resume and across Asia/Jerusalem midnight so badges and Today never go stale.
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshClock()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(uiState.today) {
+        val waitMs = DeadlineCalendarRules.nextMidnightDelayMs(System.currentTimeMillis())
+        delay(waitMs)
+        viewModel.refreshClock()
+    }
+
+    val availableWidthDp = layoutInfo.mainTabContentWidthDp
+    val useTwoPane = layoutInfo.useTwoPane &&
+        AdaptiveLayoutRules.canFitTwoPanes(availableWidthDp) &&
+        assignmentDetailPane != null &&
+        quizDetailPane != null
+    // Encoded as "assign_<id>" or "quiz_<id>" for rememberSaveable compatibility
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val visibleKeys = remember(uiState.agenda, uiState.completed, uiState.showCompleted, uiState.selectedDate) {
+        buildSet {
+            if (uiState.selectedDate != null) {
+                uiState.agenda.selectedDayOpen.forEach { add(it.stableKey) }
+                uiState.agenda.selectedDayCompleted.forEach { add(it.stableKey) }
+            } else {
+                uiState.agenda.overdue.forEach { add(it.stableKey) }
+                uiState.agenda.datedDayGroups.forEach { group ->
+                    group.items.forEach { add(it.stableKey) }
+                }
+                uiState.agenda.noDueDate.forEach { add(it.stableKey) }
+                if (uiState.showCompleted) {
+                    uiState.completed.forEach { add(it.stableKey) }
+                }
+            }
+        }
+    }
+    LaunchedEffect(uiState.isInitialLoading, visibleKeys) {
+        selectedKey = DeadlineCalendarRules.reconcileSelection(
+            selectedKey = selectedKey,
+            visibleKeys = visibleKeys,
+            isInitialLoading = uiState.isInitialLoading,
+        )
+    }
 
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
 
@@ -111,18 +174,19 @@ fun AcademicOverviewScreen(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Deadlines", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
+                title = {
+                    Text(
+                        text = "Deadlines",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
                 },
                 actions = {
                     if (hasExportableUpcoming) {
                         IconButton(onClick = { viewModel.exportUpcomingToCalendar(context) }) {
                             Icon(
                                 imageVector = Icons.Outlined.EventAvailable,
-                                contentDescription = "Export upcoming deadlines to calendar",
+                                contentDescription = "Export all upcoming",
                             )
                         }
                     }
@@ -134,18 +198,18 @@ fun AcademicOverviewScreen(
         },
     ) { innerPadding ->
         val listContent: @Composable () -> Unit = {
-            PullToRefreshBox(
+            AppRefreshBox(
                 isRefreshing = uiState.isRefreshingDeadlines,
                 onRefresh = viewModel::refreshDeadlines,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (uiState.isInitialLoading) {
                     Box(modifier = Modifier.fillMaxSize())
-                    return@PullToRefreshBox
+                    return@AppRefreshBox
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (!uiState.errorMessage.isNullOrBlank()) {
@@ -154,41 +218,127 @@ fun AcademicOverviewScreen(
                         }
                     }
 
+                    item(key = "week_strip") {
+                        DeadlineWeekStripCard(
+                            weekHeaderLabel = uiState.weekHeaderLabel,
+                            weekDays = uiState.weekDays,
+                            selectedDate = uiState.selectedDate,
+                            isShiftedWeek = uiState.weekOffset != 0,
+                            onPrevWeek = { viewModel.shiftWeek(-1) },
+                            onNextWeek = { viewModel.shiftWeek(1) },
+                            onJumpToday = viewModel::jumpToCurrentWeek,
+                            onSelectDate = viewModel::selectDate,
+                            onClearSelectedDate = viewModel::clearSelectedDate,
+                        )
+                    }
+
                     item(key = "meta_filter") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StudyTabs {
+                                DeadlineTypeFilter.entries.forEach { filter ->
+                                    StudyTab(
+                                        label = filter.label,
+                                        selected = uiState.typeFilter == filter,
+                                        onClick = { viewModel.setTypeFilter(filter) },
+                                    )
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Text(
                                     text = if (uiState.deadlinesLastSyncedMs > 0L) {
                                         "Updated ${formatLastUpdated(uiState.deadlinesLastSyncedMs)}"
                                     } else {
-                                        "Pull to sync all active courses"
+                                        "Pull to sync active courses"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 FilterChip(
                                     selected = uiState.onlyActiveCourses,
                                     onClick = viewModel::toggleOnlyActiveCourses,
-                                    label = { Text("Active courses") },
+                                    label = { Text("Active") },
                                 )
-                            }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(DeadlineTypeFilter.entries) { filter ->
-                                    FilterChip(
-                                        selected = uiState.typeFilter == filter,
-                                        onClick = { viewModel.setTypeFilter(filter) },
-                                        label = { Text(filter.label) },
-                                    )
-                                }
                             }
                         }
                     }
 
-                    if (uiState.totalDeadlinesCount == 0 && !uiState.isRefreshingDeadlines) {
+                    val selectedDate = uiState.selectedDate
+                    if (selectedDate != null) {
+                        val dayLabel = DeadlineCalendarRules.formatDayHeader(selectedDate, uiState.today)
+                        item(key = "selected_day_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                DeadlineSectionHeader(title = dayLabel, isError = false)
+                                TextButton(onClick = viewModel::clearSelectedDate) {
+                                    Text("All dates")
+                                }
+                            }
+                        }
+
+                        if (uiState.agenda.selectedDayOpen.isEmpty() && uiState.agenda.selectedDayCompleted.isEmpty()) {
+                            item(key = "empty_selected_day") {
+                                Surface(
+                                    shape = StudyCardShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 28.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "No deadlines on $dayLabel",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        TextButton(onClick = viewModel::clearSelectedDate) {
+                                            Text("Show all dates")
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            items(uiState.agenda.selectedDayOpen, key = { "day_open_${it.stableKey}" }) { item ->
+                                DeadlineItemCard(
+                                    item = item,
+                                    isSelected = useTwoPane && selectedKey == item.stableKey,
+                                    onClick = { handleSelectItem(item) },
+                                    onMuteAssignment = viewModel::muteAssignment,
+                                    onMuteQuiz = viewModel::muteQuiz,
+                                )
+                            }
+                            if (uiState.agenda.selectedDayCompleted.isNotEmpty()) {
+                                item(key = "selected_day_done_header") {
+                                    DeadlineSectionHeader(
+                                        title = "Completed (${uiState.agenda.selectedDayCompleted.size})",
+                                        isError = false,
+                                    )
+                                }
+                                items(uiState.agenda.selectedDayCompleted, key = { "day_done_${it.stableKey}" }) { item ->
+                                    DeadlineItemCard(
+                                        item = item,
+                                        isSelected = useTwoPane && selectedKey == item.stableKey,
+                                        onClick = { handleSelectItem(item) },
+                                        onMuteAssignment = null,
+                                        onMuteQuiz = null,
+                                    )
+                                }
+                            }
+                        }
+                    } else if (uiState.totalDeadlinesCount == 0 && !uiState.isRefreshingDeadlines) {
                         item(key = "empty_deadlines") {
                             Box(
                                 modifier = Modifier
@@ -224,14 +374,14 @@ fun AcademicOverviewScreen(
                             }
                         }
                     } else {
-                        if (uiState.overdue.isNotEmpty()) {
+                        if (uiState.agenda.overdue.isNotEmpty()) {
                             item(key = "header_overdue") {
                                 DeadlineSectionHeader(
-                                    title = "Overdue & Closed (${uiState.overdue.size})",
+                                    title = "Overdue & Closed (${uiState.agenda.overdue.size})",
                                     isError = true,
                                 )
                             }
-                            items(uiState.overdue, key = { "overdue_${it.stableKey}" }) { item ->
+                            items(uiState.agenda.overdue, key = { "overdue_${it.stableKey}" }) { item ->
                                 DeadlineItemCard(
                                     item = item,
                                     isSelected = useTwoPane && selectedKey == item.stableKey,
@@ -242,14 +392,14 @@ fun AcademicOverviewScreen(
                             }
                         }
 
-                        if (uiState.dueSoon.isNotEmpty()) {
-                            item(key = "header_due_soon") {
+                        uiState.agenda.datedDayGroups.forEach { group ->
+                            item(key = "header_day_${group.date}") {
                                 DeadlineSectionHeader(
-                                    title = "Due Soon (${uiState.dueSoon.size})",
+                                    title = "${group.label} (${group.items.size})",
                                     isError = false,
                                 )
                             }
-                            items(uiState.dueSoon, key = { "duesoon_${it.stableKey}" }) { item ->
+                            items(group.items, key = { "day_${group.date}_${it.stableKey}" }) { item ->
                                 DeadlineItemCard(
                                     item = item,
                                     isSelected = useTwoPane && selectedKey == item.stableKey,
@@ -260,14 +410,14 @@ fun AcademicOverviewScreen(
                             }
                         }
 
-                        if (uiState.upcoming.isNotEmpty()) {
-                            item(key = "header_upcoming") {
+                        if (uiState.agenda.noDueDate.isNotEmpty()) {
+                            item(key = "header_no_due_date") {
                                 DeadlineSectionHeader(
-                                    title = "Upcoming (${uiState.upcoming.size})",
+                                    title = "No due date (${uiState.agenda.noDueDate.size})",
                                     isError = false,
                                 )
                             }
-                            items(uiState.upcoming, key = { "upcoming_${it.stableKey}" }) { item ->
+                            items(uiState.agenda.noDueDate, key = { "nodate_${it.stableKey}" }) { item ->
                                 DeadlineItemCard(
                                     item = item,
                                     isSelected = useTwoPane && selectedKey == item.stableKey,
@@ -281,7 +431,7 @@ fun AcademicOverviewScreen(
                         if (uiState.completed.isNotEmpty()) {
                             item(key = "header_completed") {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = StudyCardShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -290,7 +440,7 @@ fun AcademicOverviewScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
@@ -334,7 +484,7 @@ fun AcademicOverviewScreen(
 
         if (useTwoPane) {
             ListDetailPane(
-                listWidth = AdaptiveLayoutRules.listPaneWidthDp(layoutInfo.widthDp).dp,
+                listWidth = AdaptiveLayoutRules.listPaneWidthDp(availableWidthDp).dp,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -370,6 +520,179 @@ fun AcademicOverviewScreen(
                     .padding(innerPadding),
             ) {
                 listContent()
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeadlineWeekStripCard(
+    weekHeaderLabel: String,
+    weekDays: List<CalendarDayCell>,
+    selectedDate: LocalDate?,
+    isShiftedWeek: Boolean,
+    onPrevWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onJumpToday: () -> Unit,
+    onSelectDate: (LocalDate) -> Unit,
+    onClearSelectedDate: () -> Unit,
+) {
+    Surface(
+        shape = StudyCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onPrevWeek) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                        contentDescription = "Previous week",
+                    )
+                }
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = weekHeaderLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = if (isShiftedWeek) {
+                                Modifier.clickable(onClick = onJumpToday)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        if (selectedDate != null) {
+                            Surface(
+                                onClick = onClearSelectedDate,
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                            ) {
+                                Text(
+                                    text = "All dates",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                IconButton(onClick = onNextWeek) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = "Next week",
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                weekDays.forEach { day ->
+                    val bgColor = when {
+                        day.isSelected -> MaterialTheme.colorScheme.primary
+                        day.isToday -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow
+                    }
+                    val fgColor = when {
+                        day.isSelected -> MaterialTheme.colorScheme.onPrimary
+                        day.isToday -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                    val border = if (day.isToday && !day.isSelected) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                    } else {
+                        null
+                    }
+                    val cellDescription = buildString {
+                        append("${day.dayOfWeekShort} ${day.dayOfMonth}")
+                        if (day.isToday) append(", today")
+                        if (day.openCount > 0) append(", ${day.openCount} open")
+                        if (day.completedCount > 0) append(", ${day.completedCount} completed")
+                    }
+
+                    Surface(
+                        onClick = { onSelectDate(day.date) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = bgColor,
+                        border = border,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 2.dp)
+                            .semantics { contentDescription = cellDescription },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = day.dayOfWeekShort,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (day.isSelected) {
+                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            Text(
+                                text = day.dayOfMonth.toString(),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (day.isSelected || day.isToday) FontWeight.Bold else FontWeight.Medium,
+                                color = fgColor,
+                            )
+                            Row(
+                                modifier = Modifier.height(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (day.openCount > 0) {
+                                    val dotColor = when {
+                                        day.isSelected -> MaterialTheme.colorScheme.onPrimary
+                                        day.hasUrgent -> MaterialTheme.colorScheme.tertiary
+                                        else -> MaterialTheme.colorScheme.primary
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor),
+                                    )
+                                }
+                                if (day.completedCount > 0) {
+                                    val doneDotColor = if (day.isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(doneDotColor),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -426,7 +749,7 @@ private fun ErrorBanner(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
-        shape = RoundedCornerShape(12.dp),
+        shape = StudyCardShape,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(

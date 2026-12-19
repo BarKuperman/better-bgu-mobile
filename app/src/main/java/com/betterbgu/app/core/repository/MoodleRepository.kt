@@ -35,20 +35,24 @@ import com.betterbgu.app.core.network.ParsedAnnouncement
 import com.betterbgu.app.core.network.ParsedAssignment
 import com.betterbgu.app.core.network.ParsedAssignmentStatus
 import com.betterbgu.app.core.network.ParsedForumInfo
+import com.betterbgu.app.core.network.ParsedLecture
 import com.betterbgu.app.core.network.ParsedQuiz
 import com.betterbgu.app.core.network.ParsedQuizStatus
 import com.betterbgu.app.core.network.ResolvedVideoSources
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 object WatchProgressRules {
@@ -189,6 +193,7 @@ class MoodleRepository(
     private val quizDao = database.quizDao()
     private val zoomMeetingDao = database.zoomMeetingDao()
     private val json = Json { ignoreUnknownKeys = true }
+    private val courseSnapshotCache = ConcurrentHashMap<Long, CourseEntity>()
 
     fun observeZoomMeetings(courseId: Long): Flow<List<ZoomMeetingEntity>> =
         zoomMeetingDao.observeByCourse(courseId)
@@ -278,7 +283,19 @@ class MoodleRepository(
 
     suspend fun setCourseAccentColor(courseId: Long, accentColorHex: String?) {
         courseDao.setAccentColor(courseId, accentColorHex)
+        courseSnapshotCache.computeIfPresent(courseId) { _, existing ->
+            existing.copy(accentColorHex = accentColorHex)
+        }
     }
+
+    suspend fun setCourseIconKey(courseId: Long, iconKey: String?) {
+        courseDao.setIconKey(courseId, iconKey)
+        courseSnapshotCache.computeIfPresent(courseId) { _, existing ->
+            existing.copy(iconKey = iconKey)
+        }
+    }
+
+    fun getCachedCourseSnapshot(courseId: Long): CourseEntity? = courseSnapshotCache[courseId]
 
     suspend fun getSectionLastSyncedAt(courseId: Long, sectionKey: String): Long {
         return courseSectionSyncDao.getLastSyncedAt(
@@ -307,14 +324,24 @@ class MoodleRepository(
     }
 
     fun observeCourses(classification: CourseClassification): Flow<List<CourseEntity>> {
-        return when (classification) {
+        val source = when (classification) {
             CourseClassification.IN_PROGRESS -> courseDao.observeInProgressCourses()
             CourseClassification.FAVOURITES -> courseDao.observeStarredCourses()
             CourseClassification.ALL -> courseDao.observeAllCourses()
         }
+        return source.onEach { list ->
+            list.forEach { course -> courseSnapshotCache[course.id] = course }
+        }
     }
 
-    fun observeCourse(courseId: Long): Flow<CourseEntity?> = courseDao.observeCourse(courseId)
+    fun observeCourse(courseId: Long): Flow<CourseEntity?> =
+        courseDao.observeCourse(courseId).onEach { course ->
+            if (course != null) {
+                courseSnapshotCache[course.id] = course
+            } else {
+                courseSnapshotCache.remove(courseId)
+            }
+        }
 
     suspend fun getCourse(courseId: Long): CourseEntity? = courseDao.getCourseById(courseId)
 
@@ -398,6 +425,7 @@ class MoodleRepository(
                         announcementsNumDiscussions = existing?.announcementsNumDiscussions ?: 0,
                         announcementsLastModified = existing?.announcementsLastModified ?: 0L,
                         accentColorHex = existing?.accentColorHex,
+                        iconKey = existing?.iconKey,
                     ),
                 )
             }
@@ -428,38 +456,133 @@ class MoodleRepository(
         }
     }
 
-    suspend fun togglePinCourse(courseId: Long) {
-        val current = courseDao.getCourseById(courseId) ?: return
-        courseDao.setPinned(courseId, !current.isPinned)
-    }
+    suspend fun hasCachedLectures(courseId: Long): Boolean =
+        lectureDao.getLecturesForCourseOnce(courseId).isNotEmpty()
 
-    suspend fun refreshCourseLectures(courseId: Long): Result<List<LectureEntity>> {
+    suspend fun refreshCourseLectures(
+        courseId: Long,
+        incrementalIfCached: Boolean = false,
+        onPageProgress: (loadedPages: Int, totalPages: Int) -> Unit = { _, _ -> },
+    ): Result<List<LectureEntity>> {
         return runCatching {
-            val remote = apiClient.fetchAllCourseVideos(courseId)
             val now = System.currentTimeMillis()
-            val entities = remote.mapIndexed { index, lecture ->
-                LectureEntity(
-                    id = lecture.id,
+            val existing = lectureDao.getLecturesForCourseOnce(courseId)
+            val cachedIds = existing.map { it.id }.toSet()
+            var pageStride = 100
+            val streamedIds = mutableSetOf<Long>()
+
+            if (incrementalIfCached && cachedIds.isNotEmpty()) {
+                val result = apiClient.fetchCourseVideosIncremental(
                     courseId = courseId,
-                    title = lecture.title,
-                    groupName = lecture.groupName,
-                    durationText = lecture.durationText,
-                    durationSeconds = lecture.durationSeconds,
-                    lecturer = lecture.lecturer,
-                    createdDateText = lecture.createdDateText,
-                    createdAtEpochMs = lecture.createdAtEpochMs,
-                    thumbnailUrl = lecture.thumbnailUrl,
-                    viewUrl = lecture.viewUrl,
-                    isDualStream = lecture.isDualStream,
+                    shouldStopAfterPage = { chunk ->
+                        VideoPageStreamRules.shouldStopIncrementalAfterPage(chunk.pageLectures, cachedIds)
+                    },
+                    onPageLoaded = { chunk ->
+                        if (chunk.pageIndex == 0) {
+                            pageStride = maxOf(chunk.pageLectures.size, 100)
+                        }
+                        val novelLectures = chunk.pageLectures.filter { streamedIds.add(it.id) }
+                        if (novelLectures.isNotEmpty()) {
+                            val pageEntities = novelLectures.mapIndexed { idx, lecture ->
+                                lecture.toLectureEntity(
+                                    courseId = courseId,
+                                    orderIndex = VideoPageStreamRules.provisionalOrderIndex(
+                                        pageIndex = chunk.pageIndex,
+                                        indexInPage = idx,
+                                        pageStride = pageStride,
+                                    ),
+                                    syncedAtMs = now,
+                                )
+                            }
+                            lectureDao.upsertAll(pageEntities)
+                        }
+                        onPageProgress(chunk.loadedPagesCount, chunk.totalPages)
+                    },
+                )
+
+                val finalSyncedAt = System.currentTimeMillis()
+                return@runCatching if (result.isCompleteCatalog) {
+                    val entities = result.lectures.mapIndexed { index, lecture ->
+                        lecture.toLectureEntity(
+                            courseId = courseId,
+                            orderIndex = index,
+                            syncedAtMs = finalSyncedAt,
+                        )
+                    }
+                    lectureDao.replaceForCourse(courseId, entities)
+                    recordSectionSynced(courseId, "videos", finalSyncedAt)
+                    entities
+                } else {
+                    val merged = VideoPageStreamRules.mergeIncrementalLectures(
+                        fetchedNewestFirst = result.lectures,
+                        existingOrdered = existing,
+                        courseId = courseId,
+                        syncedAtMs = finalSyncedAt,
+                    )
+                    lectureDao.upsertAll(merged)
+                    recordSectionSynced(courseId, "videos", finalSyncedAt)
+                    merged
+                }
+            }
+
+            val remote = apiClient.fetchAllCourseVideos(courseId) { chunk ->
+                if (chunk.pageIndex == 0) {
+                    pageStride = maxOf(chunk.pageLectures.size, 100)
+                }
+                val novelLectures = chunk.pageLectures.filter { streamedIds.add(it.id) }
+                if (novelLectures.isNotEmpty()) {
+                    val pageEntities = novelLectures.mapIndexed { idx, lecture ->
+                        lecture.toLectureEntity(
+                            courseId = courseId,
+                            orderIndex = VideoPageStreamRules.provisionalOrderIndex(
+                                pageIndex = chunk.pageIndex,
+                                indexInPage = idx,
+                                pageStride = pageStride,
+                            ),
+                            syncedAtMs = now,
+                        )
+                    }
+                    lectureDao.upsertAll(pageEntities)
+                }
+                onPageProgress(chunk.loadedPagesCount, chunk.totalPages)
+            }
+
+            val finalSyncedAt = System.currentTimeMillis()
+            val entities = remote.mapIndexed { index, lecture ->
+                lecture.toLectureEntity(
+                    courseId = courseId,
                     orderIndex = index,
-                    lastSyncedAt = now,
+                    syncedAtMs = finalSyncedAt,
                 )
             }
             lectureDao.replaceForCourse(courseId, entities)
-            recordSectionSynced(courseId, "videos", now)
+            recordSectionSynced(courseId, "videos", finalSyncedAt)
             entities
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
         }
     }
+
+    private fun ParsedLecture.toLectureEntity(
+        courseId: Long,
+        orderIndex: Int,
+        syncedAtMs: Long,
+    ): LectureEntity = LectureEntity(
+        id = id,
+        courseId = courseId,
+        title = title,
+        groupName = groupName,
+        durationText = durationText,
+        durationSeconds = durationSeconds,
+        lecturer = lecturer,
+        createdDateText = createdDateText,
+        createdAtEpochMs = createdAtEpochMs,
+        thumbnailUrl = thumbnailUrl,
+        viewUrl = viewUrl,
+        isDualStream = isDualStream,
+        orderIndex = orderIndex,
+        lastSyncedAt = syncedAtMs,
+    )
 
     suspend fun refreshCourseAnnouncements(
         courseId: Long,
@@ -574,7 +697,6 @@ class MoodleRepository(
     private suspend fun resolveCoursesForAnnouncementScope(scope: AnnouncementNotificationScope?): List<CourseEntity> {
         return when (scope) {
             AnnouncementNotificationScope.STARRED -> courseDao.getStarredCoursesOnce()
-            AnnouncementNotificationScope.PINNED -> courseDao.getPinnedCoursesOnce()
             AnnouncementNotificationScope.IN_PROGRESS -> courseDao.getInProgressCoursesOnce()
             null -> {
                 val starred = courseDao.getStarredCoursesOnce()
@@ -1624,7 +1746,7 @@ class MoodleRepository(
             val prev = if (fromHtml) byModule[parsed.cmId] else byId[parsed.quizId] ?: byModule[parsed.cmId]
             // A new HTML placeholder uses a module ID, which can collide with a real quiz ID.
             if (fromHtml && prev == null && quizDao.getById(parsed.quizId) != null) {
-                throw IncompleteDeadlineResponse()
+                throw IncompleteDeadlineResponse("html_id_collision")
             }
             // HTML provides module IDs only. Retain the REST identity and local state when available.
             val row = if (fromHtml && prev != null) parsed.copy(quizId = prev.quizId) else parsed
@@ -2033,6 +2155,7 @@ class MoodleRepository(
     }
 
     suspend fun clearAllUserData() {
+        courseSnapshotCache.clear()
         database.withTransaction {
             courseDao.clearAll()
             lectureDao.clearAll()
@@ -2063,11 +2186,73 @@ class MoodleRepository(
 
 data class DeadlineBatchSummary(val itemCount: Int, val skippedCourses: Int)
 
+internal object VideoPageStreamRules {
+    /**
+     * Computes a deterministic page-scoped provisional `orderIndex` while video pages stream in
+     * out of order, ensuring page 0 items stay before page 1 items and page 1 before page 2.
+     */
+    fun provisionalOrderIndex(pageIndex: Int, indexInPage: Int, pageStride: Int = 100): Int =
+        pageIndex.coerceAtLeast(0) * pageStride.coerceAtLeast(1) + indexInPage.coerceAtLeast(0)
+
+    /**
+     * Returns `true` when incremental newest-first crawling has reached lectures already present
+     * in the local cache (i.e. the oldest item on [pageLectures] is already cached, or the page
+     * is empty). Never stops early when [cachedIds] is empty.
+     */
+    fun shouldStopIncrementalAfterPage(
+        pageLectures: List<ParsedLecture>,
+        cachedIds: Set<Long>,
+    ): Boolean {
+        if (cachedIds.isEmpty()) return false
+        if (pageLectures.isEmpty()) return true
+        return pageLectures.last().id in cachedIds
+    }
+
+    /**
+     * Merges incrementally fetched newest-first lectures ahead of older cached lectures not
+     * covered by the partial crawl, assigning clean contiguous `0..N-1` `orderIndex` values.
+     */
+    fun mergeIncrementalLectures(
+        fetchedNewestFirst: List<ParsedLecture>,
+        existingOrdered: List<LectureEntity>,
+        courseId: Long,
+        syncedAtMs: Long,
+    ): List<LectureEntity> {
+        val fetchedIds = HashSet<Long>(fetchedNewestFirst.size)
+        val merged = ArrayList<LectureEntity>(fetchedNewestFirst.size + existingOrdered.size)
+        var index = 0
+        for (lecture in fetchedNewestFirst) {
+            if (!fetchedIds.add(lecture.id)) continue
+            merged += LectureEntity(
+                id = lecture.id,
+                courseId = courseId,
+                title = lecture.title,
+                groupName = lecture.groupName,
+                durationText = lecture.durationText,
+                durationSeconds = lecture.durationSeconds,
+                lecturer = lecture.lecturer,
+                createdDateText = lecture.createdDateText,
+                createdAtEpochMs = lecture.createdAtEpochMs,
+                thumbnailUrl = lecture.thumbnailUrl,
+                viewUrl = lecture.viewUrl,
+                isDualStream = lecture.isDualStream,
+                orderIndex = index++,
+                lastSyncedAt = syncedAtMs,
+            )
+        }
+        for (older in existingOrdered) {
+            if (older.id in fetchedIds) continue
+            merged += older.copy(orderIndex = index++)
+        }
+        return merged
+    }
+}
+
 /** Course HTML may omit hidden sections. Never use a partial page as evidence of removal. */
 internal fun requireHtmlCoverage(cachedModuleIds: List<Long>, fetchedModuleIds: List<Long>) {
     val visible = fetchedModuleIds.toSet()
     if (visible.size != fetchedModuleIds.size || visible.any { it <= 0 } || !visible.containsAll(cachedModuleIds)) {
-        throw IncompleteDeadlineResponse()
+        throw IncompleteDeadlineResponse("html_coverage_mismatch")
     }
 }
 

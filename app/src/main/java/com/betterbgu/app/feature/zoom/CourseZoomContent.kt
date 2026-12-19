@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -46,7 +48,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,9 +78,9 @@ fun CourseZoomContent(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val courseAccent = rememberCourseAccent(uiState.courseAccentColorHex)
+    val courseAccent = rememberCourseAccent(uiState.courseAccentColorHex, uiState.courseId)
 
-    PullToRefreshBox(
+    AppRefreshBox(
         isRefreshing = uiState.isRefreshing,
         onRefresh = onRefresh,
         modifier = modifier.fillMaxSize(),
@@ -450,7 +452,7 @@ private fun ZoomMeetingCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         color = if (isPast) scheme.surfaceContainerLow.copy(alpha = 0.65f) else scheme.surfaceContainerLow,
         border = borderStroke,
         modifier = Modifier.fillMaxWidth(),
@@ -670,7 +672,7 @@ private fun DirectZoomLinkCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = com.betterbgu.app.ui.theme.StudyCardShape,
         color = scheme.surfaceContainerLow,
         border = BorderStroke(1.dp, scheme.tertiary.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
@@ -786,6 +788,7 @@ private fun ZoomEmptyState(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {

@@ -25,6 +25,7 @@ data class CourseEntity(
     val announcementsNumDiscussions: Int = 0,
     val announcementsLastModified: Long = 0L,
     val accentColorHex: String? = null,
+    val iconKey: String? = null,
 )
 
 @Entity(

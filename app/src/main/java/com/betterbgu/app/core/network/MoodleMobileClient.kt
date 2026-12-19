@@ -393,8 +393,14 @@ class MoodleMobileClient(
      * Fetches all assignments across one or more courses in 1 batch JSON request (`mod_assign_get_assignments`).
      */
     suspend fun getAssignmentsByCourses(courseIds: List<Long>): Map<Long, List<ParsedAssignment>> {
-        val params = courseIds.mapIndexed { idx, id -> "courseids[$idx]" to id.toString() }
-        val summary = "courseIds=${courseIds.take(15)}${if (courseIds.size > 15) "+${courseIds.size - 15}" else ""}"
+        val distinctIds = courseIds.distinct()
+        val params = buildList {
+            distinctIds.forEachIndexed { idx, id -> add("courseids[$idx]" to id.toString()) }
+            if (distinctIds.isNotEmpty()) {
+                add("includenotenrolledcourses" to "1")
+            }
+        }
+        val summary = "courseIds=${distinctIds.take(15)}${if (distinctIds.size > 15) "+${distinctIds.size - 15}" else ""}"
         val rawJson = callRestFunction(
             wsFunction = FN_GET_ASSIGNMENTS,
             params = params,
@@ -402,7 +408,7 @@ class MoodleMobileClient(
         )
         return MoodleAssignmentsGradesParsers.parseAssignmentsByCoursesJson(
             rawJson = rawJson,
-            requestedCourseIds = courseIds,
+            requestedCourseIds = distinctIds,
             baseUrl = normalizedBaseUrl,
         )
     }
@@ -754,6 +760,15 @@ class MoodleMobileClient(
                 errorMessage = error.message,
                 requestSummary = requestSummary,
                 responseSnippet = error.responseSnippet,
+                usedFallback = usedFallback,
+            )
+            is IncompleteDeadlineResponse -> sink.record(
+                endpoint = fallbackEndpoint,
+                httpStatus = null,
+                errorCode = "incomplete_deadline:${error.reasonCode}",
+                errorMessage = error.message ?: "Moodle returned incomplete deadline data. Cached items were kept.",
+                requestSummary = requestSummary,
+                responseSnippet = null,
                 usedFallback = usedFallback,
             )
             else -> sink.record(
