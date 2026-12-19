@@ -132,7 +132,8 @@ fun CourseDetailsScreen(
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     val course = uiState.course
-    val courseName = course?.fullname ?: if (uiState.isInitialLoading) "" else "Course"
+    val courseName = course?.fullname?.takeIf { it.isNotBlank() }
+        ?: if (uiState.isInitialLoading) "" else "Course"
     val moodleCourseUrl = course?.viewUrl?.takeIf { it.isNotBlank() }
         ?: "${MoodleHttpClient.BASE_URL}/course/view.php?id=$courseId"
     val resolvedAccent = requireNotNull(rememberCourseAccent(course?.accentColorHex, course?.id ?: courseId))
@@ -201,6 +202,35 @@ fun CourseDetailsScreen(
         ) {
             if (uiState.isInitialLoading) {
                 Box(modifier = Modifier.fillMaxSize())
+            } else if (course == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.School,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Text(
+                            text = "Course not found",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "This course is no longer in your cached list (Moodle ID #$courseId).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -358,7 +388,7 @@ fun CourseDetailsScreen(
                                                     val swatchColor = Color(swatchArgb)
                                                     val isSelected = !isCustomNonPresetColor &&
                                                         activeHex.equals(slot.hex, ignoreCase = true)
-                                                    val checkTint = if (swatchColor.luminance() > 0.5f) {
+                                                    val checkTint = if (swatchColor.luminance() > 0.179f) {
                                                         Color(0xFF151719)
                                                     } else {
                                                         Color.White
@@ -415,7 +445,7 @@ fun CourseDetailsScreen(
         }
     }
 
-    if (showCustomColorDialog) {
+    if (showCustomColorDialog && course != null) {
         CustomCourseColorDialog(
             courseName = courseName,
             courseIcon = resolvedIcon,
@@ -475,7 +505,7 @@ private fun CustomColorRainbowSwatch(
 ) {
     val surfaceBg = MaterialTheme.colorScheme.surfaceContainerLow
     if (activeCustomColor != null) {
-        val checkTint = if (activeCustomColor.luminance() > 0.5f) Color(0xFF151719) else Color.White
+        val checkTint = if (activeCustomColor.luminance() > 0.179f) Color(0xFF151719) else Color.White
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -688,7 +718,7 @@ private fun CustomCourseColorDialog(
                 OutlinedTextField(
                     value = hexInput,
                     onValueChange = { raw ->
-                        val filtered = raw.take(7)
+                        val filtered = raw.filterNot { it.isWhitespace() }.take(7)
                         hexInput = filtered
                         val parsed = CourseAccentColors.parseArgbOrNull(filtered)
                         if (parsed != null) {

@@ -218,14 +218,14 @@ fun CoursePageDetailScreen(
             )
         },
     ) { innerPadding ->
+        val html = module?.pageContentHtml.orEmpty().ifBlank { module?.descriptionHtml.orEmpty() }
         AppRefreshBox(
-            isRefreshing = uiState.isLoading && !module?.pageContentHtml.isNullOrBlank(),
+            isRefreshing = uiState.isLoading && html.isNotBlank(),
             onRefresh = viewModel::refresh,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            val html = module?.pageContentHtml.orEmpty().ifBlank { module?.descriptionHtml.orEmpty() }
             when {
                 uiState.isLoading && html.isBlank() -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

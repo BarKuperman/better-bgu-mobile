@@ -67,6 +67,7 @@ import com.betterbgu.app.ui.theme.rememberCourseAccent
  */
 @Composable
 fun CourseSidebar(
+    courseId: Long,
     hubState: CourseHubUiState,
     activeSection: CourseSection,
     isCollapsed: Boolean,
@@ -86,7 +87,7 @@ fun CourseSidebar(
     )
     val course = hubState.course
     val courseName = course?.fullname ?: if (hubState.isInitialLoading) "" else "Course"
-    val courseAccent = rememberCourseAccent(course?.accentColorHex, course?.id)
+    val courseAccent = rememberCourseAccent(course?.accentColorHex, course?.id ?: courseId)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,

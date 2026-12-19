@@ -233,6 +233,7 @@ fun CourseHubScreen(
                                 courseAccent = courseAccent,
                                 courseIcon = courseIcon,
                                 lastSyncedAtMs = uiState.lastSyncedAtMs,
+                                isInitialLoading = uiState.isInitialLoading,
                             )
                         }
 
@@ -299,6 +300,7 @@ private fun CourseCoverBanner(
     courseAccent: ResolvedCourseAccent?,
     courseIcon: CourseIconOption,
     lastSyncedAtMs: Long,
+    isInitialLoading: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.18f
@@ -348,10 +350,10 @@ private fun CourseCoverBanner(
                     )
                 }
                 Text(
-                    text = if (lastSyncedAtMs > 0L) {
-                        "Synced ${formatLastUpdated(lastSyncedAtMs)}"
-                    } else {
-                        "Pull down or tap Refresh to sync all sections"
+                    text = when {
+                        lastSyncedAtMs > 0L -> "Synced ${formatLastUpdated(lastSyncedAtMs)}"
+                        isInitialLoading -> ""
+                        else -> "Pull down or tap Refresh to sync all sections"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

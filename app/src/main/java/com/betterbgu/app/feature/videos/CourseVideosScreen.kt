@@ -246,6 +246,7 @@ fun CourseVideosScreen(
         Row(modifier = Modifier.fillMaxSize()) {
             if (useWorkspace) {
                 CourseSidebar(
+                    courseId = courseId,
                     hubState = hubState,
                     activeSection = activeSection,
                     isCollapsed = isSidebarCollapsed,
