@@ -64,14 +64,12 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           ./gradlew testDebugUnitTest assembleRelease \
-            -PversionCode=$((100 + ${{ github.run_number }})) \
             -PversionName="${{ inputs.tag }}"
 
       - name: Run unit tests and assemble Debug APK
         if: ${{ inputs.build_type == 'debug' }}
         run: |
           ./gradlew testDebugUnitTest assembleDebug \
-            -PversionCode=$((100 + ${{ github.run_number }})) \
             -PversionName="${{ inputs.tag }}"
 
       - name: Clean up temporary keystore
