@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.network.CourseFileDownloadStatus
+import com.betterbgu.app.core.network.HtmlBlock
 import com.betterbgu.app.core.network.MoodleAnnouncementParsers
 import com.betterbgu.app.core.network.MoodleHttpClient
 import com.betterbgu.app.feature.announcements.HtmlBlocksRenderer
@@ -721,7 +722,8 @@ private fun CoursePageModuleItem(
             }
 
             if (descBlocks.isNotEmpty()) {
-                Box(modifier = Modifier.padding(start = 42.dp)) {
+                val hasTableBlock = descBlocks.any { it is HtmlBlock.Table }
+                Box(modifier = Modifier.padding(start = if (hasTableBlock) 0.dp else 42.dp)) {
                     SelectionContainer {
                         HtmlBlocksRenderer(
                             blocks = descBlocks,

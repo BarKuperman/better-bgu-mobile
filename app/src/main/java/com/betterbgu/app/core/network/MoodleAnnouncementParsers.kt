@@ -112,6 +112,21 @@ sealed interface HtmlInlineSpan {
     data class Link(val text: String, val url: String) : HtmlInlineSpan
 }
 
+enum class HtmlCellAlignment {
+    START,
+    CENTER,
+    END,
+    LEFT,
+    RIGHT,
+}
+
+data class HtmlTableCell(
+    val spans: List<HtmlInlineSpan>,
+    val colSpan: Int = 1,
+    val isHeader: Boolean = false,
+    val alignment: HtmlCellAlignment = HtmlCellAlignment.START,
+)
+
 sealed interface HtmlBlock {
     data class Heading(val level: Int, val spans: List<HtmlInlineSpan>) : HtmlBlock
     data class Paragraph(val spans: List<HtmlInlineSpan>) : HtmlBlock
@@ -120,6 +135,8 @@ sealed interface HtmlBlock {
     data class Table(
         val rows: List<List<List<HtmlInlineSpan>>>,
         val hasHeaderRow: Boolean,
+        val structuredRows: List<List<HtmlTableCell>> = emptyList(),
+        val isRtl: Boolean = false,
     ) : HtmlBlock
     data object Divider : HtmlBlock
 }
@@ -771,28 +788,7 @@ object MoodleAnnouncementParsers {
                             }
                             "table" -> {
                                 flushPendingParagraph()
-                                val trElements = child.select("tr")
-                                val parsedRows = mutableListOf<List<List<HtmlInlineSpan>>>()
-                                var firstRowIsHeader = false
-                                trElements.forEachIndexed { rowIdx, tr ->
-                                    val cells = tr.select("> th, > td")
-                                    if (cells.isEmpty()) return@forEachIndexed
-                                    if (rowIdx == 0 && cells.all { it.tagName().equals("th", ignoreCase = true) }) {
-                                        firstRowIsHeader = true
-                                    }
-                                    val rowSpans = cells.map { cell ->
-                                        collectInlineSpans(cell, baseUrl).ifEmpty {
-                                            val plain = cell.text().trim()
-                                            if (plain.isNotEmpty()) listOf(HtmlInlineSpan.Plain(plain)) else emptyList()
-                                        }
-                                    }
-                                    if (rowSpans.any { it.isNotEmpty() }) {
-                                        parsedRows.add(rowSpans)
-                                    }
-                                }
-                                if (parsedRows.isNotEmpty()) {
-                                    blocks.add(HtmlBlock.Table(rows = parsedRows, hasHeaderRow = firstRowIsHeader))
-                                }
+                                MoodleHtmlTableParser.parseTable(child, baseUrl)?.let { blocks.add(it) }
                             }
                             "hr" -> {
                                 flushPendingParagraph()
@@ -949,7 +945,7 @@ object MoodleAnnouncementParsers {
         return normalizeSpans(spans)
     }
 
-    private fun normalizeSpans(raw: List<HtmlInlineSpan>): List<HtmlInlineSpan> {
+    internal fun normalizeSpans(raw: List<HtmlInlineSpan>): List<HtmlInlineSpan> {
         val result = raw.filter { span ->
             when (span) {
                 is HtmlInlineSpan.Plain -> span.text.isNotEmpty()
@@ -1026,7 +1022,7 @@ object MoodleAnnouncementParsers {
         return 0L
     }
 
-    private fun resolveUrl(baseUrl: String, relativeOrAbsolute: String): String {
+    internal fun resolveUrl(baseUrl: String, relativeOrAbsolute: String): String {
         val trimmed = relativeOrAbsolute.trim()
         if (trimmed.isEmpty()) return ""
         if (trimmed.startsWith("http://", ignoreCase = true) ||

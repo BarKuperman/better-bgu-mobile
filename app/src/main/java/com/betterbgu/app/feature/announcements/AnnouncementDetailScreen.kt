@@ -6,11 +6,9 @@ import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -62,6 +59,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +78,7 @@ import com.betterbgu.app.core.repository.AnnouncementDiffRules
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.HtmlTableBlock
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -435,60 +434,10 @@ internal fun HtmlBlocksRenderer(
                 }
 
                 is HtmlBlock.Table -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .width(IntrinsicSize.Max),
-                        ) {
-                            val colCount = block.rows.maxOfOrNull { it.size } ?: 0
-                            block.rows.forEachIndexed { rowIdx, cells ->
-                                val isHeader = block.hasHeaderRow && rowIdx == 0
-                                if (rowIdx > 0) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            if (isHeader) {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f)
-                                            } else {
-                                                androidx.compose.ui.graphics.Color.Transparent
-                                            },
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    for (c in 0 until colCount) {
-                                        val cellSpans = cells.getOrNull(c).orEmpty()
-                                        Box(
-                                            modifier = Modifier.widthIn(min = 84.dp, max = 240.dp),
-                                        ) {
-                                            if (cellSpans.isNotEmpty()) {
-                                                RichSpansText(
-                                                    spans = cellSpans,
-                                                    style = if (isHeader) {
-                                                        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                                                    } else {
-                                                        MaterialTheme.typography.bodyMedium
-                                                    },
-                                                    onLinkClick = onLinkClick,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    HtmlTableBlock(
+                        table = block,
+                        onLinkClick = onLinkClick,
+                    )
                 }
             }
         }
@@ -496,11 +445,12 @@ internal fun HtmlBlocksRenderer(
 }
 
 @Composable
-private fun RichSpansText(
+internal fun RichSpansText(
     spans: List<HtmlInlineSpan>,
     style: TextStyle,
     onLinkClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Unspecified,
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -546,7 +496,12 @@ private fun RichSpansText(
 
     Text(
         text = annotated,
-        style = style.merge(TextStyle(textDirection = TextDirection.Content)),
+        style = style.merge(
+            TextStyle(
+                textDirection = TextDirection.Content,
+                textAlign = textAlign,
+            ),
+        ),
         modifier = modifier.fillMaxWidth(),
     )
 }
