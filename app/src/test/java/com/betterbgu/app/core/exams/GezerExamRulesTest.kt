@@ -139,6 +139,75 @@ class GezerExamRulesTest {
         assertEquals(2, summary.gradedCourseCount)
         // Latest sitting for 37213401 is 91.0 + 75.0 = 166 / 2 = 83.0
         assertEquals(83.0, summary.unweightedAverage!!, 0.001)
+        assertEquals(1, summary.count90Plus)
+        assertEquals(0, summary.count80To89)
+        assertEquals(1, summary.countBelow80)
+    }
+
+    @Test
+    fun `toggleUpcomingMoedFilter supports multi-select and normalizes all-selected back to All`() {
+        val all = setOf("א'", "ב'", "בוחן 1")
+        val s1 = GezerExamRules.toggleUpcomingMoedFilter(emptySet(), "א'", all)
+        assertEquals(setOf("א'"), s1)
+
+        val s2 = GezerExamRules.toggleUpcomingMoedFilter(s1, "בוחן 1", all)
+        assertEquals(setOf("א'", "בוחן 1"), s2)
+
+        // Selecting the final remaining option normalizes back to emptySet() ("All")
+        val s3 = GezerExamRules.toggleUpcomingMoedFilter(s2, "ב'", all)
+        assertTrue(s3.isEmpty())
+
+        // Tapping "All" (null) always resets
+        assertTrue(GezerExamRules.toggleUpcomingMoedFilter(s2, null, all).isEmpty())
+    }
+
+    @Test
+    fun `groupGradesByCourse groups sittings under one course card and defaultGradesSemesterTitle picks latest graded`() {
+        val ungradedCurrent = sampleExam(
+            id = "cur1",
+            semesterOrder = 0,
+            semesterTitle = "שנה\"ל תשפ''ז סמסטר א'",
+            gradeStatus = ExamGradeStatus.PENDING,
+        )
+        val gradedQuiz = sampleExam(
+            id = "g_q1",
+            semesterOrder = 2,
+            semesterTitle = "שנה\"ל תשפ''ו סמסטר ב'",
+            courseNumber = "20212011",
+            courseName = "מודלים חישוביים",
+            moed = "בוחן 1",
+            examDateEpochDay = LocalDate.of(2026, 5, 15).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 76.0,
+            finalGradeValue = null,
+        )
+        val gradedFinal = sampleExam(
+            id = "g_a",
+            semesterOrder = 2,
+            semesterTitle = "שנה\"ל תשפ''ו סמסטר ב'",
+            courseNumber = "20212011",
+            courseName = "מודלים חישוביים",
+            moed = "א'",
+            examDateEpochDay = LocalDate.of(2026, 7, 7).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 74.4,
+            finalGradeValue = 75.0,
+        )
+
+        assertEquals(
+            "שנה\"ל תשפ''ו סמסטר ב'",
+            GezerExamRules.defaultGradesSemesterTitle(listOf(ungradedCurrent, gradedQuiz, gradedFinal)),
+        )
+
+        val groups = GezerExamRules.groupGradesByCourse(listOf(gradedQuiz, gradedFinal))
+        assertEquals(1, groups.size)
+        assertEquals("75.0", groups.single().headlineGradeText)
+        assertEquals(listOf("g_a", "g_q1"), groups.single().sittings.map { it.id })
+
+        assertEquals("23/07/2026 11:56", GezerExamRules.formatShortPublishedAt("23/07/2026 11:56:11"))
+        assertEquals("תשפ''ו ב'", GezerExamRules.formatShortSemesterChip("שנה\"ל תשפ''ו סמסטר ב'"))
+        assertEquals("בעוד 11 ימים", GezerExamRules.formatHebrewCountdownLabel(111L, todayEpochDay = 100L))
+        assertEquals("היום", GezerExamRules.formatHebrewCountdownLabel(100L, todayEpochDay = 100L))
     }
 
     @Test

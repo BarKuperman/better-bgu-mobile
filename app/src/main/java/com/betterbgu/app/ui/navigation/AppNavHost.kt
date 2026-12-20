@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.automirrored.filled.Grading
 import androidx.compose.material.icons.automirrored.outlined.EventNote
-import androidx.compose.material.icons.automirrored.outlined.Grading
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -161,7 +159,7 @@ private object Routes {
 private fun MainTab.icon(selected: Boolean): ImageVector = when (this) {
     MainTab.COURSES -> if (selected) Icons.Filled.School else Icons.Outlined.School
     MainTab.DEADLINES -> if (selected) Icons.AutoMirrored.Filled.EventNote else Icons.AutoMirrored.Outlined.EventNote
-    MainTab.EXAMS -> if (selected) Icons.AutoMirrored.Filled.Grading else Icons.AutoMirrored.Outlined.Grading
+    MainTab.EXAMS -> if (selected) com.betterbgu.app.ui.theme.GezerIcons.CarrotFilled else com.betterbgu.app.ui.theme.GezerIcons.CarrotOutlined
     MainTab.SAVED -> if (selected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
 }
 

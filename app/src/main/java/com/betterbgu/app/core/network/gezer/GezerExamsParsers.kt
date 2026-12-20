@@ -315,16 +315,47 @@ object GezerExamsParsers {
     }
 
     /**
-     * Verifies the `%PDF-` magic header so HTML error pages are never cached as `.pdf` files.
+     * Locates the `%PDF-` magic header within the first 1024 bytes when preceded only by
+     * optional UTF-8 BOM and/or ASCII whitespace (BGU Gezer's PHP `exam.php` emits
+     * `0x20 0x0D 0x0A` before `%PDF-1.2`). Returns the byte offset of `%PDF-`, or `-1`
+     * if non-whitespace (such as HTML) precedes it or the signature is missing.
      */
-    fun isValidPdfHeader(bytes: ByteArray, length: Int = bytes.size): Boolean {
-        if (length < 5 || bytes.size < 5) return false
-        return bytes[0] == '%'.code.toByte() &&
-            bytes[1] == 'P'.code.toByte() &&
-            bytes[2] == 'D'.code.toByte() &&
-            bytes[3] == 'F'.code.toByte() &&
-            bytes[4] == '-'.code.toByte()
+    fun findPdfHeaderOffset(bytes: ByteArray, length: Int = bytes.size): Int {
+        val limit = minOf(length, bytes.size, 1024)
+        if (limit < 5) return -1
+        var idx = 0
+        if (limit >= 3 &&
+            bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() &&
+            bytes[2] == 0xBF.toByte()
+        ) {
+            idx = 3
+        }
+        while (idx <= limit - 5) {
+            val b = bytes[idx].toInt() and 0xFF
+            if (b == '%'.code &&
+                bytes[idx + 1] == 'P'.code.toByte() &&
+                bytes[idx + 2] == 'D'.code.toByte() &&
+                bytes[idx + 3] == 'F'.code.toByte() &&
+                bytes[idx + 4] == '-'.code.toByte()
+            ) {
+                return idx
+            }
+            if (b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x00) {
+                idx++
+            } else {
+                return -1
+            }
+        }
+        return -1
     }
+
+    /**
+     * Verifies the `%PDF-` magic header (allowing BGU Gezer's leading whitespace) so HTML
+     * error pages are never cached as `.pdf` files.
+     */
+    fun isValidPdfHeader(bytes: ByteArray, length: Int = bytes.size): Boolean =
+        findPdfHeaderOffset(bytes, length) >= 0
 
     fun parseExamDateEpochDay(dateText: String): Long? {
         val trimmed = dateText.trim()

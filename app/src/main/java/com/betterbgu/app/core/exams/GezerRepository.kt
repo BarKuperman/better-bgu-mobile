@@ -33,15 +33,18 @@ class GezerRepository(
         runCatching {
             val trimmedId = candidateId.trim()
             val recentSemesters = gezerClient.verifyIdAndFetchRecent(trimmedId)
-            credentialProvider.saveGezerId(trimmedId)
-
-            val allSemesters = if (includeHistory) {
-                runCatching { gezerClient.fetchAllExams(includeHistory = true) }
-                    .getOrDefault(recentSemesters)
+            val historicalSemesters = if (includeHistory) {
+                runCatching {
+                    gezerClient.fetchHistoricalExams(baseSemesterOrder = recentSemesters.size)
+                }.getOrDefault(emptyList())
             } else {
-                recentSemesters
+                emptyList()
             }
-            persistSemestersTransactional(allSemesters)
+            val count = persistSemestersTransactional(recentSemesters + historicalSemesters)
+            // Flip hasGezerId only after initial rows are committed in Room so the Exams screen
+            // transitions directly to populated content with zero empty-state flash.
+            credentialProvider.saveGezerId(trimmedId)
+            count
         }
     }
 

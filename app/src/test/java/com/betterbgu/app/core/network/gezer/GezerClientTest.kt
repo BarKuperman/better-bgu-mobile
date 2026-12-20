@@ -190,14 +190,19 @@ class GezerClientTest {
     }
 
     @Test
-    fun `two-step PDF download posts tiflink then exam_php and accepts mixed-case Application PDF`() = runTest {
+    fun `two-step PDF download warms session, strips BGU leading whitespace before PDF header, and accepts Application PDF`() = runTest {
+        val mainHtml = """
+            <h1>סריקת מחברות בחינה - לוח בחינות עדכני</h1>
+            <form name="form1" action="tiflink.php" method=POST><table></table></form>
+        """.trimIndent().toByteArray(GezerExamsParsers.WINDOWS_1255)
         val tiflinkHtml = """
             <form action="exam.php" method=POST>
               <input type=submit name="toopen:2:1" value="הורדה כקובץ PDF">
               <input type="hidden" name="expars" value="EXPARS_TEST_VALUE">
             </form>
         """.trimIndent().toByteArray(GezerExamsParsers.WINDOWS_1255)
-        val pdfBytes = "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n".toByteArray()
+        val cleanPdfBytes = "%PDF-1.2\n%dhi9hklfrp25\n1 0 obj\n<<>>\nendobj\n".toByteArray()
+        val rawBguPdfBytes = byteArrayOf(0x20, 0x0D, 0x0A) + cleanPdfBytes
         val recordedBodies = mutableMapOf<String, String>()
 
         server.dispatcher = object : Dispatcher() {
@@ -205,6 +210,12 @@ class GezerClientTest {
                 val path = request.path.orEmpty()
                 recordedBodies[path] = request.body.readUtf8()
                 return when (path) {
+                    "/meser/main.php" -> {
+                        MockResponse()
+                            .setResponseCode(200)
+                            .addHeader("Set-Cookie", "PHPSESSID=pdf_sess_1; Path=/")
+                            .setBody(Buffer().write(mainHtml))
+                    }
                     "/meser/tiflink.php" -> {
                         MockResponse().setResponseCode(200).setBody(Buffer().write(tiflinkHtml))
                     }
@@ -213,7 +224,7 @@ class GezerClientTest {
                             .setResponseCode(200)
                             .addHeader("Content-Type", "Application/PDF")
                             .addHeader("Content-Disposition", "attachment; filename=999999999_20212011_1_1.pdf")
-                            .setBody(Buffer().write(pdfBytes))
+                            .setBody(Buffer().write(rawBguPdfBytes))
                     }
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -247,7 +258,8 @@ class GezerClientTest {
         assertTrue(examBody.contains("toopen%3A2%3A1=") || examBody.contains("toopen:2:1="))
 
         assertTrue(outFile.exists())
-        assertEquals(pdfBytes.size.toLong(), outFile.length())
-        assertTrue(GezerExamsParsers.isValidPdfHeader(outFile.readBytes()))
+        val written = outFile.readBytes()
+        assertEquals(cleanPdfBytes.size, written.size)
+        assertEquals(0, GezerExamsParsers.findPdfHeaderOffset(written))
     }
 }

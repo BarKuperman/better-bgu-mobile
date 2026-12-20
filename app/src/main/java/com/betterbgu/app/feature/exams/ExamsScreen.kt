@@ -2,6 +2,7 @@ package com.betterbgu.app.feature.exams
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -9,9 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,28 +25,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Grading
 import androidx.compose.material.icons.outlined.Badge
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,12 +67,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -90,18 +94,62 @@ import com.betterbgu.app.ui.theme.AppRefreshBox
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
-import com.betterbgu.app.ui.theme.CourseIconRules
+import com.betterbgu.app.ui.theme.GezerIcons
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.StudyCardShape
-import com.betterbgu.app.ui.theme.StudyIcon
 import com.betterbgu.app.ui.theme.StudyTab
 import com.betterbgu.app.ui.theme.StudyTabs
 import com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets
-import com.betterbgu.app.ui.theme.formatLastUpdated
-import com.betterbgu.app.ui.theme.imageVector
 import com.betterbgu.app.ui.theme.rememberCourseAccent
 import java.io.File
 import java.util.Locale
+
+private data class GradeToneColors(
+    val container: Color,
+    val content: Color,
+)
+
+@Composable
+private fun rememberGradeToneColors(score: Double?): GradeToneColors {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    return when {
+        score == null -> GradeToneColors(
+            container = scheme.surfaceContainerHigh,
+            content = scheme.onSurfaceVariant,
+        )
+        score >= 90.0 -> if (isDark) {
+            GradeToneColors(
+                container = Color(0xFF15382B),
+                content = Color(0xFF6EE7B7),
+            )
+        } else {
+            GradeToneColors(
+                container = Color(0xFFDCFCE7),
+                content = Color(0xFF166534),
+            )
+        }
+        score >= 75.0 -> GradeToneColors(
+            container = scheme.primaryContainer,
+            content = scheme.onPrimaryContainer,
+        )
+        score >= 60.0 -> if (isDark) {
+            GradeToneColors(
+                container = Color(0xFF3A2E12),
+                content = Color(0xFFFCD34D),
+            )
+        } else {
+            GradeToneColors(
+                container = Color(0xFFFEF3C7),
+                content = Color(0xFF92400E),
+            )
+        }
+        else -> GradeToneColors(
+            container = scheme.errorContainer,
+            content = scheme.onErrorContainer,
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +186,7 @@ fun ExamsScreen(
         contentWindowInsets = appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
+            // Keep top bar title, actions, and tabs in English LTR to match the rest of Better BGU.
             Column(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
                 Row(
                     modifier = Modifier
@@ -147,7 +196,7 @@ fun ExamsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Exams",
+                        text = "Gezer",
                         style = MaterialTheme.typography.headlineLarge,
                         modifier = Modifier.weight(1f),
                     )
@@ -174,8 +223,8 @@ fun ExamsScreen(
                 if (!uiState.isInitialLoading && uiState.hasGezerId) {
                     Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                         StudyTabs {
-                            val upcomingLabel = if (uiState.upcomingExams.isNotEmpty()) {
-                                "Upcoming (${uiState.upcomingExams.size})"
+                            val upcomingLabel = if (uiState.totalUpcomingCount > 0) {
+                                "Upcoming (${uiState.totalUpcomingCount})"
                             } else {
                                 "Upcoming"
                             }
@@ -219,17 +268,29 @@ fun ExamsScreen(
                         modifier = Modifier.fillMaxSize(),
                         maxWidth = 760.dp,
                     ) {
-                        ExamsTabListContent(
-                            uiState = uiState,
-                            onDismissError = viewModel::dismissError,
-                            onOpenSettings = onOpenSettings,
-                            onSelectSemester = viewModel::selectSemester,
-                            onToggleShowAllMoeds = viewModel::toggleShowAllMoeds,
-                            onOpenCourse = onOpenCourse,
-                            onOpenOrDownloadPdf = { exam -> viewModel.openOrDownloadPdf(context, exam) },
-                            onAddSingleToCalendar = { exam -> viewModel.addSingleExamToCalendar(context, exam) },
-                            onRefresh = viewModel::refresh,
-                        )
+                        val hasNoCachedDataYet = uiState.lastSyncedAtMs == 0L &&
+                            uiState.totalUpcomingCount == 0 &&
+                            uiState.gradeCourseGroups.isEmpty()
+
+                        // Render the Gezer exam schedule & grades body in natural Hebrew RTL.
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            if (hasNoCachedDataYet && uiState.isRefreshing) {
+                                InitialGezerSyncLoadingState()
+                            } else {
+                                ExamsRtlTabListContent(
+                                    uiState = uiState,
+                                    onDismissError = viewModel::dismissError,
+                                    onOpenSettings = onOpenSettings,
+                                    onToggleUpcomingMoed = viewModel::toggleUpcomingMoed,
+                                    onSelectSemester = viewModel::selectSemester,
+                                    onToggleShowAllMoeds = viewModel::toggleShowAllMoeds,
+                                    onOpenCourse = onOpenCourse,
+                                    onOpenOrDownloadPdf = { exam -> viewModel.openOrDownloadPdf(context, exam) },
+                                    onAddSingleToCalendar = { exam -> viewModel.addSingleExamToCalendar(context, exam) },
+                                    onRefresh = viewModel::refresh,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -246,6 +307,27 @@ fun ExamsScreen(
                 viewModel.exportSelectedExamsToCalendar(context, selectedMoeds)
             },
         )
+    }
+}
+
+@Composable
+private fun InitialGezerSyncLoadingState() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(24.dp),
+        ) {
+            CircularProgressIndicator(strokeWidth = 3.dp)
+            Text(
+                text = "טוען בחינות וציונים מ-BGU Gezer...",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -278,7 +360,7 @@ private fun GezerIdOnboardingContent(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.Grading,
+                        imageVector = GezerIcons.CarrotOutlined,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(32.dp),
@@ -364,7 +446,7 @@ private fun GezerIdOnboardingContent(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Connecting to BGU Gezer...")
+                    Text("Connecting & loading exams...")
                 } else {
                     Text("Connect & Load Exams", fontWeight = FontWeight.SemiBold)
                 }
@@ -398,10 +480,11 @@ private fun GezerIdOnboardingContent(
 }
 
 @Composable
-private fun ExamsTabListContent(
+private fun ExamsRtlTabListContent(
     uiState: ExamsUiState,
     onDismissError: () -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleUpcomingMoed: (String?) -> Unit,
     onSelectSemester: (String?) -> Unit,
     onToggleShowAllMoeds: () -> Unit,
     onOpenCourse: (Long) -> Unit,
@@ -435,16 +518,14 @@ private fun ExamsTabListContent(
                             IconButton(onClick = onDismissError) {
                                 Icon(
                                     imageVector = Icons.Outlined.Clear,
-                                    contentDescription = "Dismiss error",
+                                    contentDescription = "סגור שגיאה",
                                     tint = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                             }
                         }
                         if (uiState.needsCredentialUpdate) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = onOpenSettings) {
-                                    Text("Update ID or Password")
-                                }
+                            OutlinedButton(onClick = onOpenSettings) {
+                                Text("עדכון ת.ז. או סיסמה")
                             }
                         }
                     }
@@ -452,36 +533,50 @@ private fun ExamsTabListContent(
             }
         }
 
-        if (uiState.lastSyncedAtMs > 0L) {
-            item(key = "last_updated") {
-                Text(
-                    text = formatLastUpdated(uiState.lastSyncedAtMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-        }
-
         when (uiState.selectedTab) {
             ExamsTab.UPCOMING -> {
-                if (uiState.upcomingExams.isEmpty() && !uiState.isRefreshing) {
+                if (uiState.upcomingMoedOptions.isNotEmpty()) {
+                    item(key = "upcoming_moed_filters") {
+                        UpcomingMoedFilterBar(
+                            totalCount = uiState.totalUpcomingCount,
+                            options = uiState.upcomingMoedOptions,
+                            selectedMoeds = uiState.selectedUpcomingMoeds,
+                            onToggleMoed = onToggleUpcomingMoed,
+                        )
+                    }
+                }
+
+                if (uiState.upcomingMonthGroups.isEmpty() && !uiState.isRefreshing) {
                     item(key = "upcoming_empty") {
                         EmptyExamsState(
-                            title = "No upcoming exams scheduled",
-                            subtitle = "Upcoming exam dates from BGU Gezer will appear here automatically.",
-                            onRefresh = onRefresh,
+                            title = if (uiState.totalUpcomingCount > 0) {
+                                "אין בחינות במועדים שנבחרו"
+                            } else {
+                                "אין בחינות קרובות משובצות"
+                            },
+                            subtitle = if (uiState.totalUpcomingCount > 0) {
+                                "נסה לבחור מועדים נוספים או לחץ על \"הכל\"."
+                            } else {
+                                "תאריכי הבחינות הקרובות מ-BGU Gezer יופיעו כאן אוטומטית."
+                            },
+                            actionLabel = if (uiState.totalUpcomingCount > 0) "הצג הכל" else "רענן מ-BGU Gezer",
+                            onAction = if (uiState.totalUpcomingCount > 0) {
+                                { onToggleUpcomingMoed(null) }
+                            } else {
+                                onRefresh
+                            },
                         )
                     }
                 } else {
-                    items(uiState.upcomingExams, key = { "up_${it.exam.id}" }) { model ->
-                        ExamCard(
-                            model = model,
-                            isUpcomingView = true,
-                            onOpenCourse = onOpenCourse,
-                            onOpenOrDownloadPdf = { onOpenOrDownloadPdf(model.exam) },
-                            onAddSingleToCalendar = { onAddSingleToCalendar(model.exam) },
-                        )
+                    for (monthGroup in uiState.upcomingMonthGroups) {
+                        item(key = "up_month_${monthGroup.monthLabel}") {
+                            UpcomingMonthSection(
+                                monthGroup = monthGroup,
+                                todayEpochDay = uiState.todayEpochDay,
+                                onOpenCourse = onOpenCourse,
+                                onAddSingleToCalendar = onAddSingleToCalendar,
+                            )
+                        }
                     }
                 }
             }
@@ -489,99 +584,96 @@ private fun ExamsTabListContent(
             ExamsTab.GRADES -> {
                 if (uiState.semesterTitles.isNotEmpty()) {
                     item(key = "semester_filters") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                FilterChip(
-                                    selected = uiState.selectedSemesterTitle == null,
-                                    onClick = { onSelectSemester(null) },
-                                    label = { Text("All") },
-                                )
-                                for (semester in uiState.semesterTitles) {
-                                    FilterChip(
-                                        selected = uiState.selectedSemesterTitle == semester,
-                                        onClick = { onSelectSemester(semester) },
-                                        label = {
-                                            BidiText(
-                                                text = semester.removePrefix("שנה\"ל ").trim(),
-                                                maxLines = 1,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                FilterChip(
-                                    selected = uiState.showAllMoeds,
-                                    onClick = onToggleShowAllMoeds,
-                                    leadingIcon = if (uiState.showAllMoeds) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    label = { Text("Show all moeds") },
-                                )
-                            }
-                        }
+                        SemesterFilterBar(
+                            semesterTitles = uiState.semesterTitles,
+                            selectedSemesterTitle = uiState.selectedSemesterTitle,
+                            onSelectSemester = onSelectSemester,
+                        )
                     }
                 }
 
                 uiState.semesterSummary?.let { summary ->
                     item(key = "semester_summary") {
-                        SemesterSummaryCard(summary = summary)
+                        SemesterSummaryHeroCard(summary = summary)
                     }
                 }
 
-                if (uiState.gradeExams.isEmpty() && !uiState.isRefreshing) {
+                if (uiState.semesterTitles.isNotEmpty()) {
+                    item(key = "grades_meta_row") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            val courseCount = uiState.gradeCourseGroups.size
+                            Text(
+                                text = when (courseCount) {
+                                    0 -> "אין קורסים"
+                                    1 -> "קורס אחד"
+                                    else -> "$courseCount קורסים"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = if (uiState.showAllMoeds) {
+                                    "מציג מועדים ללא ציון"
+                                } else {
+                                    "+ הצג מועדים ללא ציון"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (uiState.showAllMoeds) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (uiState.showAllMoeds) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onToggleShowAllMoeds)
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.gradeCourseGroups.isEmpty() && !uiState.isRefreshing) {
                     item(key = "grades_empty") {
                         EmptyExamsState(
-                            title = "No exam grades in this view",
+                            title = "אין ציוני בחינות להצגה",
                             subtitle = if (!uiState.showAllMoeds) {
-                                "Try enabling \"Show all moeds\" or selecting another semester."
+                                "נסה לבחור סמסטר אחר או להפעיל \"הצג מועדים ללא ציון\"."
                             } else {
-                                "Pull down to refresh exam grades from BGU Gezer."
+                                "משוך למטה כדי לרענן ציונים מ-BGU Gezer."
                             },
-                            onRefresh = onRefresh,
+                            actionLabel = if (!uiState.showAllMoeds) "הצג מועדים ללא ציון" else "רענן מ-BGU Gezer",
+                            onAction = if (!uiState.showAllMoeds) onToggleShowAllMoeds else onRefresh,
                         )
                     }
                 } else {
                     var lastSemesterHeader: String? = null
-                    for (model in uiState.gradeExams) {
-                        val showHeader = uiState.selectedSemesterTitle == null &&
-                            model.exam.semesterTitle != lastSemesterHeader
-                        if (showHeader) {
-                            lastSemesterHeader = model.exam.semesterTitle
-                            item(key = "sem_hdr_${model.exam.semesterOrder}_${model.exam.semesterTitle}") {
+                    for (courseGroup in uiState.gradeCourseGroups) {
+                        val showSemesterHeader = uiState.selectedSemesterTitle == null &&
+                            courseGroup.semesterTitle != lastSemesterHeader
+                        if (showSemesterHeader) {
+                            lastSemesterHeader = courseGroup.semesterTitle
+                            item(key = "sem_hdr_${courseGroup.semesterOrder}_${courseGroup.semesterTitle}") {
                                 BidiText(
-                                    text = model.exam.semesterTitle,
+                                    text = courseGroup.semesterTitle,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                                    modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
                                 )
                             }
                         }
-                        item(key = "gr_${model.exam.id}") {
-                            ExamCard(
-                                model = model,
-                                isUpcomingView = false,
+                        item(key = "gr_course_${courseGroup.groupKey}") {
+                            CourseGradeCard(
+                                model = courseGroup,
                                 onOpenCourse = onOpenCourse,
-                                onOpenOrDownloadPdf = { onOpenOrDownloadPdf(model.exam) },
-                                onAddSingleToCalendar = { onAddSingleToCalendar(model.exam) },
+                                onOpenOrDownloadPdf = onOpenOrDownloadPdf,
                             )
                         }
                     }
@@ -596,48 +688,140 @@ private fun ExamsTabListContent(
 }
 
 @Composable
-private fun SemesterSummaryCard(summary: SemesterGradeSummary) {
-    Surface(
-        shape = StudyCardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth(),
+private fun UpcomingMoedFilterBar(
+    totalCount: Int,
+    options: List<ExamMoedOption>,
+    selectedMoeds: Set<String>,
+    onToggleMoed: (String?) -> Unit,
+) {
+    val isAllSelected = selectedMoeds.isEmpty()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        GezerPillChip(
+            label = "הכל ($totalCount)",
+            selected = isAllSelected,
+            onClick = { onToggleMoed(null) },
+        )
+        for (option in options) {
+            val isSelected = option.moed in selectedMoeds
+            GezerPillChip(
+                label = "${GezerExamRules.formatMoedDisplay(option.moed)} (${option.count})",
+                selected = isSelected,
+                onClick = { onToggleMoed(option.moed) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SemesterFilterBar(
+    semesterTitles: List<String>,
+    selectedSemesterTitle: String?,
+    onSelectSemester: (String?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (semester in semesterTitles) {
+            GezerPillChip(
+                label = GezerExamRules.formatShortSemesterChip(semester),
+                selected = selectedSemesterTitle == semester,
+                onClick = { onSelectSemester(semester) },
+            )
+        }
+        GezerPillChip(
+            label = "כל הסמסטרים",
+            selected = selectedSemesterTitle == null,
+            onClick = { onSelectSemester(null) },
+        )
+    }
+}
+
+@Composable
+private fun GezerPillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val bgColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val fgColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = bgColor,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                BidiText(
-                    text = summary.semesterTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-                Text(
-                    text = "${summary.gradedCourseCount} graded final course${if (summary.gradedCourseCount == 1) "" else "s"} · unweighted",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            summary.unweightedAverage?.let { avg ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Text(
-                        text = String.format(Locale.US, "%.1f", avg),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            BidiText(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = fgColor,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpcomingMonthSection(
+    monthGroup: UpcomingMonthGroup,
+    todayEpochDay: Long,
+    onOpenCourse: (Long) -> Unit,
+    onAddSingleToCalendar: (ExamRecordEntity) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (monthGroup.monthLabel.isNotBlank()) {
+            Text(
+                text = monthGroup.monthLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        Surface(
+            shape = StudyCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                monthGroup.items.forEachIndexed { index, model ->
+                    UpcomingExamRow(
+                        model = model,
+                        todayEpochDay = todayEpochDay,
+                        onOpenCourse = onOpenCourse,
+                        onAddSingleToCalendar = { onAddSingleToCalendar(model.exam) },
                     )
+                    if (index < monthGroup.items.lastIndex) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+                    }
                 }
             }
         }
@@ -645,11 +829,10 @@ private fun SemesterSummaryCard(summary: SemesterGradeSummary) {
 }
 
 @Composable
-private fun ExamCard(
+private fun UpcomingExamRow(
     model: ExamCardModel,
-    isUpcomingView: Boolean,
+    todayEpochDay: Long,
     onOpenCourse: (Long) -> Unit,
-    onOpenOrDownloadPdf: () -> Unit,
     onAddSingleToCalendar: () -> Unit,
 ) {
     val exam = model.exam
@@ -658,11 +841,343 @@ private fun ExamCard(
         hex = matchedCourse?.accentColorHex,
         courseId = matchedCourse?.id ?: exam.courseNumber.hashCode().toLong(),
     )
-    val iconSpec = if (matchedCourse != null) {
-        CourseIconRules.resolve(matchedCourse.iconKey, matchedCourse.fullname)
+    val epochDay = exam.examDateEpochDay
+    val isSoon = epochDay != null && (epochDay - todayEpochDay) <= 14L
+
+    val tileBg = if (isSoon) {
+        MaterialTheme.colorScheme.tertiaryContainer
     } else {
-        CourseIconRules.resolve(null, exam.courseName)
+        MaterialTheme.colorScheme.surfaceContainer
     }
+    val tileFg = if (isSoon) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (matchedCourse != null) {
+                    Modifier.clickable { onOpenCourse(matchedCourse.id) }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Compact calendar date tile on the Start (Right in RTL)
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = tileBg,
+            modifier = Modifier.size(46.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = epochDay?.let { GezerExamRules.formatDayOfMonth(it) } ?: "--",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = tileFg,
+                )
+                Text(
+                    text = epochDay?.let { GezerExamRules.formatHebrewShortMonth(it) } ?: "",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tileFg.copy(alpha = 0.85f),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // Course title + Moed chip + Hebrew countdown
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BidiText(
+                text = exam.courseName.ifBlank { exam.courseNumber },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = accent?.container ?: MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    BidiText(
+                        text = GezerExamRules.formatMoedDisplay(exam.moed),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                if (epochDay != null) {
+                    Text(
+                        text = GezerExamRules.formatHebrewCountdownLabel(epochDay, todayEpochDay),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Compact 1-tap Add to Calendar icon button
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button, onClick = onAddSingleToCalendar),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.EventAvailable,
+                    contentDescription = "הוסף ליומן",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SemesterSummaryHeroCard(summary: SemesterGradeSummary) {
+    val tone90 = rememberGradeToneColors(95.0)
+    val tone80 = rememberGradeToneColors(85.0)
+    val toneBelow = GradeToneColors(
+        container = MaterialTheme.colorScheme.surfaceContainer,
+        content = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    Surface(
+        shape = StudyCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    BidiText(
+                        text = summary.semesterTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                summary.unweightedAverage?.let { avg ->
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = String.format(Locale.US, "%.1f", avg),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+
+            // Grade distribution band pills (90+, 80-89, <80) in clean LTR numeric order
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GradeBandPill(
+                        count = summary.count90Plus,
+                        bandLabel = "90+",
+                        colors = tone90,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GradeBandPill(
+                        count = summary.count80To89,
+                        bandLabel = "80–89",
+                        colors = tone80,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GradeBandPill(
+                        count = summary.countBelow80,
+                        bandLabel = "<80",
+                        colors = toneBelow,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeBandPill(
+    count: Int,
+    bandLabel: String,
+    colors: GradeToneColors,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = colors.container,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.content,
+            )
+            Text(
+                text = " · $bandLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.content.copy(alpha = 0.9f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CourseGradeCard(
+    model: CourseGradeCardModel,
+    onOpenCourse: (Long) -> Unit,
+    onOpenOrDownloadPdf: (ExamRecordEntity) -> Unit,
+) {
+    val accent = rememberCourseAccent(
+        hex = model.matchedCourse?.accentColorHex,
+        courseId = model.matchedCourse?.id ?: model.courseNumber.hashCode().toLong(),
+    )
+    val stripColor = accent?.accent ?: MaterialTheme.colorScheme.primary
+    val headlineTone = rememberGradeToneColors(model.headlineGradeValue)
+
+    Surface(
+        shape = StudyCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+        ) {
+            // 4dp colored course accent bar on the Start (Right in RTL)
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(stripColor),
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                // Clean course header: course title + headline final grade only (no course # or group)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (model.matchedCourse != null) {
+                                Modifier.clickable { onOpenCourse(model.matchedCourse.id) }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BidiText(
+                        text = model.courseName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!model.headlineGradeText.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = headlineTone.container,
+                        ) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = model.headlineGradeText,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = headlineTone.content,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+
+                // Inline exam sitting rows
+                model.sittings.forEachIndexed { index, sitting ->
+                    ExamSittingRow(
+                        model = sitting,
+                        onOpenOrDownloadPdf = { onOpenOrDownloadPdf(sitting.exam) },
+                    )
+                    if (index < model.sittings.lastIndex) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExamSittingRow(
+    model: ExamSittingModel,
+    onOpenOrDownloadPdf: () -> Unit,
+) {
+    val exam = model.exam
     val hasCachedPdf = remember(exam.localPdfPath) {
         exam.localPdfPath?.let { path ->
             val f = File(path)
@@ -670,249 +1185,171 @@ private fun ExamCard(
         } == true
     }
     val canDownloadPdf = exam.notebookStatus == ExamNotebookStatus.AVAILABLE && !exam.scanInputName.isNullOrBlank()
-    val todayDay = GezerExamRules.todayEpochDay()
-    val isFutureOrToday = exam.examDateEpochDay != null && exam.examDateEpochDay >= todayDay
+    val shortPublished = remember(exam.publishedAtText) {
+        GezerExamRules.formatShortPublishedAt(exam.publishedAtText)
+    }
+    val isGraded = exam.gradeStatus == ExamGradeStatus.GRADED
+    val examScoreText = exam.examGradeText?.takeIf { it.isNotBlank() }
+    val finalScoreText = exam.finalGradeText?.takeIf { it.isNotBlank() }
 
-    Surface(
-        shape = StudyCardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Start (Right in RTL): Moed + exam date + publish timestamp / status
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (accent != null) {
-                    Box(
-                        modifier = if (matchedCourse != null) {
-                            Modifier.clickable { onOpenCourse(matchedCourse.id) }
-                        } else {
-                            Modifier
-                        },
-                    ) {
-                        StudyIcon(accent = accent) {
-                            Icon(
-                                imageVector = iconSpec.imageVector(),
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                BidiText(
+                    text = GezerExamRules.formatMoedDisplay(exam.moed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                if (exam.examDateText.isNotBlank()) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = exam.examDateText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
                 }
+            }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            if (shortPublished.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    BidiText(
-                        text = exam.courseName.ifBlank { exam.courseNumber },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
+                    Text(
+                        text = "פורסם",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = accent?.container ?: MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            BidiText(
-                                text = GezerExamRules.formatMoedDisplay(exam.moed),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                        if (exam.examDateText.isNotBlank()) {
-                            BidiText(
-                                text = exam.examDateText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    val metaParts = buildList {
-                        if (exam.courseNumber.isNotBlank()) add(exam.courseNumber)
-                        if (exam.groupNumber.isNotBlank()) add("Grp ${exam.groupNumber}")
-                        if (exam.publishedAtText.isNotBlank() && !isUpcomingView) {
-                            add("Published ${exam.publishedAtText.substringBefore(" ")}")
-                        }
-                    }
-                    if (metaParts.isNotEmpty()) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
-                            text = metaParts.joinToString(" · "),
+                            text = shortPublished,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                }
-
-                // Right-aligned countdown pill (Upcoming) or Grade badge (Grades)
-                if (isUpcomingView && exam.examDateEpochDay != null) {
-                    val diff = exam.examDateEpochDay - todayDay
-                    val pillColor = if (diff <= 3L) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    }
-                    val pillTextColor = if (diff <= 3L) {
-                        MaterialTheme.colorScheme.onTertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = pillColor,
-                    ) {
-                        Text(
-                            text = GezerExamRules.formatCountdownLabel(exam.examDateEpochDay, todayDay),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = pillTextColor,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                } else if (exam.gradeStatus == ExamGradeStatus.GRADED) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        val primaryGrade = exam.finalGradeText ?: exam.examGradeText
-                        val primaryLabel = if (exam.finalGradeText != null) "Final" else "Exam"
-                        if (primaryGrade != null) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                ) {
-                                    Text(
-                                        text = primaryGrade,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    Text(
-                                        text = primaryLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                    )
-                                }
-                            }
-                        }
-                        if (exam.finalGradeText != null && exam.examGradeText != null) {
-                            Text(
-                                text = "Exam: ${exam.examGradeText}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
             }
 
-            // Status note when ungraded / lecturer viewing
-            val statusNote = when {
-                !isUpcomingView && exam.gradeStatus == ExamGradeStatus.NOT_REPORTED -> "No grade reported for this moed"
+            val secondaryNote = when {
+                !isGraded && exam.gradeStatus == ExamGradeStatus.NOT_REPORTED -> "לא דווח ציון"
                 exam.notebookStatus == ExamNotebookStatus.LECTURER_VIEWING -> exam.notebookStatusText
                 else -> null
             }
-            if (!statusNote.isNullOrBlank()) {
+            if (!secondaryNote.isNullOrBlank()) {
                 BidiText(
-                    text = statusNote,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = secondaryNote,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
 
-            // Action row (Exam PDF download/open, Add to Calendar, Jump to Course)
-            val showActions = canDownloadPdf || isFutureOrToday || matchedCourse != null
-            if (showActions) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (canDownloadPdf) {
-                        FilledTonalButton(
-                            onClick = onOpenOrDownloadPdf,
-                            enabled = !model.isDownloadingPdf,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            if (model.isDownloadingPdf) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Loading PDF...", style = MaterialTheme.typography.labelMedium)
+        // Exam grade + Final grade (always show final grade whenever Gezer reports one,
+        // even when it equals the exam grade, to distinguish finals from mid-semester quizzes).
+        if (isGraded && (examScoreText != null || finalScoreText != null)) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                if (examScoreText != null) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = examScoreText,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                if (finalScoreText != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = "סופי",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = finalScoreText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Icon-only PDF button (no "מחברת" text label)
+        if (canDownloadPdf) {
+            val btnBg = if (hasCachedPdf) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
+            val btnFg = if (hasCachedPdf) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = btnBg,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        enabled = !model.isDownloadingPdf,
+                        role = Role.Button,
+                        onClick = onOpenOrDownloadPdf,
+                    ),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (model.isDownloadingPdf) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = btnFg,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (hasCachedPdf) {
+                                Icons.Outlined.PictureAsPdf
                             } else {
-                                Icon(
-                                    imageVector = if (hasCachedPdf) Icons.Outlined.PictureAsPdf else Icons.Outlined.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (hasCachedPdf) "Open Exam PDF" else "Exam Scan PDF",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                                if (hasCachedPdf) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.Outlined.CheckCircle,
-                                        contentDescription = "Saved offline",
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (isFutureOrToday) {
-                        OutlinedButton(
-                            onClick = onAddSingleToCalendar,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.EventAvailable,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add to Calendar", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    if (matchedCourse != null) {
-                        IconButton(onClick = { onOpenCourse(matchedCourse.id) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.School,
-                                contentDescription = "Open course",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                                Icons.Outlined.Download
+                            },
+                            contentDescription = if (hasCachedPdf) {
+                                "פתח מחברת בחינה"
+                            } else {
+                                "הורד מחברת בחינה"
+                            },
+                            tint = btnFg,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
             }
@@ -924,7 +1361,8 @@ private fun ExamCard(
 private fun EmptyExamsState(
     title: String,
     subtitle: String,
-    onRefresh: () -> Unit,
+    actionLabel: String,
+    onAction: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -934,7 +1372,7 @@ private fun EmptyExamsState(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Outlined.Grading,
+            imageVector = GezerIcons.CarrotOutlined,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(40.dp),
@@ -949,8 +1387,8 @@ private fun EmptyExamsState(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton(onClick = onRefresh) {
-            Text("Refresh from BGU Gezer")
+        TextButton(onClick = onAction) {
+            Text(actionLabel)
         }
     }
 }
@@ -1028,17 +1466,6 @@ private fun ExportExamsCalendarSheet(
                             } else {
                                 selectedMoeds + option.moed
                             }
-                        },
-                        leadingIcon = if (isSelected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else {
-                            null
                         },
                         label = {
                             BidiText(

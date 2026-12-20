@@ -6,7 +6,7 @@ package com.betterbgu.app.ui.navigation
 enum class MainTab(val label: String) {
     COURSES("Courses"),
     DEADLINES("Deadlines"),
-    EXAMS("Exams"),
+    EXAMS("Gezer"),
     SAVED("Saved"),
 }
 

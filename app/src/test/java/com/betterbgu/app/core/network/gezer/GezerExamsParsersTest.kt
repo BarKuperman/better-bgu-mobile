@@ -211,6 +211,14 @@ class GezerExamsParsersTest {
         assertEquals("FAKE_EXPARS_TOKEN_123", form.expars)
 
         assertTrue(GezerExamsParsers.isValidPdfHeader("%PDF-1.7\nbody".toByteArray()))
-        assertFalse(GezerExamsParsers.isValidPdfHeader("<html>error</html>".toByteArray()))
+        assertEquals(0, GezerExamsParsers.findPdfHeaderOffset("%PDF-1.7\nbody".toByteArray()))
+
+        // Live-verified BGU exam.php prefix: 0x20 0x0D 0x0A before %PDF-1.2
+        val bguPrefixedPdf = byteArrayOf(0x20, 0x0D, 0x0A) + "%PDF-1.2\n%dhi9hklfrp25\n".toByteArray()
+        assertEquals(3, GezerExamsParsers.findPdfHeaderOffset(bguPrefixedPdf))
+        assertTrue(GezerExamsParsers.isValidPdfHeader(bguPrefixedPdf))
+
+        assertFalse(GezerExamsParsers.isValidPdfHeader("<html>%PDF-1.2</html>".toByteArray()))
+        assertEquals(-1, GezerExamsParsers.findPdfHeaderOffset("<html>error</html>".toByteArray()))
     }
 }

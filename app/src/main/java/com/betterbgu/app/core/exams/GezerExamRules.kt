@@ -18,17 +18,42 @@ data class SemesterGradeSummary(
     val semesterTitle: String,
     val gradedCourseCount: Int,
     val unweightedAverage: Double?,
+    val count90Plus: Int = 0,
+    val count80To89: Int = 0,
+    val countBelow80: Int = 0,
+)
+
+data class CourseExamGroup(
+    val groupKey: String,
+    val semesterOrder: Int,
+    val semesterTitle: String,
+    val courseNumber: String,
+    val courseName: String,
+    val headlineGradeText: String?,
+    val headlineGradeValue: Double?,
+    val sittings: List<ExamRecordEntity>,
 )
 
 /**
  * Pure-JVM business rules for BGU Gezer exam schedule filtering, moed classification,
- * Moodle course accent matching, semester averages, and privacy-safe PDF filenames.
+ * Moodle course accent matching, semester averages, course grouping, Hebrew date formatting,
+ * and privacy-safe PDF filenames.
  */
 object GezerExamRules {
 
     private val ISRAEL_ZONE: ZoneId = ZoneId.of("Asia/Jerusalem")
     private val NON_DIGITS_REGEX = Regex("""[^0-9]""")
     private val QUIZ_NUMBER_REGEX = Regex("""בוחן\s*(\d+)""")
+    private val PUBLISHED_SECONDS_REGEX = Regex("""^(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}):\d{2}$""")
+
+    private val HEBREW_MONTHS_FULL = arrayOf(
+        "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
+        "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר",
+    )
+    private val HEBREW_MONTHS_SHORT = arrayOf(
+        "ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני",
+        "יולי", "אוג׳", "ספט׳", "אוק׳", "נוב׳", "דצמ׳",
+    )
 
     fun todayEpochDay(nowMs: Long = System.currentTimeMillis()): Long {
         return java.time.Instant.ofEpochMilli(nowMs)
@@ -79,6 +104,44 @@ object GezerExamRules {
     }
 
     /**
+     * Toggles a moed chip in the Upcoming tab's multi-select filter bar.
+     * An empty set represents "All" (`הכל`). Passing `toggledMoed = null` resets to "All",
+     * and selecting every available moed normalizes back to "All".
+     */
+    fun toggleUpcomingMoedFilter(
+        currentSelected: Set<String>,
+        toggledMoed: String?,
+        allAvailableMoeds: Set<String>,
+    ): Set<String> {
+        if (toggledMoed == null) return emptySet()
+        val normalized = normalizeMoedLabel(toggledMoed)
+        val next = if (normalized in currentSelected) {
+            currentSelected - normalized
+        } else {
+            currentSelected + normalized
+        }
+        val normalizedAll = allAvailableMoeds.map { normalizeMoedLabel(it) }.toSet()
+        return if (normalizedAll.isNotEmpty() && next.containsAll(normalizedAll)) {
+            emptySet()
+        } else {
+            next
+        }
+    }
+
+    /**
+     * Filters [upcomingExams] for display in the Upcoming tab.
+     * An empty [selectedMoeds] set means "All" and returns every upcoming exam.
+     */
+    fun filterUpcomingForDisplay(
+        upcomingExams: List<ExamRecordEntity>,
+        selectedMoeds: Set<String>,
+    ): List<ExamRecordEntity> {
+        if (selectedMoeds.isEmpty()) return upcomingExams
+        val normalizedSet = selectedMoeds.map { normalizeMoedLabel(it) }.toSet()
+        return upcomingExams.filter { normalizeMoedLabel(it.moed) in normalizedSet }
+    }
+
+    /**
      * Default selection for selective calendar export: Moed א' and mid-semester quizzes (`בוחן*`)
      * are pre-selected while Moed ב' / מיוחד / ד' are opt-in to avoid calendar clutter.
      */
@@ -96,6 +159,17 @@ object GezerExamRules {
         if (selectedMoeds.isEmpty()) return emptyList()
         val normalizedSet = selectedMoeds.map { normalizeMoedLabel(it) }.toSet()
         return upcomingExams.filter { normalizeMoedLabel(it.moed) in normalizedSet }
+    }
+
+    /**
+     * Selects the most recent semester that has at least one graded exam as the initial Grades
+     * tab filter, avoiding landing on an empty current semester before exams are graded.
+     */
+    fun defaultGradesSemesterTitle(exams: List<ExamRecordEntity>): String? {
+        return exams
+            .filter { it.gradeStatus == ExamGradeStatus.GRADED }
+            .minByOrNull { it.semesterOrder }
+            ?.semesterTitle
     }
 
     /**
@@ -132,9 +206,58 @@ object GezerExamRules {
     }
 
     /**
-     * Computes an unweighted average of graded final courses in [semesterExams].
-     * When a course has multiple graded moeds (e.g., Moed א' and Moed ב'), prefers the latest
-     * published/dated sitting's final grade (falling back to exam grade if no final grade exists).
+     * Groups filtered Grades rows into one card per course within each semester, preserving
+     * semester ordering and sorting each course's sittings logically (Moed א' → ב' → מיוחד → quizzes).
+     */
+    fun groupGradesByCourse(exams: List<ExamRecordEntity>): List<CourseExamGroup> {
+        if (exams.isEmpty()) return emptyList()
+        val grouped = LinkedHashMap<String, MutableList<ExamRecordEntity>>()
+        for (exam in exams) {
+            val courseKey = exam.courseNumber.ifBlank { exam.courseName }
+            val key = "${exam.semesterOrder}|${exam.semesterTitle}|$courseKey"
+            grouped.getOrPut(key) { ArrayList() }.add(exam)
+        }
+
+        return grouped.entries.map { (key, rows) ->
+            val sortedSittings = rows.sortedWith(
+                compareBy<ExamRecordEntity> { moedSortRank(it.moed) }
+                    .thenBy { it.examDateEpochDay ?: Long.MAX_VALUE }
+                    .thenBy { it.rowOrder },
+            )
+            val first = sortedSittings.first()
+            val latestFinalRow = sortedSittings
+                .filter { it.finalGradeValue != null }
+                .maxWithOrNull(
+                    compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
+                        .thenBy { it.publishedAtEpochMs }
+                        .thenBy { moedSortRank(it.moed) },
+                )
+            val fallbackExamRow = if (latestFinalRow == null) {
+                sortedSittings
+                    .filter { it.examGradeValue != null }
+                    .maxWithOrNull(
+                        compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
+                            .thenBy { it.publishedAtEpochMs },
+                    )
+            } else {
+                null
+            }
+            CourseExamGroup(
+                groupKey = key,
+                semesterOrder = first.semesterOrder,
+                semesterTitle = first.semesterTitle,
+                courseNumber = first.courseNumber,
+                courseName = first.courseName.ifBlank { first.courseNumber },
+                headlineGradeText = latestFinalRow?.finalGradeText ?: fallbackExamRow?.examGradeText,
+                headlineGradeValue = latestFinalRow?.finalGradeValue ?: fallbackExamRow?.examGradeValue,
+                sittings = sortedSittings,
+            )
+        }
+    }
+
+    /**
+     * Computes an unweighted average and score-band distribution (`90+`, `80-89`, `<80`)
+     * of graded final courses in [semesterExams].
      */
     fun computeSemesterSummary(
         semesterTitle: String,
@@ -142,7 +265,7 @@ object GezerExamRules {
     ): SemesterGradeSummary {
         val byCourse = semesterExams
             .filter { it.finalGradeValue != null }
-            .groupBy { it.courseNumber.ifBlank { it.courseName } }
+            .groupBy { "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}" }
 
         val courseFinalGrades = byCourse.values.mapNotNull { rows ->
             val latest = rows.maxWithOrNull(
@@ -163,6 +286,9 @@ object GezerExamRules {
             semesterTitle = semesterTitle,
             gradedCourseCount = courseFinalGrades.size,
             unweightedAverage = average,
+            count90Plus = courseFinalGrades.count { it >= 90.0 },
+            count80To89 = courseFinalGrades.count { it >= 80.0 && it < 90.0 },
+            countBelow80 = courseFinalGrades.count { it < 80.0 },
         )
     }
 
@@ -172,7 +298,7 @@ object GezerExamRules {
     fun formatMoedDisplay(moed: String): String {
         val trimmed = normalizeMoedLabel(moed)
         return when {
-            trimmed.isEmpty() -> "Exam"
+            trimmed.isEmpty() -> "בחינה"
             trimmed.startsWith("בוחן") -> trimmed
             trimmed.startsWith("מועד") -> trimmed
             else -> "מועד $trimmed"
@@ -181,6 +307,51 @@ object GezerExamRules {
 
     fun normalizeMoedLabel(moed: String): String =
         moed.trim().replace(Regex("""\s+"""), " ")
+
+    fun formatShortSemesterChip(semesterTitle: String): String {
+        return semesterTitle
+            .removePrefix("שנה\"ל ")
+            .replace("סמסטר ", "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
+    fun formatShortPublishedAt(publishedAtText: String): String {
+        val trimmed = publishedAtText.trim()
+        if (trimmed.isEmpty()) return ""
+        return PUBLISHED_SECONDS_REGEX.matchEntire(trimmed)?.groupValues?.getOrNull(1) ?: trimmed
+    }
+
+    fun formatHebrewMonthYear(examDateEpochDay: Long): String {
+        val date = LocalDate.ofEpochDay(examDateEpochDay)
+        val monthName = HEBREW_MONTHS_FULL[(date.monthValue - 1).coerceIn(0, 11)]
+        return "$monthName ${date.year}"
+    }
+
+    fun formatHebrewShortMonth(examDateEpochDay: Long): String {
+        val date = LocalDate.ofEpochDay(examDateEpochDay)
+        return HEBREW_MONTHS_SHORT[(date.monthValue - 1).coerceIn(0, 11)]
+    }
+
+    fun formatDayOfMonth(examDateEpochDay: Long): String {
+        val day = LocalDate.ofEpochDay(examDateEpochDay).dayOfMonth
+        return String.format(Locale.US, "%02d", day)
+    }
+
+    fun formatHebrewCountdownLabel(
+        examDateEpochDay: Long,
+        todayEpochDay: Long = todayEpochDay(),
+    ): String {
+        val diff = examDateEpochDay - todayEpochDay
+        return when {
+            diff < -1L -> "לפני ${-diff} ימים"
+            diff == -1L -> "אתמול"
+            diff == 0L -> "היום"
+            diff == 1L -> "מחר"
+            diff == 2L -> "בעוד יומיים"
+            else -> "בעוד $diff ימים"
+        }
+    }
 
     /**
      * Matches an 8-digit BGU Gezer course number (e.g., `20212011`) against cached Moodle courses

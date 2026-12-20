@@ -7,6 +7,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -72,6 +73,22 @@ class GezerClient(
         }
 
     /**
+     * Fetches all historical semesters (`GET /meser/crslist.php?moresemesters=1&isheb=1`)
+     * reusing the active authenticated `PHPSESSID` session (silently re-logging in once if expired).
+     */
+    suspend fun fetchHistoricalExams(baseSemesterOrder: Int): List<ParsedGezerSemester> =
+        withContext(Dispatchers.IO) {
+            val historicalHtml = executeAuthenticatedGet(
+                url = "$normalizedBaseUrl/crslist.php?moresemesters=1&isheb=1",
+                referer = "$normalizedBaseUrl/main.php",
+            )
+            GezerExamsParsers.parseExamListPage(
+                html = historicalHtml,
+                baseSemesterOrder = baseSemesterOrder,
+            )
+        }
+
+    /**
      * Fetches current & previous semesters (`POST /meser/main.php`) and optionally all
      * historical semesters (`GET /meser/crslist.php?moresemesters=1&isheb=1`).
      */
@@ -86,20 +103,14 @@ class GezerClient(
                 return@withContext recentSemesters
             }
 
-            val historicalHtml = executeAuthenticatedGet(
-                url = "$normalizedBaseUrl/crslist.php?moresemesters=1&isheb=1",
-                referer = "$normalizedBaseUrl/main.php",
-            )
-            val historicalSemesters = GezerExamsParsers.parseExamListPage(
-                html = historicalHtml,
-                baseSemesterOrder = recentSemesters.size,
-            )
+            val historicalSemesters = fetchHistoricalExams(baseSemesterOrder = recentSemesters.size)
             recentSemesters + historicalSemesters
         }
 
     /**
      * Executes the verified 2-step PDF download (`tiflink.php` → `exam.php`) and streams the
-     * validated PDF binary into [targetPartFile].
+     * validated PDF binary into [targetPartFile], stripping BGU PHP's leading whitespace
+     * (`0x20 0x0D 0x0A`) before `%PDF-` so strict PDF viewers open the file cleanly.
      */
     suspend fun downloadExamPdfToFile(
         scanInputName: String,
@@ -109,86 +120,114 @@ class GezerClient(
         if (scanInputName.isBlank()) {
             throw IOException("Missing Gezer scan token for this exam")
         }
+        if (!cookieJar.hasCookie("PHPSESSID")) {
+            loginAndFetchMainHtml()
+        }
 
-        // Step 1: POST tiflink.php to resolve the exam.php form (retry once on expired PHPSESSID).
-        val pdfForm = executeWithSessionRetry {
+        val origin = originHeader()
+        executeWithSessionRetry {
+            // Step 1: POST tiflink.php to resolve the exam.php confirmation form.
             val tiflinkFormBody = FormBody.Builder(GezerExamsParsers.WINDOWS_1255)
                 .add(scanInputName, scanInputValue.ifBlank { "קובץ המחברת" })
                 .add("isheb", "1")
                 .build()
             val tiflinkRequest = Request.Builder()
                 .url("$normalizedBaseUrl/tiflink.php")
+                .header("Origin", origin)
                 .header("Referer", "$normalizedBaseUrl/main.php")
                 .post(tiflinkFormBody)
                 .build()
 
-            val html = executeHtmlRequest(httpClient, tiflinkRequest)
-            when (val authState = GezerExamsParsers.inspectAuthState(html)) {
-                GezerAuthPageState.SessionExpired -> null // signal retry
+            val tiflinkHtml = executeHtmlRequest(httpClient, tiflinkRequest)
+            val pdfForm = when (val authState = GezerExamsParsers.inspectAuthState(tiflinkHtml)) {
+                GezerAuthPageState.SessionExpired -> return@executeWithSessionRetry null
                 is GezerAuthPageState.InvalidCredentials -> {
                     throw GezerAuthException(authState.message, isInvalidCredentials = true)
                 }
                 GezerAuthPageState.Authenticated -> {
-                    GezerExamsParsers.parseTiflinkPdfForm(html)
-                        ?: throw IOException("Could not find PDF download form on Gezer exam scan page")
+                    GezerExamsParsers.parseTiflinkPdfForm(tiflinkHtml)
+                        ?: return@executeWithSessionRetry null
                 }
             }
-        }
 
-        // Step 2: POST exam.php to stream the raw PDF binary.
-        val examUrl = resolveRelativeUrl(pdfForm.actionPath)
-        val examFormBody = FormBody.Builder(GezerExamsParsers.WINDOWS_1255)
-            .add(pdfForm.submitName, pdfForm.submitValue)
-            .add("expars", pdfForm.expars)
-            .build()
-        val examRequest = Request.Builder()
-            .url(examUrl)
-            .header("Referer", "$normalizedBaseUrl/tiflink.php")
-            .post(examFormBody)
-            .build()
+            // Step 2: POST exam.php to stream the raw PDF binary.
+            val examUrl = resolveRelativeUrl(pdfForm.actionPath)
+            val examFormBody = FormBody.Builder(GezerExamsParsers.WINDOWS_1255)
+                .add(pdfForm.submitName, pdfForm.submitValue)
+                .add("expars", pdfForm.expars)
+                .build()
+            val examRequest = Request.Builder()
+                .url(examUrl)
+                .header("Origin", origin)
+                .header("Referer", "$normalizedBaseUrl/tiflink.php")
+                .post(examFormBody)
+                .build()
 
-        httpClient.newCall(examRequest).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("Gezer exam PDF download failed (HTTP ${response.code})")
-            }
-            val contentType = response.header("Content-Type").orEmpty()
-            val body = response.body ?: throw IOException("Empty PDF response from Gezer")
-            if (contentType.contains("text/html", ignoreCase = true)) {
-                val html = GezerExamsParsers.decodeGezerHtml(
-                    bytes = body.bytes(),
-                    contentTypeCharset = body.contentType()?.charset(),
-                )
-                val authState = GezerExamsParsers.inspectAuthState(html)
-                if (authState is GezerAuthPageState.InvalidCredentials) {
-                    throw GezerAuthException(authState.message, isInvalidCredentials = true)
+            httpClient.newCall(examRequest).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("Gezer exam PDF download failed (HTTP ${response.code})")
                 }
-                throw IOException("Gezer returned an HTML page instead of an exam PDF")
-            }
-            if (contentType.isNotBlank() &&
-                !contentType.contains("pdf", ignoreCase = true) &&
-                !contentType.contains("octet-stream", ignoreCase = true)
-            ) {
-                throw IOException("Unexpected Gezer exam file type: $contentType")
-            }
-
-            body.byteStream().use { input ->
-                val header = ByteArray(8192)
-                val firstRead = input.read(header)
-                if (firstRead < 5 || !GezerExamsParsers.isValidPdfHeader(header, firstRead)) {
-                    throw IOException("Downloaded Gezer file is not a valid PDF document")
-                }
-                targetPartFile.parentFile?.mkdirs()
-                FileOutputStream(targetPartFile).use { output ->
-                    output.write(header, 0, firstRead)
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        output.write(buffer, 0, read)
+                val contentType = response.header("Content-Type").orEmpty()
+                val body = response.body ?: throw IOException("Empty PDF response from Gezer")
+                if (contentType.contains("text/html", ignoreCase = true)) {
+                    val html = GezerExamsParsers.decodeGezerHtml(
+                        bytes = body.bytes(),
+                        contentTypeCharset = body.contentType()?.charset(),
+                    )
+                    return@executeWithSessionRetry when (val authState = GezerExamsParsers.inspectAuthState(html)) {
+                        GezerAuthPageState.SessionExpired -> null
+                        is GezerAuthPageState.InvalidCredentials -> {
+                            throw GezerAuthException(authState.message, isInvalidCredentials = true)
+                        }
+                        GezerAuthPageState.Authenticated -> {
+                            throw IOException("Gezer returned an HTML page instead of an exam PDF")
+                        }
                     }
-                    output.flush()
+                }
+                if (contentType.isNotBlank() &&
+                    !contentType.contains("pdf", ignoreCase = true) &&
+                    !contentType.contains("octet-stream", ignoreCase = true)
+                ) {
+                    throw IOException("Unexpected Gezer exam file type: $contentType")
+                }
+
+                body.byteStream().use { input ->
+                    // Read in a loop up to 1024 bytes so chunked HTTP responses never fail
+                    // on a short first read, and so BGU's leading `20 0D 0A` before `%PDF-`
+                    // is reliably detected and stripped.
+                    val probe = ByteArray(1024)
+                    var probeRead = 0
+                    while (probeRead < probe.size) {
+                        val n = input.read(probe, probeRead, probe.size - probeRead)
+                        if (n <= 0) break
+                        probeRead += n
+                        if (probeRead >= 32 && GezerExamsParsers.findPdfHeaderOffset(probe, probeRead) >= 0) {
+                            break
+                        }
+                    }
+
+                    val pdfOffset = GezerExamsParsers.findPdfHeaderOffset(probe, probeRead)
+                    if (pdfOffset < 0) {
+                        if (probeRead == 0) {
+                            return@executeWithSessionRetry null
+                        }
+                        throw IOException("Downloaded Gezer file is not a valid PDF document")
+                    }
+
+                    targetPartFile.parentFile?.mkdirs()
+                    FileOutputStream(targetPartFile).use { output ->
+                        output.write(probe, pdfOffset, probeRead - pdfOffset)
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                        }
+                        output.flush()
+                    }
                 }
             }
+            Unit
         }
     }
 
@@ -323,6 +362,16 @@ class GezerClient(
             return path
         }
         return "$normalizedBaseUrl/${path.trimStart('/')}"
+    }
+
+    private fun originHeader(): String {
+        val url = normalizedBaseUrl.toHttpUrlOrNull() ?: return "https://gezer1.bgu.ac.il"
+        val isDefaultPort = (url.scheme == "https" && url.port == 443) || (url.scheme == "http" && url.port == 80)
+        return if (isDefaultPort) {
+            "${url.scheme}://${url.host}"
+        } else {
+            "${url.scheme}://${url.host}:${url.port}"
+        }
     }
 
     companion object {

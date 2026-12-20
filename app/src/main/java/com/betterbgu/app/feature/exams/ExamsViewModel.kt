@@ -35,6 +35,28 @@ data class ExamCardModel(
     val isDownloadingPdf: Boolean,
 )
 
+data class UpcomingMonthGroup(
+    val monthLabel: String,
+    val items: List<ExamCardModel>,
+)
+
+data class ExamSittingModel(
+    val exam: ExamRecordEntity,
+    val isDownloadingPdf: Boolean,
+)
+
+data class CourseGradeCardModel(
+    val groupKey: String,
+    val semesterOrder: Int,
+    val semesterTitle: String,
+    val courseNumber: String,
+    val courseName: String,
+    val matchedCourse: CourseEntity?,
+    val headlineGradeText: String?,
+    val headlineGradeValue: Double?,
+    val sittings: List<ExamSittingModel>,
+)
+
 data class ExamsUiState(
     val isInitialLoading: Boolean = true,
     val hasGezerId: Boolean = false,
@@ -42,13 +64,17 @@ data class ExamsUiState(
     val idInputError: String? = null,
     val isRefreshing: Boolean = false,
     val selectedTab: ExamsTab = ExamsTab.UPCOMING,
+    val totalUpcomingCount: Int = 0,
+    val selectedUpcomingMoeds: Set<String> = emptySet(),
+    val upcomingMoedOptions: List<ExamMoedOption> = emptyList(),
+    val upcomingExams: List<ExamCardModel> = emptyList(),
+    val upcomingMonthGroups: List<UpcomingMonthGroup> = emptyList(),
     val semesterTitles: List<String> = emptyList(),
     val selectedSemesterTitle: String? = null,
     val showAllMoeds: Boolean = false,
-    val upcomingExams: List<ExamCardModel> = emptyList(),
-    val gradeExams: List<ExamCardModel> = emptyList(),
-    val upcomingMoedOptions: List<ExamMoedOption> = emptyList(),
+    val gradeCourseGroups: List<CourseGradeCardModel> = emptyList(),
     val semesterSummary: SemesterGradeSummary? = null,
+    val todayEpochDay: Long = GezerExamRules.todayEpochDay(),
     val lastSyncedAtMs: Long = 0L,
     val errorMessage: String? = null,
     val needsCredentialUpdate: Boolean = false,
@@ -57,7 +83,9 @@ data class ExamsUiState(
 
 private data class ExamsLocalControls(
     val selectedTab: ExamsTab = ExamsTab.UPCOMING,
+    val selectedUpcomingMoeds: Set<String> = emptySet(),
     val selectedSemesterTitle: String? = null,
+    val hasExplicitSemesterSelection: Boolean = false,
     val showAllMoeds: Boolean = false,
     val isRefreshing: Boolean = false,
     val isConnectingId: Boolean = false,
@@ -86,48 +114,89 @@ class ExamsViewModel(
         controls,
         snackbarEvent,
     ) { hasGezerId, exams, moodleCourses, ctrl, snackbar ->
-        val upcomingRaw = GezerExamRules.selectUpcomingScheduled(
+        val upcomingAllRaw = GezerExamRules.selectUpcomingScheduled(
             exams = exams,
             todayEpochDay = ctrl.todayEpochDay,
         )
+        val upcomingMoedOptions = GezerExamRules.extractMoedOptions(upcomingAllRaw)
+        val availableMoedSet = upcomingMoedOptions.map { it.moed }.toSet()
+        val effectiveSelectedMoeds = ctrl.selectedUpcomingMoeds.intersect(availableMoedSet)
+        val upcomingFilteredRaw = GezerExamRules.filterUpcomingForDisplay(
+            upcomingExams = upcomingAllRaw,
+            selectedMoeds = effectiveSelectedMoeds,
+        )
+
         val semesterTitles = exams
             .sortedBy { it.semesterOrder }
             .map { it.semesterTitle }
             .distinct()
 
-        val effectiveSemester = ctrl.selectedSemesterTitle?.takeIf { it in semesterTitles }
+        val effectiveSemester = if (ctrl.hasExplicitSemesterSelection) {
+            ctrl.selectedSemesterTitle?.takeIf { it in semesterTitles }
+        } else {
+            GezerExamRules.defaultGradesSemesterTitle(exams)?.takeIf { it in semesterTitles }
+        }
 
         val filteredGradesRaw = GezerExamRules.filterForGradesView(
             exams = exams,
             selectedSemesterTitle = effectiveSemester,
             showAllMoeds = ctrl.showAllMoeds,
         )
+        val groupedGrades = GezerExamRules.groupGradesByCourse(filteredGradesRaw)
 
         val courseCache = HashMap<String, CourseEntity?>()
-        fun resolveCourse(exam: ExamRecordEntity): CourseEntity? {
-            val key = "${exam.courseNumber}|${exam.courseName}"
+        fun resolveCourse(courseNumber: String, courseName: String): CourseEntity? {
+            val key = "$courseNumber|$courseName"
             return courseCache.getOrPut(key) {
                 GezerExamRules.matchMoodleCourse(
-                    courseNumber = exam.courseNumber,
-                    courseName = exam.courseName,
+                    courseNumber = courseNumber,
+                    courseName = courseName,
                     moodleCourses = moodleCourses,
                 )
             }
         }
 
-        val upcomingCards = upcomingRaw.map { exam ->
+        val upcomingAllCards = upcomingAllRaw.map { exam ->
             ExamCardModel(
                 exam = exam,
-                matchedCourse = resolveCourse(exam),
+                matchedCourse = resolveCourse(exam.courseNumber, exam.courseName),
                 isDownloadingPdf = exam.id in ctrl.downloadingExamIds,
             )
         }
-
-        val gradeCards = filteredGradesRaw.map { exam ->
+        val upcomingFilteredCards = upcomingFilteredRaw.map { exam ->
             ExamCardModel(
                 exam = exam,
-                matchedCourse = resolveCourse(exam),
+                matchedCourse = resolveCourse(exam.courseNumber, exam.courseName),
                 isDownloadingPdf = exam.id in ctrl.downloadingExamIds,
+            )
+        }
+        val upcomingMonthGroups = LinkedHashMap<String, MutableList<ExamCardModel>>().apply {
+            for (card in upcomingFilteredCards) {
+                val monthLabel = card.exam.examDateEpochDay?.let {
+                    GezerExamRules.formatHebrewMonthYear(it)
+                } ?: ""
+                getOrPut(monthLabel) { ArrayList() }.add(card)
+            }
+        }.map { (label, items) ->
+            UpcomingMonthGroup(monthLabel = label, items = items)
+        }
+
+        val gradeCourseCards = groupedGrades.map { group ->
+            CourseGradeCardModel(
+                groupKey = group.groupKey,
+                semesterOrder = group.semesterOrder,
+                semesterTitle = group.semesterTitle,
+                courseNumber = group.courseNumber,
+                courseName = group.courseName,
+                matchedCourse = resolveCourse(group.courseNumber, group.courseName),
+                headlineGradeText = group.headlineGradeText,
+                headlineGradeValue = group.headlineGradeValue,
+                sittings = group.sittings.map { sitting ->
+                    ExamSittingModel(
+                        exam = sitting,
+                        isDownloadingPdf = sitting.id in ctrl.downloadingExamIds,
+                    )
+                },
             )
         }
 
@@ -137,7 +206,7 @@ class ExamsViewModel(
             exams
         }
         val summary = GezerExamRules.computeSemesterSummary(
-            semesterTitle = effectiveSemester ?: "All semesters",
+            semesterTitle = effectiveSemester ?: "כל הסמסטרים",
             semesterExams = summarySource,
         ).takeIf { it.gradedCourseCount > 0 }
 
@@ -146,15 +215,19 @@ class ExamsViewModel(
             hasGezerId = hasGezerId,
             isConnectingId = ctrl.isConnectingId,
             idInputError = ctrl.idInputError,
-            isRefreshing = ctrl.isRefreshing,
+            isRefreshing = ctrl.isRefreshing || ctrl.isConnectingId,
             selectedTab = ctrl.selectedTab,
+            totalUpcomingCount = upcomingAllCards.size,
+            selectedUpcomingMoeds = effectiveSelectedMoeds,
+            upcomingMoedOptions = upcomingMoedOptions,
+            upcomingExams = upcomingAllCards,
+            upcomingMonthGroups = upcomingMonthGroups,
             semesterTitles = semesterTitles,
             selectedSemesterTitle = effectiveSemester,
             showAllMoeds = ctrl.showAllMoeds,
-            upcomingExams = upcomingCards,
-            gradeExams = gradeCards,
-            upcomingMoedOptions = GezerExamRules.extractMoedOptions(upcomingRaw),
+            gradeCourseGroups = gradeCourseCards,
             semesterSummary = summary,
+            todayEpochDay = ctrl.todayEpochDay,
             lastSyncedAtMs = exams.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             errorMessage = ctrl.errorMessage,
             needsCredentialUpdate = ctrl.needsCredentialUpdate,
@@ -169,7 +242,9 @@ class ExamsViewModel(
     fun onScreenVisible() {
         refreshClock()
         val state = uiState.value
-        if (!hasAutoSyncedOnEnter && !state.isInitialLoading && state.hasGezerId) {
+        if (state.isInitialLoading || !state.hasGezerId) return
+        if (controls.value.isConnectingId || controls.value.isRefreshing) return
+        if (!hasAutoSyncedOnEnter) {
             hasAutoSyncedOnEnter = true
             val isStale = state.lastSyncedAtMs == 0L ||
                 (System.currentTimeMillis() - state.lastSyncedAtMs) > STALE_THRESHOLD_MS
@@ -190,8 +265,25 @@ class ExamsViewModel(
         controls.update { it.copy(selectedTab = tab) }
     }
 
+    fun toggleUpcomingMoed(moed: String?) {
+        val allMoeds = uiState.value.upcomingMoedOptions.map { it.moed }.toSet()
+        controls.update { ctrl ->
+            val next = GezerExamRules.toggleUpcomingMoedFilter(
+                currentSelected = ctrl.selectedUpcomingMoeds,
+                toggledMoed = moed,
+                allAvailableMoeds = allMoeds,
+            )
+            ctrl.copy(selectedUpcomingMoeds = next)
+        }
+    }
+
     fun selectSemester(semesterTitle: String?) {
-        controls.update { it.copy(selectedSemesterTitle = semesterTitle) }
+        controls.update {
+            it.copy(
+                selectedSemesterTitle = semesterTitle,
+                hasExplicitSemesterSelection = true,
+            )
+        }
     }
 
     fun toggleShowAllMoeds() {
