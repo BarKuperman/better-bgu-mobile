@@ -29,6 +29,7 @@ data class StoredCredentials(
 
 interface CredentialProvider {
     val hasCredentialsFlow: Flow<Boolean>
+    val hasGezerIdFlow: Flow<Boolean> get() = kotlinx.coroutines.flow.flowOf(false)
     suspend fun saveCredentials(username: String, password: String)
     suspend fun getCredentials(): StoredCredentials?
     suspend fun getUsername(): String?
@@ -38,6 +39,9 @@ interface CredentialProvider {
     suspend fun clearMobileToken() {}
     suspend fun saveMoodleUserId(userId: Long) {}
     suspend fun getMoodleUserId(): Long? = null
+    suspend fun saveGezerId(idNumber: String) {}
+    suspend fun getGezerId(): String? = null
+    suspend fun clearGezerId() {}
     suspend fun getLastAuthenticatedUsername(): String? = getUsername()
     suspend fun clearCredentialsForReauth() { clear() }
     suspend fun clear()
@@ -55,6 +59,10 @@ class CredentialStore(
 
     override val hasCredentialsFlow: Flow<Boolean> = context.credentialsDataStore.data.map { prefs ->
         !prefs[KEY_CIPHERTEXT].isNullOrBlank() && !prefs[KEY_IV].isNullOrBlank()
+    }
+
+    override val hasGezerIdFlow: Flow<Boolean> = context.credentialsDataStore.data.map { prefs ->
+        !prefs[KEY_GEZER_ID_CIPHERTEXT].isNullOrBlank() && !prefs[KEY_GEZER_ID_IV].isNullOrBlank()
     }
 
     override suspend fun saveCredentials(username: String, password: String) {
@@ -133,6 +141,32 @@ class CredentialStore(
         return prefs[KEY_MOODLE_USER_ID]?.toLongOrNull()?.takeIf { it > 0L }
     }
 
+    override suspend fun saveGezerId(idNumber: String) {
+        val trimmed = idNumber.trim()
+        if (trimmed.isEmpty()) return
+        val (ciphertextB64, ivB64) = encryptString(trimmed)
+        context.credentialsDataStore.edit { prefs ->
+            prefs[KEY_GEZER_ID_CIPHERTEXT] = ciphertextB64
+            prefs[KEY_GEZER_ID_IV] = ivB64
+        }
+    }
+
+    override suspend fun getGezerId(): String? {
+        val prefs = context.credentialsDataStore.data.first()
+        val ciphertextB64 = prefs[KEY_GEZER_ID_CIPHERTEXT] ?: return null
+        val ivB64 = prefs[KEY_GEZER_ID_IV] ?: return null
+        return runCatching {
+            decryptString(ciphertextB64, ivB64).takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    override suspend fun clearGezerId() {
+        context.credentialsDataStore.edit { prefs ->
+            prefs.remove(KEY_GEZER_ID_CIPHERTEXT)
+            prefs.remove(KEY_GEZER_ID_IV)
+        }
+    }
+
     override suspend fun clearCredentialsForReauth() {
         context.credentialsDataStore.edit { prefs ->
             val ownerUsername = prefs[KEY_LAST_AUTHENTICATED_USERNAME] ?: prefs[KEY_USERNAME_HINT]
@@ -205,5 +239,7 @@ class CredentialStore(
         private val KEY_TOKEN_IV = stringPreferencesKey("enc_mobile_token_iv")
         private val KEY_MOODLE_USER_ID = stringPreferencesKey("moodle_user_id")
         private val KEY_LAST_AUTHENTICATED_USERNAME = stringPreferencesKey("last_authenticated_username")
+        private val KEY_GEZER_ID_CIPHERTEXT = stringPreferencesKey("enc_gezer_id")
+        private val KEY_GEZER_ID_IV = stringPreferencesKey("enc_gezer_id_iv")
     }
 }

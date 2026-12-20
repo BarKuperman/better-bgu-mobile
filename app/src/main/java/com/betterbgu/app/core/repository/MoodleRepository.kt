@@ -2176,6 +2176,7 @@ class MoodleRepository(
             quizDao.clearAll()
             quizDao.clearAllAttemptDetails()
             zoomMeetingDao.clearAll()
+            database.examDao().clearAll()
         }
     }
 

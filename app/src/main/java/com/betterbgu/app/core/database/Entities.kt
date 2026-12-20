@@ -534,4 +534,55 @@ data class ZoomMeetingEntity(
     val lastSyncedAt: Long,
 )
 
+object ExamNotebookStatus {
+    const val AVAILABLE = "AVAILABLE"
+    const val UPCOMING = "UPCOMING"
+    const val NOT_SCANNED = "NOT_SCANNED"
+    const val LECTURER_VIEWING = "LECTURER_VIEWING"
+    const val NONE = "NONE"
+}
+
+object ExamGradeStatus {
+    const val GRADED = "GRADED"
+    const val PENDING = "PENDING"
+    const val NOT_REPORTED = "NOT_REPORTED"
+}
+
+@Entity(
+    tableName = "exam_records",
+    indices = [
+        Index(value = ["semesterOrder"]),
+        Index(value = ["courseNumber"]),
+        Index(value = ["examDateEpochDay"]),
+    ],
+)
+data class ExamRecordEntity(
+    @PrimaryKey val id: String,
+    val semesterOrder: Int,
+    val semesterTitle: String,
+    val courseNumber: String,
+    val courseName: String,
+    val groupNumber: String,
+    val examPeriod: String,
+    val moed: String,
+    val examDateText: String,
+    val examDateEpochDay: Long?,
+    val notebookStatus: String,
+    val notebookStatusText: String,
+    val scanInputName: String?,
+    val scanInputValue: String?,
+    val examGradeText: String?,
+    val examGradeValue: Double?,
+    val finalGradeText: String?,
+    val finalGradeValue: Double?,
+    val gradeStatus: String,
+    val gradeStatusText: String,
+    val publishedAtText: String,
+    val publishedAtEpochMs: Long,
+    val localPdfPath: String?,
+    val rowOrder: Int,
+    val lastSyncedAt: Long,
+)
+
+
 

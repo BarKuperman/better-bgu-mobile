@@ -232,4 +232,49 @@ class CalendarExportHelperTest {
         assertEquals(start + 60L * 60_000L, defaultSpec!!.endMs)
         assertNull(IcsCalendarBuilder.buildZoomMeetingEventSpec(meeting.copy(startTimeEpochMs = 0L)))
     }
+
+    @Test
+    fun buildExamsIcsContentGeneratesAllDayEventsWithExclusiveNextDayEnd() {
+        val examA = com.betterbgu.app.core.database.ExamRecordEntity(
+            id = "sem|23212081|1|final|א'|05.02.2027",
+            semesterOrder = 0,
+            semesterTitle = "שנה\"ל תשפ''ז סמסטר א'",
+            courseNumber = "23212081",
+            courseName = "תכנות מערכות עתירות ביצועים",
+            groupNumber = "1",
+            examPeriod = "תום לימודים סמסטר א'",
+            moed = "א'",
+            examDateText = "05.02.2027",
+            examDateEpochDay = java.time.LocalDate.of(2027, 2, 5).toEpochDay(),
+            notebookStatus = com.betterbgu.app.core.database.ExamNotebookStatus.UPCOMING,
+            notebookStatusText = "הבחינה טרם התקיימה",
+            scanInputName = null,
+            scanInputValue = null,
+            examGradeText = null,
+            examGradeValue = null,
+            finalGradeText = null,
+            finalGradeValue = null,
+            gradeStatus = com.betterbgu.app.core.database.ExamGradeStatus.PENDING,
+            gradeStatusText = "אין",
+            publishedAtText = "",
+            publishedAtEpochMs = 0L,
+            localPdfPath = null,
+            rowOrder = 0,
+            lastSyncedAt = 1L,
+        )
+        val unscheduled = examA.copy(id = "unsched", examDateText = "טרם שובצה", examDateEpochDay = null)
+
+        val spec = IcsCalendarBuilder.buildExamEventSpec(examA)
+        assertNotNull(spec)
+        assertEquals("תכנות מערכות עתירות ביצועים — מועד א'", spec!!.title)
+        assertEquals(java.time.LocalDate.of(2027, 2, 5), spec.startDate)
+        assertEquals(java.time.LocalDate.of(2027, 2, 6), spec.endDateExclusive)
+        assertNull(IcsCalendarBuilder.buildExamEventSpec(unscheduled))
+
+        val ics = IcsCalendarBuilder.buildExamsIcsContent(listOf(examA, unscheduled))
+        assertTrue(ics.contains("DTSTART;VALUE=DATE:20270205\r\n"))
+        assertTrue(ics.contains("DTEND;VALUE=DATE:20270206\r\n"))
+        assertTrue(ics.contains("TRIGGER:-P1D\r\n"))
+        assertEquals(1, Regex("BEGIN:VEVENT").findAll(ics).count())
+    }
 }

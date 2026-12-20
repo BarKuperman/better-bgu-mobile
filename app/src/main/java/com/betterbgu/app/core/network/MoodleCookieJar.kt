@@ -55,9 +55,10 @@ data class PersistedCookie(
 
 class SharedPrefsCookiePersistence(
     context: Context,
+    prefsName: String = "better_bgu_moodle_cookies",
 ) : CookiePersistence {
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("better_bgu_moodle_cookies", Context.MODE_PRIVATE)
+        context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
     override fun load(): List<PersistedCookie> {

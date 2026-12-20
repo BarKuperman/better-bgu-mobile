@@ -63,6 +63,7 @@ private fun CoursesPreview(mode: ThemeMode) {
             onOpenCourse = {}, onOpenCourseDetails = {}, onPlay = {},
             onDismissContinueWatching = { state = state.copy(continueWatching = emptyList()) },
             onUpdates = {},
+            onOpenSettings = {},
             onRefresh = {}, onDismissError = {}, onSync = {},
             onSelect = { state = state.copy(selectedFilter = it) },
             onSearch = { query ->

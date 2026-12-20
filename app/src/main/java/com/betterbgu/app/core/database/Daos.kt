@@ -876,4 +876,26 @@ interface ZoomMeetingDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface ExamDao {
+    @Query("SELECT * FROM exam_records ORDER BY semesterOrder ASC, rowOrder ASC, courseNumber ASC")
+    fun observeAll(): Flow<List<ExamRecordEntity>>
+
+    @Query("SELECT * FROM exam_records ORDER BY semesterOrder ASC, rowOrder ASC, courseNumber ASC")
+    suspend fun getAllOnce(): List<ExamRecordEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(records: List<ExamRecordEntity>)
+
+    @Query("UPDATE exam_records SET localPdfPath = :localPdfPath WHERE id = :examId")
+    suspend fun updateLocalPdfPath(examId: String, localPdfPath: String?)
+
+    @Query("UPDATE exam_records SET localPdfPath = NULL")
+    suspend fun clearAllLocalPdfPaths()
+
+    @Query("DELETE FROM exam_records")
+    suspend fun clearAll()
+}
+
+
 

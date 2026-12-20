@@ -181,6 +181,7 @@ Downloading a scanned exam notebook (`קובץ המחברת`) is a verified 2-st
 - **Response guards:**
   - Match `Content-Type` **case-insensitively** (`Application/PDF` uses mixed case on BGU's Apache/PHP server).
   - Reject `text/html` responses (session expiry / server error) rather than writing HTML bytes into a `.pdf` file.
+  - **Live-verified leading whitespace quirk:** `exam.php` emits 3 leading whitespace bytes (`0x20 0x0D 0x0A`, `" \r\n"`) immediately before `%PDF-1.2`. Loop-read up to 1024 bytes (avoiding short chunked first reads), locate `%PDF-` after optional BOM/whitespace via `findPdfHeaderOffset`, and strip the leading bytes before writing the cached `.pdf` file.
 
 ### 4.3 Local Caching & Filename Privacy
 - Never reuse the server's `Content-Disposition` filename directly because it prefixes the student's ID number (`<STUDENT_ID>_...`).

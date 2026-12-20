@@ -302,15 +302,92 @@ object IcsCalendarBuilder {
         }
         return sdf.format(Date(epochMs))
     }
+
+    fun buildExamEventSpec(exam: com.betterbgu.app.core.database.ExamRecordEntity): ExamCalendarEventSpec? {
+        val epochDay = exam.examDateEpochDay ?: return null
+        val startDate = java.time.LocalDate.ofEpochDay(epochDay)
+        val endDateExclusive = startDate.plusDays(1L)
+        val moedLabel = com.betterbgu.app.core.exams.GezerExamRules.formatMoedDisplay(exam.moed)
+        val courseName = exam.courseName.trim()
+        val title = if (courseName.isNotBlank()) {
+            "$courseName — $moedLabel"
+        } else {
+            moedLabel
+        }
+        val descLines = buildList {
+            if (courseName.isNotBlank()) add("Course: $courseName")
+            if (exam.courseNumber.isNotBlank()) add("Course #: ${exam.courseNumber}")
+            if (exam.groupNumber.isNotBlank()) add("Group: ${exam.groupNumber}")
+            if (exam.examPeriod.isNotBlank()) add("Period: ${exam.examPeriod}")
+            add("Moed: $moedLabel")
+            if (exam.examDateText.isNotBlank()) add("Date: ${exam.examDateText}")
+            if (exam.semesterTitle.isNotBlank()) add("Semester: ${exam.semesterTitle}")
+        }
+        val safeUidKey = exam.id.hashCode().toUInt().toString(16)
+        return ExamCalendarEventSpec(
+            uid = "exam-${exam.courseNumber}-$epochDay-$safeUidKey@betterbgu.app",
+            title = title,
+            description = descLines.joinToString("\n"),
+            startDate = startDate,
+            endDateExclusive = endDateExclusive,
+        )
+    }
+
+    fun buildExamsIcsContent(
+        exams: List<com.betterbgu.app.core.database.ExamRecordEntity>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        val dateFormatter = java.time.format.DateTimeFormatter.BASIC_ISO_DATE
+        val dtStamp = formatUtcTimestamp(nowMs)
+        val specs = exams.mapNotNull { buildExamEventSpec(it) }
+
+        val lines = mutableListOf(
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Better BGU Mobile//BGU Exams//EN",
+            "CALSCALE:GREGORIAN",
+            "METHOD:PUBLISH",
+            "X-WR-CALNAME:BGU Exam Schedule",
+            "X-WR-TIMEZONE:Asia/Jerusalem",
+        )
+
+        for (spec in specs) {
+            lines += "BEGIN:VEVENT"
+            lines += "UID:${spec.uid}"
+            lines += "DTSTAMP:$dtStamp"
+            lines += "DTSTART;VALUE=DATE:${spec.startDate.format(dateFormatter)}"
+            lines += "DTEND;VALUE=DATE:${spec.endDateExclusive.format(dateFormatter)}"
+            lines += "SUMMARY:${escapeIcsText(spec.title)}"
+            lines += "DESCRIPTION:${escapeIcsText(spec.description)}"
+            lines += "BEGIN:VALARM"
+            lines += "ACTION:DISPLAY"
+            lines += "DESCRIPTION:${escapeIcsText("Exam tomorrow: ${spec.title}")}"
+            lines += "TRIGGER:-P1D"
+            lines += "END:VALARM"
+            lines += "END:VEVENT"
+        }
+
+        lines += "END:VCALENDAR"
+        return lines.joinToString("\r\n") { foldIcsLine(it) } + "\r\n"
+    }
 }
 
+data class ExamCalendarEventSpec(
+    val uid: String,
+    val title: String,
+    val description: String,
+    val startDate: java.time.LocalDate,
+    val endDateExclusive: java.time.LocalDate,
+)
+
 /**
- * Android Intent & FileProvider helper for 1-tap single-assignment calendar insert and
- * batch `.ics` deadline export.
+ * Android Intent & FileProvider helper for 1-tap single-assignment/exam calendar insert and
+ * batch `.ics` deadline/exam export.
  */
 object CalendarExportHelper {
     const val EXPORT_CACHE_SUBDIR = "calendar_exports"
     private const val EXPORT_FILENAME = "better_bgu_deadlines.ics"
+    private const val EXAMS_EXPORT_FILENAME = "better_bgu_exams.ics"
 
     fun openInsertEventIntent(
         activityContext: Context,
@@ -380,6 +457,83 @@ object CalendarExportHelper {
         } catch (_: ActivityNotFoundException) {
             throw IllegalStateException("No calendar app found on this device")
         }
+    }
+
+    fun openInsertExamEventIntent(
+        activityContext: Context,
+        exam: com.betterbgu.app.core.database.ExamRecordEntity,
+    ): Result<Unit> = runCatching {
+        val spec = IcsCalendarBuilder.buildExamEventSpec(exam)
+            ?: throw IllegalStateException("This exam has no scheduled date")
+
+        // Android CalendarContract requires UTC midnight timestamps when EXTRA_EVENT_ALL_DAY is true.
+        val utcZone = java.time.ZoneOffset.UTC
+        val startUtcMs = spec.startDate.atStartOfDay(utcZone).toInstant().toEpochMilli()
+        val endUtcMs = spec.endDateExclusive.atStartOfDay(utcZone).toInstant().toEpochMilli()
+
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, spec.title)
+            putExtra(CalendarContract.Events.DESCRIPTION, spec.description)
+            putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startUtcMs)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endUtcMs)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            activityContext.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw IllegalStateException("No calendar app found on this device")
+        }
+    }
+
+    suspend fun exportAndShareExamsIcs(
+        activityContext: Context,
+        exams: List<com.betterbgu.app.core.database.ExamRecordEntity>,
+    ): Result<Int> = runCatching {
+        val validExams = exams.filter { it.examDateEpochDay != null }
+        if (validExams.isEmpty()) {
+            return@runCatching 0
+        }
+
+        val icsText = IcsCalendarBuilder.buildExamsIcsContent(exams = validExams)
+
+        val icsFile = withContext(Dispatchers.IO) {
+            val dir = File(activityContext.cacheDir, EXPORT_CACHE_SUBDIR).apply { mkdirs() }
+            File(dir, EXAMS_EXPORT_FILENAME).apply {
+                writeText(icsText, Charsets.UTF_8)
+            }
+        }
+
+        withContext(Dispatchers.Main) {
+            val uri = FileProvider.getUriForFile(
+                activityContext,
+                "${activityContext.packageName}.fileprovider",
+                icsFile,
+            )
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "text/calendar")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                activityContext.startActivity(Intent.createChooser(viewIntent, "Import exams to calendar"))
+            } catch (_: ActivityNotFoundException) {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/calendar"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "BGU Exam Schedule")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activityContext.startActivity(
+                    Intent.createChooser(shareIntent, "Share exams (.ics)").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }
+        }
+
+        validExams.size
     }
 
     suspend fun exportAndShareIcs(

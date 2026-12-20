@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
@@ -81,6 +80,8 @@ import com.betterbgu.app.feature.coursehub.CourseSection
 import com.betterbgu.app.feature.courses.CoursesScreen
 import com.betterbgu.app.feature.courses.CoursesViewModel
 import com.betterbgu.app.feature.downloads.DownloadsViewModel
+import com.betterbgu.app.feature.exams.ExamsScreen
+import com.betterbgu.app.feature.exams.ExamsViewModel
 import com.betterbgu.app.feature.grades.CourseGradesViewModel
 import com.betterbgu.app.feature.overview.AcademicOverviewScreen
 import com.betterbgu.app.feature.overview.AcademicOverviewViewModel
@@ -110,6 +111,7 @@ sealed interface DeepLinkRequest {
 
 private object Routes {
     const val MAIN_TABS = "main_tabs"
+    const val SETTINGS = "settings"
     const val ALL_ANNOUNCEMENTS = "all_announcements?tab={tab}"
     const val STORAGE_MANAGER = "storage_manager"
     const val API_ERROR_LOGS = "api_error_logs"
@@ -157,8 +159,8 @@ private object Routes {
 private fun MainTab.icon(selected: Boolean): ImageVector = when (this) {
     MainTab.COURSES -> if (selected) Icons.Filled.School else Icons.Outlined.School
     MainTab.DEADLINES -> if (selected) Icons.AutoMirrored.Filled.EventNote else Icons.AutoMirrored.Outlined.EventNote
+    MainTab.EXAMS -> if (selected) com.betterbgu.app.ui.theme.GezerIcons.CarrotFilled else com.betterbgu.app.ui.theme.GezerIcons.CarrotOutlined
     MainTab.SAVED -> if (selected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
-    MainTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
 }
 
 @Composable
@@ -408,6 +410,19 @@ private fun AuthenticatedNavHost(
                                     label = { Text(tab.label) },
                                 )
                             }
+                            Spacer(modifier = Modifier.weight(1f))
+                            NavigationRailItem(
+                                selected = false,
+                                onClick = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Settings,
+                                        contentDescription = "Settings",
+                                    )
+                                },
+                                label = { Text("Settings") },
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                         VerticalDivider(
                             thickness = 1.dp,
@@ -463,6 +478,9 @@ private fun AuthenticatedNavHost(
                                         onOpenAllAnnouncements = {
                                             navController.navigate(Routes.allAnnouncements(tab = 0))
                                         },
+                                        onOpenSettings = {
+                                            navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                                        },
                                     )
                                 }
 
@@ -517,6 +535,24 @@ private fun AuthenticatedNavHost(
                                     )
                                 }
 
+                                MainTab.EXAMS -> {
+                                    val examsVm: ExamsViewModel = viewModel(
+                                        factory = ExamsViewModel.Factory(
+                                            credentialStore = appContainer.credentialStore,
+                                            gezerRepository = appContainer.gezerRepository,
+                                            moodleRepository = appContainer.repository,
+                                            pdfManager = appContainer.gezerExamPdfManager,
+                                        ),
+                                    )
+                                    ExamsScreen(
+                                        viewModel = examsVm,
+                                        onOpenCourse = { courseId -> openCourse(courseId) },
+                                        onOpenSettings = {
+                                            navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                                        },
+                                    )
+                                }
+
                                 MainTab.SAVED -> {
                                     val watchlistVm: WatchlistViewModel = viewModel(
                                         factory = WatchlistViewModel.Factory(
@@ -561,33 +597,35 @@ private fun AuthenticatedNavHost(
                                         },
                                     )
                                 }
-
-                                MainTab.SETTINGS -> {
-                                    val settingsVm: SettingsViewModel = viewModel(
-                                        factory = SettingsViewModel.Factory(
-                                            settingsRepository = appContainer.settingsRepository,
-                                            credentialStore = appContainer.credentialStore,
-                                            authManager = appContainer.authManager,
-                                            repository = appContainer.repository,
-                                            apiErrorLogger = appContainer.apiErrorLogger,
-                                            notificationScheduler = appContainer.announcementNotificationScheduler,
-                                            assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
-                                            downloadCoordinator = appContainer.downloadCoordinator,
-                                            storageManager = appContainer.storageManager,
-                                            signOutCoordinator = appContainer.signOutCoordinator,
-                                        ),
-                                    )
-                                    SettingsScreen(
-                                        viewModel = settingsVm,
-                                        onOpenStorageManager = { navController.navigate(Routes.STORAGE_MANAGER) },
-                                        onOpenApiErrorLogs = { navController.navigate(Routes.API_ERROR_LOGS) },
-                                    )
-                                }
                             }
                         }
                     }
                 }
             }
+        }
+
+        composable(Routes.SETTINGS) {
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.Factory(
+                    settingsRepository = appContainer.settingsRepository,
+                    credentialStore = appContainer.credentialStore,
+                    authManager = appContainer.authManager,
+                    gezerRepository = appContainer.gezerRepository,
+                    repository = appContainer.repository,
+                    apiErrorLogger = appContainer.apiErrorLogger,
+                    notificationScheduler = appContainer.announcementNotificationScheduler,
+                    assignmentReminderScheduler = appContainer.assignmentReminderScheduler,
+                    downloadCoordinator = appContainer.downloadCoordinator,
+                    storageManager = appContainer.storageManager,
+                    signOutCoordinator = appContainer.signOutCoordinator,
+                ),
+            )
+            SettingsScreen(
+                viewModel = settingsVm,
+                onOpenStorageManager = { navController.navigate(Routes.STORAGE_MANAGER) },
+                onOpenApiErrorLogs = { navController.navigate(Routes.API_ERROR_LOGS) },
+                onNavigateBack = { navController.popBackStack() },
+            )
         }
 
             composable(
@@ -1207,6 +1245,7 @@ private fun AuthenticatedNavHost(
                         settingsRepository = appContainer.settingsRepository,
                         credentialStore = appContainer.credentialStore,
                         authManager = appContainer.authManager,
+                        gezerRepository = appContainer.gezerRepository,
                         repository = appContainer.repository,
                         apiErrorLogger = appContainer.apiErrorLogger,
                         notificationScheduler = appContainer.announcementNotificationScheduler,

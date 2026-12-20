@@ -6,8 +6,8 @@ package com.betterbgu.app.ui.navigation
 enum class MainTab(val label: String) {
     COURSES("Courses"),
     DEADLINES("Deadlines"),
+    EXAMS("Gezer"),
     SAVED("Saved"),
-    SETTINGS("Settings"),
 }
 
 /**
@@ -16,7 +16,7 @@ enum class MainTab(val label: String) {
 object MainTabNavigationRules {
 
     /**
-     * When pressing Back from a non-home root tab (Deadlines, Saved, Settings), return to
+     * When pressing Back from a non-home root tab (Deadlines, Exams, Saved), return to
      * [MainTab.COURSES] before exiting the app. Returns `null` when already on [MainTab.COURSES]
      * so the system handles exit normally.
      */

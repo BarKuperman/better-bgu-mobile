@@ -1,0 +1,451 @@
+package com.betterbgu.app.core.exams
+
+import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.ExamGradeStatus
+import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.download.FilenameSanitizer
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+
+data class ExamMoedOption(
+    val moed: String,
+    val count: Int,
+)
+
+data class SemesterGradeSummary(
+    val semesterTitle: String,
+    val gradedCourseCount: Int,
+    val unweightedAverage: Double?,
+    val count90Plus: Int = 0,
+    val count80To89: Int = 0,
+    val countBelow80: Int = 0,
+)
+
+data class CourseExamGroup(
+    val groupKey: String,
+    val semesterOrder: Int,
+    val semesterTitle: String,
+    val courseNumber: String,
+    val courseName: String,
+    val headlineGradeText: String?,
+    val headlineGradeValue: Double?,
+    val sittings: List<ExamRecordEntity>,
+)
+
+/**
+ * Pure-JVM business rules for BGU Gezer exam schedule filtering, moed classification,
+ * Moodle course accent matching, semester averages, course grouping, Hebrew date formatting,
+ * and privacy-safe PDF filenames.
+ */
+object GezerExamRules {
+
+    private val ISRAEL_ZONE: ZoneId = ZoneId.of("Asia/Jerusalem")
+    private val NON_DIGITS_REGEX = Regex("""[^0-9]""")
+    private val QUIZ_NUMBER_REGEX = Regex("""בוחן\s*(\d+)""")
+    private val PUBLISHED_SECONDS_REGEX = Regex("""^(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}):\d{2}$""")
+
+    private val HEBREW_MONTHS_FULL = arrayOf(
+        "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
+        "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר",
+    )
+    private val HEBREW_MONTHS_SHORT = arrayOf(
+        "ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני",
+        "יולי", "אוג׳", "ספט׳", "אוק׳", "נוב׳", "דצמ׳",
+    )
+
+    fun todayEpochDay(nowMs: Long = System.currentTimeMillis()): Long {
+        return java.time.Instant.ofEpochMilli(nowMs)
+            .atZone(ISRAEL_ZONE)
+            .toLocalDate()
+            .toEpochDay()
+    }
+
+    /**
+     * Returns scheduled exams occurring today or in the future, ordered chronologically.
+     * Excludes unscheduled (`טרם שובצה`), paper (`עבודה`), and past exams.
+     */
+    fun selectUpcomingScheduled(
+        exams: List<ExamRecordEntity>,
+        todayEpochDay: Long = todayEpochDay(),
+    ): List<ExamRecordEntity> {
+        return exams.asSequence()
+            .filter { exam ->
+                val day = exam.examDateEpochDay
+                day != null && day >= todayEpochDay
+            }
+            .sortedWith(
+                compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MAX_VALUE }
+                    .thenBy { moedSortRank(it.moed) }
+                    .thenBy { it.courseName.lowercase(Locale.ROOT) },
+            )
+            .toList()
+    }
+
+    /**
+     * Builds ordered multi-select moed options from [upcomingExams] (e.g. `א'`, `ב'`, `מיוחד`, `בוחן 1`, `בוחן 2`).
+     */
+    fun extractMoedOptions(upcomingExams: List<ExamRecordEntity>): List<ExamMoedOption> {
+        if (upcomingExams.isEmpty()) return emptyList()
+        val counts = LinkedHashMap<String, Int>()
+        for (exam in upcomingExams) {
+            val normalized = normalizeMoedLabel(exam.moed)
+            if (normalized.isNotEmpty()) {
+                counts[normalized] = (counts[normalized] ?: 0) + 1
+            }
+        }
+        return counts.entries
+            .map { (moed, count) -> ExamMoedOption(moed = moed, count = count) }
+            .sortedWith(
+                compareBy<ExamMoedOption> { moedSortRank(it.moed) }
+                    .thenBy { it.moed },
+            )
+    }
+
+    /**
+     * Toggles a moed chip in the Upcoming tab's multi-select filter bar.
+     * An empty set represents "All" (`הכל`). Passing `toggledMoed = null` resets to "All",
+     * and selecting every available moed normalizes back to "All".
+     */
+    fun toggleUpcomingMoedFilter(
+        currentSelected: Set<String>,
+        toggledMoed: String?,
+        allAvailableMoeds: Set<String>,
+    ): Set<String> {
+        if (toggledMoed == null) return emptySet()
+        val normalized = normalizeMoedLabel(toggledMoed)
+        val next = if (normalized in currentSelected) {
+            currentSelected - normalized
+        } else {
+            currentSelected + normalized
+        }
+        val normalizedAll = allAvailableMoeds.map { normalizeMoedLabel(it) }.toSet()
+        return if (normalizedAll.isNotEmpty() && next.containsAll(normalizedAll)) {
+            emptySet()
+        } else {
+            next
+        }
+    }
+
+    /**
+     * Filters [upcomingExams] for display in the Upcoming tab.
+     * An empty [selectedMoeds] set means "All" and returns every upcoming exam.
+     */
+    fun filterUpcomingForDisplay(
+        upcomingExams: List<ExamRecordEntity>,
+        selectedMoeds: Set<String>,
+    ): List<ExamRecordEntity> {
+        if (selectedMoeds.isEmpty()) return upcomingExams
+        val normalizedSet = selectedMoeds.map { normalizeMoedLabel(it) }.toSet()
+        return upcomingExams.filter { normalizeMoedLabel(it.moed) in normalizedSet }
+    }
+
+    /**
+     * Default selection for selective calendar export: Moed א' and mid-semester quizzes (`בוחן*`)
+     * are pre-selected while Moed ב' / מיוחד / ד' are opt-in to avoid calendar clutter.
+     */
+    fun defaultSelectedMoeds(options: List<ExamMoedOption>): Set<String> {
+        val preferred = options.map { it.moed }
+            .filter { moed -> moed == "א'" || moed.startsWith("בוחן") }
+            .toSet()
+        return preferred.ifEmpty { options.map { it.moed }.toSet() }
+    }
+
+    fun filterUpcomingBySelectedMoeds(
+        upcomingExams: List<ExamRecordEntity>,
+        selectedMoeds: Set<String>,
+    ): List<ExamRecordEntity> {
+        if (selectedMoeds.isEmpty()) return emptyList()
+        val normalizedSet = selectedMoeds.map { normalizeMoedLabel(it) }.toSet()
+        return upcomingExams.filter { normalizeMoedLabel(it.moed) in normalizedSet }
+    }
+
+    /**
+     * Selects the most recent semester that has at least one graded exam as the initial Grades
+     * tab filter, avoiding landing on an empty current semester before exams are graded.
+     */
+    fun defaultGradesSemesterTitle(exams: List<ExamRecordEntity>): String? {
+        return exams
+            .filter { it.gradeStatus == ExamGradeStatus.GRADED }
+            .minByOrNull { it.semesterOrder }
+            ?.semesterTitle
+    }
+
+    /**
+     * Filters exams for the Grades view. When [showAllMoeds] is `false`, hides unattempted
+     * moed rows (`NOT_REPORTED` such as untaken Moed B / special moeds) and unscheduled
+     * placeholder rows that have no grade yet.
+     */
+    fun filterForGradesView(
+        exams: List<ExamRecordEntity>,
+        selectedSemesterTitle: String?,
+        showAllMoeds: Boolean,
+    ): List<ExamRecordEntity> {
+        return exams.asSequence()
+            .filter { exam ->
+                selectedSemesterTitle == null || exam.semesterTitle == selectedSemesterTitle
+            }
+            .filter { exam ->
+                if (showAllMoeds) {
+                    true
+                } else {
+                    val hasGrade = exam.gradeStatus == ExamGradeStatus.GRADED
+                    val isUnattempted = exam.gradeStatus == ExamGradeStatus.NOT_REPORTED
+                    val isUnscheduledPlaceholder = exam.examDateEpochDay == null && !hasGrade
+                    val isPaperWithoutGrade = exam.examDateText.trim() == "עבודה" && !hasGrade
+                    hasGrade || (!isUnattempted && !isUnscheduledPlaceholder && !isPaperWithoutGrade)
+                }
+            }
+            .sortedWith(
+                compareBy<ExamRecordEntity> { it.semesterOrder }
+                    .thenBy { it.rowOrder }
+                    .thenBy { it.courseNumber },
+            )
+            .toList()
+    }
+
+    /**
+     * Groups filtered Grades rows into one card per course within each semester, preserving
+     * semester ordering and sorting each course's sittings logically (Moed א' → ב' → מיוחד → quizzes).
+     */
+    fun groupGradesByCourse(exams: List<ExamRecordEntity>): List<CourseExamGroup> {
+        if (exams.isEmpty()) return emptyList()
+        val grouped = LinkedHashMap<String, MutableList<ExamRecordEntity>>()
+        for (exam in exams) {
+            val courseKey = exam.courseNumber.ifBlank { exam.courseName }
+            val key = "${exam.semesterOrder}|${exam.semesterTitle}|$courseKey"
+            grouped.getOrPut(key) { ArrayList() }.add(exam)
+        }
+
+        return grouped.entries.map { (key, rows) ->
+            val sortedSittings = rows.sortedWith(
+                compareBy<ExamRecordEntity> { moedSortRank(it.moed) }
+                    .thenBy { it.examDateEpochDay ?: Long.MAX_VALUE }
+                    .thenBy { it.rowOrder },
+            )
+            val first = sortedSittings.first()
+            val latestFinalRow = sortedSittings
+                .filter { it.finalGradeValue != null }
+                .maxWithOrNull(
+                    compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
+                        .thenBy { it.publishedAtEpochMs }
+                        .thenBy { moedSortRank(it.moed) },
+                )
+            val fallbackExamRow = if (latestFinalRow == null) {
+                sortedSittings
+                    .filter { it.examGradeValue != null }
+                    .maxWithOrNull(
+                        compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
+                            .thenBy { it.publishedAtEpochMs },
+                    )
+            } else {
+                null
+            }
+            CourseExamGroup(
+                groupKey = key,
+                semesterOrder = first.semesterOrder,
+                semesterTitle = first.semesterTitle,
+                courseNumber = first.courseNumber,
+                courseName = first.courseName.ifBlank { first.courseNumber },
+                headlineGradeText = latestFinalRow?.finalGradeText ?: fallbackExamRow?.examGradeText,
+                headlineGradeValue = latestFinalRow?.finalGradeValue ?: fallbackExamRow?.examGradeValue,
+                sittings = sortedSittings,
+            )
+        }
+    }
+
+    /**
+     * Computes an unweighted average and score-band distribution (`90+`, `80-89`, `<80`)
+     * of graded final courses in [semesterExams].
+     */
+    fun computeSemesterSummary(
+        semesterTitle: String,
+        semesterExams: List<ExamRecordEntity>,
+    ): SemesterGradeSummary {
+        val byCourse = semesterExams
+            .filter { it.finalGradeValue != null }
+            .groupBy { "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}" }
+
+        val courseFinalGrades = byCourse.values.mapNotNull { rows ->
+            val latest = rows.maxWithOrNull(
+                compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
+                    .thenBy { it.publishedAtEpochMs }
+                    .thenBy { moedSortRank(it.moed) },
+            )
+            latest?.finalGradeValue
+        }
+
+        val average = if (courseFinalGrades.isNotEmpty()) {
+            courseFinalGrades.average()
+        } else {
+            null
+        }
+
+        return SemesterGradeSummary(
+            semesterTitle = semesterTitle,
+            gradedCourseCount = courseFinalGrades.size,
+            unweightedAverage = average,
+            count90Plus = courseFinalGrades.count { it >= 90.0 },
+            count80To89 = courseFinalGrades.count { it >= 80.0 && it < 90.0 },
+            countBelow80 = courseFinalGrades.count { it < 80.0 },
+        )
+    }
+
+    /**
+     * Formats an exam moed label for display (e.g., `"א'"` -> `"מועד א'"`, `"בוחן 1"` -> `"בוחן 1"`).
+     */
+    fun formatMoedDisplay(moed: String): String {
+        val trimmed = normalizeMoedLabel(moed)
+        return when {
+            trimmed.isEmpty() -> "בחינה"
+            trimmed.startsWith("בוחן") -> trimmed
+            trimmed.startsWith("מועד") -> trimmed
+            else -> "מועד $trimmed"
+        }
+    }
+
+    fun normalizeMoedLabel(moed: String): String =
+        moed.trim().replace(Regex("""\s+"""), " ")
+
+    fun formatShortSemesterChip(semesterTitle: String): String {
+        return semesterTitle
+            .removePrefix("שנה\"ל ")
+            .replace("סמסטר ", "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
+    fun formatShortPublishedAt(publishedAtText: String): String {
+        val trimmed = publishedAtText.trim()
+        if (trimmed.isEmpty()) return ""
+        return PUBLISHED_SECONDS_REGEX.matchEntire(trimmed)?.groupValues?.getOrNull(1) ?: trimmed
+    }
+
+    fun formatHebrewMonthYear(examDateEpochDay: Long): String {
+        val date = LocalDate.ofEpochDay(examDateEpochDay)
+        val monthName = HEBREW_MONTHS_FULL[(date.monthValue - 1).coerceIn(0, 11)]
+        return "$monthName ${date.year}"
+    }
+
+    fun formatHebrewShortMonth(examDateEpochDay: Long): String {
+        val date = LocalDate.ofEpochDay(examDateEpochDay)
+        return HEBREW_MONTHS_SHORT[(date.monthValue - 1).coerceIn(0, 11)]
+    }
+
+    fun formatDayOfMonth(examDateEpochDay: Long): String {
+        val day = LocalDate.ofEpochDay(examDateEpochDay).dayOfMonth
+        return String.format(Locale.US, "%02d", day)
+    }
+
+    fun formatHebrewCountdownLabel(
+        examDateEpochDay: Long,
+        todayEpochDay: Long = todayEpochDay(),
+    ): String {
+        val diff = examDateEpochDay - todayEpochDay
+        return when {
+            diff < -1L -> "לפני ${-diff} ימים"
+            diff == -1L -> "אתמול"
+            diff == 0L -> "היום"
+            diff == 1L -> "מחר"
+            diff == 2L -> "בעוד יומיים"
+            else -> "בעוד $diff ימים"
+        }
+    }
+
+    /**
+     * Matches an 8-digit BGU Gezer course number (e.g., `20212011`) against cached Moodle courses
+     * whose `shortname` or `fullname` embeds the course code with or without separators
+     * (e.g., `202.1.2011`, `202-1-2011`, `20212011`).
+     */
+    fun matchMoodleCourse(
+        courseNumber: String,
+        courseName: String,
+        moodleCourses: List<CourseEntity>,
+    ): CourseEntity? {
+        val normalizedCode = courseNumber.replace(NON_DIGITS_REGEX, "")
+        if (normalizedCode.length >= 6) {
+            val byCode = moodleCourses.firstOrNull { course ->
+                val shortDigits = course.shortname.replace(NON_DIGITS_REGEX, "")
+                val fullDigits = course.fullname.replace(NON_DIGITS_REGEX, "")
+                shortDigits.contains(normalizedCode) || fullDigits.contains(normalizedCode)
+            }
+            if (byCode != null) return byCode
+        }
+        val cleanName = courseName.trim()
+        if (cleanName.isNotEmpty()) {
+            return moodleCourses.firstOrNull { course ->
+                course.fullname.contains(cleanName, ignoreCase = true)
+            }
+        }
+        return null
+    }
+
+    /**
+     * Builds a privacy-safe local PDF filename without any student ID number.
+     */
+    fun buildSafePdfFilename(exam: ExamRecordEntity): String {
+        val coursePart = exam.courseNumber.replace(NON_DIGITS_REGEX, "").ifBlank { "exam" }
+        val moedSlug = when (val norm = normalizeMoedLabel(exam.moed)) {
+            "א'" -> "moed_a"
+            "ב'" -> "moed_b"
+            "מיוחד" -> "moed_special"
+            "ד'" -> "moed_d"
+            else -> {
+                val quizMatch = QUIZ_NUMBER_REGEX.find(norm)
+                if (quizMatch != null) {
+                    "quiz_${quizMatch.groupValues[1]}"
+                } else {
+                    FilenameSanitizer.sanitize(norm, maxLength = 24, fallback = "moed")
+                }
+            }
+        }
+        val dateSlug = exam.examDateEpochDay?.let { epochDay ->
+            LocalDate.ofEpochDay(epochDay).toString()
+        } ?: "undated"
+        val shortHash = shortSha256Hex(exam.id, length = 8)
+        return FilenameSanitizer.sanitize(
+            input = "${coursePart}_${moedSlug}_${dateSlug}_${shortHash}.pdf",
+            maxLength = 96,
+            fallback = "exam_${shortHash}.pdf",
+        )
+    }
+
+    fun formatCountdownLabel(
+        examDateEpochDay: Long,
+        todayEpochDay: Long = todayEpochDay(),
+    ): String {
+        val diff = examDateEpochDay - todayEpochDay
+        return when {
+            diff < 0L -> "${-diff}d ago"
+            diff == 0L -> "Today"
+            diff == 1L -> "Tomorrow"
+            else -> "In ${diff}d"
+        }
+    }
+
+    fun moedSortRank(moed: String): Int {
+        val norm = normalizeMoedLabel(moed)
+        return when {
+            norm == "א'" -> 0
+            norm == "ב'" -> 1
+            norm == "מיוחד" -> 2
+            norm == "ד'" -> 3
+            norm.startsWith("בוחן") -> {
+                val quizNum = QUIZ_NUMBER_REGEX.find(norm)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 99
+                10 + quizNum
+            }
+            else -> 100
+        }
+    }
+
+    private fun shortSha256Hex(input: String, length: Int): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(length)
+        for (b in digest) {
+            if (sb.length >= length) break
+            sb.append(String.format(Locale.US, "%02x", b))
+        }
+        return sb.substring(0, length.coerceAtMost(sb.length))
+    }
+}
