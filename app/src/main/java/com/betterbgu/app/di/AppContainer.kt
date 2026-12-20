@@ -46,8 +46,49 @@ class AppContainer(context: Context) {
             httpClient = httpClient,
             cookieJar = cookieJar,
             credentialProvider = credentialStore,
-            onClearTokenCache = { mobileClient.clearCachedToken() },
+            onClearTokenCache = {
+                mobileClient.clearCachedToken()
+                gezerClient.clearSession()
+            },
             onAccountSwitchCleanup = { signOutCoordinator.clearLocalAccountData().getOrThrow() },
+        )
+    }
+
+    val gezerCookieJar: MoodleCookieJar by lazy {
+        MoodleCookieJar(
+            SharedPrefsCookiePersistence(
+                context = appContext,
+                prefsName = "better_bgu_gezer_cookies",
+            ),
+        )
+    }
+
+    val gezerHttpClient: OkHttpClient by lazy {
+        com.betterbgu.app.core.network.gezer.GezerClient.createHttpClient(gezerCookieJar)
+    }
+
+    val gezerClient: com.betterbgu.app.core.network.gezer.GezerClient by lazy {
+        com.betterbgu.app.core.network.gezer.GezerClient(
+            httpClient = gezerHttpClient,
+            cookieJar = gezerCookieJar,
+            credentialProvider = credentialStore,
+        )
+    }
+
+    val gezerExamPdfManager: com.betterbgu.app.core.exams.GezerExamPdfManager by lazy {
+        com.betterbgu.app.core.exams.GezerExamPdfManager(
+            context = appContext,
+            gezerClient = gezerClient,
+            examDao = database.examDao(),
+        )
+    }
+
+    val gezerRepository: com.betterbgu.app.core.exams.GezerRepository by lazy {
+        com.betterbgu.app.core.exams.GezerRepository(
+            database = database,
+            gezerClient = gezerClient,
+            pdfManager = gezerExamPdfManager,
+            credentialProvider = credentialStore,
         )
     }
 
@@ -165,6 +206,7 @@ class AppContainer(context: Context) {
             context = appContext,
             downloadCoordinator = downloadCoordinator,
             courseFileManager = courseFileManager,
+            examPdfManager = gezerExamPdfManager,
         )
     }
 
@@ -224,6 +266,7 @@ class AppContainer(context: Context) {
                     val cancelInFlightNetwork = {
                         httpClient.dispatcher.cancelAll()
                         imageHttpClient.dispatcher.cancelAll()
+                        gezerHttpClient.dispatcher.cancelAll()
                     }
                     announcementNotificationScheduler.cancelAndAwait()
                     assignmentReminderScheduler.cancelAndAwait()
@@ -235,6 +278,7 @@ class AppContainer(context: Context) {
                 override suspend fun clearAppPrivateOfflineStorage() {
                     downloadCoordinator.deleteAllDownloads()
                     courseFileManager.clearAllOfflineFiles()
+                    gezerExamPdfManager.clearAllExamPdfs()
                     storageManager.clearTemporaryCache()
                     runCatching {
                         val imageLoader = coil3.SingletonImageLoader.get(appContext)
@@ -250,6 +294,7 @@ class AppContainer(context: Context) {
 
                 override suspend fun clearAuthState() {
                     mobileClient.clearCachedToken()
+                    gezerClient.clearSession()
                     authManager.logout()
                     authSessionController.onSignedOut()
                 }

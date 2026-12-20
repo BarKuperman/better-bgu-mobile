@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.ApiErrorLogEntity
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.download.DownloadCoordinator
+import com.betterbgu.app.core.exams.GezerRepository
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.MoodleAuthManager
 import com.betterbgu.app.core.network.RoomApiErrorLogger
@@ -32,10 +33,14 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val username: String? = null,
+    val hasGezerId: Boolean = false,
     val isSigningOut: Boolean = false,
     val isUpdatingPassword: Boolean = false,
     val updatePasswordError: String? = null,
     val passwordUpdateSuccessCount: Int = 0,
+    val isUpdatingGezerId: Boolean = false,
+    val updateGezerIdError: String? = null,
+    val gezerIdUpdateSuccessCount: Int = 0,
     val apiErrorLogs: List<ApiErrorLogEntity> = emptyList(),
     val totalOfflineBytes: Long = 0L,
     val activeDownloadCount: Int = 0,
@@ -55,10 +60,17 @@ private data class PasswordUpdateState(
     val successCount: Int = 0,
 )
 
+private data class GezerIdUpdateState(
+    val isUpdating: Boolean = false,
+    val error: String? = null,
+    val successCount: Int = 0,
+)
+
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val credentialStore: CredentialStore,
     private val authManager: MoodleAuthManager,
+    private val gezerRepository: GezerRepository,
     private val repository: MoodleRepository,
     private val apiErrorLogger: RoomApiErrorLogger,
     private val notificationScheduler: AnnouncementNotificationScheduler,
@@ -70,6 +82,7 @@ class SettingsViewModel(
 
     private val username = MutableStateFlow<String?>(null)
     private val passwordUpdateState = MutableStateFlow(PasswordUpdateState())
+    private val gezerIdUpdateState = MutableStateFlow(GezerIdUpdateState())
     private val snackbarEvent = MutableStateFlow<AppSnackbarEvent?>(null)
 
     private val offlineSummaryFlow = combine(
@@ -112,13 +125,19 @@ class SettingsViewModel(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         baseUiStateFlow,
+        credentialStore.hasGezerIdFlow,
         passwordUpdateState,
+        gezerIdUpdateState,
         snackbarEvent,
-    ) { base, pwState, snackbar ->
+    ) { base, hasGezerId, pwState, idState, snackbar ->
         base.copy(
+            hasGezerId = hasGezerId,
             isUpdatingPassword = pwState.isUpdating,
             updatePasswordError = pwState.error,
             passwordUpdateSuccessCount = pwState.successCount,
+            isUpdatingGezerId = idState.isUpdating,
+            updateGezerIdError = idState.error,
+            gezerIdUpdateSuccessCount = idState.successCount,
             snackbarEvent = snackbar,
         )
     }.stateIn(
@@ -315,8 +334,65 @@ class SettingsViewModel(
         }
     }
 
+    fun clearUpdateGezerIdError() {
+        gezerIdUpdateState.update { it.copy(error = null) }
+    }
+
+    fun updateGezerId(idNumber: String) {
+        if (gezerIdUpdateState.value.isUpdating || signOutCoordinator.isSigningOut.value) return
+        val trimmed = idNumber.trim()
+        if (trimmed.isEmpty()) {
+            gezerIdUpdateState.update { it.copy(error = "Please enter your BGU ID or passport number.") }
+            return
+        }
+        viewModelScope.launch {
+            gezerIdUpdateState.update { it.copy(isUpdating = true, error = null) }
+            val result = gezerRepository.connectWithIdAndSync(candidateId = trimmed, includeHistory = true)
+            result.fold(
+                onSuccess = {
+                    gezerIdUpdateState.update {
+                        it.copy(
+                            isUpdating = false,
+                            error = null,
+                            successCount = it.successCount + 1,
+                        )
+                    }
+                    snackbarEvent.value = AppSnackbarEvent(message = "BGU ID verified & saved")
+                },
+                onFailure = { error ->
+                    gezerIdUpdateState.update {
+                        it.copy(
+                            isUpdating = false,
+                            error = error.message?.takeIf { msg -> msg.isNotBlank() }
+                                ?: "Could not verify your BGU ID with Gezer.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun clearGezerIdAndExams() {
+        if (gezerIdUpdateState.value.isUpdating || signOutCoordinator.isSigningOut.value) return
+        viewModelScope.launch {
+            runCatching { gezerRepository.clearGezerIdAndLocalExams() }
+                .onSuccess {
+                    snackbarEvent.value = AppSnackbarEvent(message = "BGU ID and cached exams cleared")
+                }
+                .onFailure { error ->
+                    snackbarEvent.value = AppSnackbarEvent(
+                        message = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Could not clear cached exam data.",
+                    )
+                }
+        }
+    }
+
     fun signOut() {
-        if (signOutCoordinator.isSigningOut.value || passwordUpdateState.value.isUpdating) return
+        if (signOutCoordinator.isSigningOut.value ||
+            passwordUpdateState.value.isUpdating ||
+            gezerIdUpdateState.value.isUpdating
+        ) return
         viewModelScope.launch {
             val result = signOutCoordinator.signOut()
             result.onFailure { error ->
@@ -332,6 +408,7 @@ class SettingsViewModel(
         private val settingsRepository: SettingsRepository,
         private val credentialStore: CredentialStore,
         private val authManager: MoodleAuthManager,
+        private val gezerRepository: GezerRepository,
         private val repository: MoodleRepository,
         private val apiErrorLogger: RoomApiErrorLogger,
         private val notificationScheduler: AnnouncementNotificationScheduler,
@@ -346,6 +423,7 @@ class SettingsViewModel(
                 settingsRepository = settingsRepository,
                 credentialStore = credentialStore,
                 authManager = authManager,
+                gezerRepository = gezerRepository,
                 repository = repository,
                 apiErrorLogger = apiErrorLogger,
                 notificationScheduler = notificationScheduler,

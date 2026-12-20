@@ -90,3 +90,12 @@ Larger upcoming features planned for Better BGU Mobile.
 - [x] Independent **"Grade Update Alerts"** toggle, custom check interval (`IntervalSelectorBlock` + `CustomIntervalDialog`), and monitored course scope (`Starred` / `Pinned` / `In Progress`) in `SettingsScreen`, respecting **Mute at Night (00:00–06:00)** Quiet Hours and Akamai WAF rate-limit guards.
 - [x] Dedicated `Grade Updates` notification channel (`better_bgu_grades`) with per-course single (`BigTextStyle`) and multi-item (`InboxStyle`) alerts that 1-tap deep-link directly to that course's **Grades** tab.
 
+---
+
+## 10. BGU Gezer / Meser Exam Grades, Scans & Selective Calendar Export
+- [x] **Option A 4-Tab Shell (`MainTabNavigationRules`, `AppNavHost`):** Root navigation hosts **Courses · Deadlines · Exams · Saved**, with **Settings** moved to a standalone `Routes.SETTINGS` destination accessed from the `Courses` top-bar gear icon and the bottom of the tablet `NavigationRail`.
+- [x] **Isolated Gezer Client & Pure-JVM Parser (`GezerClient`, `GezerExamsParsers`, `docs/gezer-api-and-html.md`):** Dedicated `PHPSESSID` cookie jar, `windows-1255` form encoding & HTML fallback decoding, AES-256-GCM encrypted BGU ID storage (with Settings **Set / Update / Clear** controls), and PII redaction in `LogRedactor`.
+- [x] **Room v11 Offline Cache (`exam_records`, `MIGRATION_10_11`) & 2-Step Exam Scan PDFs (`GezerExamPdfManager`):** Caches current + all historical semesters offline, matches Moodle course accents/icons by 8-digit course number, downloads & validates `tiflink.php` → `exam.php` (`Application/PDF` + `%PDF-`) scans under privacy-safe filenames (no student ID), and integrates with Storage Manager and Sign-Out/Account-Switch cleanup.
+- [x] **Selective Multi-Moed All-Day Calendar Export (`CalendarExportHelper`, `ExportExamsCalendarSheet`):** 1-tap single-exam calendar insert and batch `.ics` export (`VALUE=DATE` all-day events) with dynamic moed-type multi-select chips (`מועד א'`, `מועד ב'`, `מיוחד`, `בוחן 1`, `בוחן 2`, etc.).
+
+

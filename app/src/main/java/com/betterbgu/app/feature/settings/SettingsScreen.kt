@@ -24,9 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
@@ -96,16 +98,25 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenStorageManager: () -> Unit,
     onOpenApiErrorLogs: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showUpdatePasswordDialog by remember { mutableStateOf(false) }
+    var showUpdateGezerIdDialog by remember { mutableStateOf(false) }
+    var showClearGezerIdDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
 
     LaunchedEffect(uiState.passwordUpdateSuccessCount) {
         if (uiState.passwordUpdateSuccessCount > 0) {
             showUpdatePasswordDialog = false
+        }
+    }
+
+    LaunchedEffect(uiState.gezerIdUpdateSuccessCount) {
+        if (uiState.gezerIdUpdateSuccessCount > 0) {
+            showUpdateGezerIdDialog = false
         }
     }
 
@@ -120,6 +131,16 @@ fun SettingsScreen(
         snackbarHost = { com.betterbgu.app.ui.theme.AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
+                    }
+                },
                 title = {
                     Text(
                         text = "Settings",
@@ -689,18 +710,52 @@ fun SettingsScreen(
             }
 
             item(key = "account") {
-                SettingsSectionCard(title = "BGU Moodle Account") {
+                SettingsSectionCard(title = "BGU Account") {
                     ListItem(
                         headlineContent = { Text(uiState.username ?: "Signed in") },
                         supportingContent = { Text("Credentials encrypted on-device via Android Keystore") },
                         leadingContent = { Icon(Icons.Outlined.Person, contentDescription = null) },
+                    )
+                    ListItem(
+                        headlineContent = { Text("BGU ID / Passport (Exams)") },
+                        supportingContent = {
+                            Text(
+                                if (uiState.hasGezerId) {
+                                    "Saved (encrypted) · Used for BGU Gezer exam grades & scans"
+                                } else {
+                                    "Not set · Required to load BGU Gezer exam grades & scans"
+                                },
+                            )
+                        },
+                        leadingContent = { Icon(Icons.Outlined.Badge, contentDescription = null) },
+                        trailingContent = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.clearUpdateGezerIdError()
+                                        showUpdateGezerIdDialog = true
+                                    },
+                                    enabled = !uiState.isSigningOut && !uiState.isUpdatingGezerId,
+                                ) {
+                                    Text(if (uiState.hasGezerId) "Update" else "Set")
+                                }
+                                if (uiState.hasGezerId) {
+                                    TextButton(
+                                        onClick = { showClearGezerIdDialog = true },
+                                        enabled = !uiState.isSigningOut && !uiState.isUpdatingGezerId,
+                                    ) {
+                                        Text("Clear", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        },
                     )
                     FilledTonalButton(
                         onClick = {
                             viewModel.clearUpdatePasswordError()
                             showUpdatePasswordDialog = true
                         },
-                        enabled = !uiState.isSigningOut && !uiState.isUpdatingPassword,
+                        enabled = !uiState.isSigningOut && !uiState.isUpdatingPassword && !uiState.isUpdatingGezerId,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -712,7 +767,7 @@ fun SettingsScreen(
                     }
                     OutlinedButton(
                         onClick = { showSignOutDialog = true },
-                        enabled = !uiState.isSigningOut && !uiState.isUpdatingPassword,
+                        enabled = !uiState.isSigningOut && !uiState.isUpdatingPassword && !uiState.isUpdatingGezerId,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
@@ -738,6 +793,49 @@ fun SettingsScreen(
             }
         }
         }
+    }
+
+    if (showUpdateGezerIdDialog) {
+        UpdateGezerIdDialog(
+            hasExistingId = uiState.hasGezerId,
+            isUpdating = uiState.isUpdatingGezerId,
+            errorMessage = uiState.updateGezerIdError,
+            onDismiss = {
+                if (!uiState.isUpdatingGezerId) {
+                    viewModel.clearUpdateGezerIdError()
+                    showUpdateGezerIdDialog = false
+                }
+            },
+            onInputChanged = viewModel::clearUpdateGezerIdError,
+            onConfirm = viewModel::updateGezerId,
+        )
+    }
+
+    if (showClearGezerIdDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearGezerIdDialog = false },
+            title = { Text("Clear BGU ID & cached exams?") },
+            text = {
+                Text(
+                    "Removes your stored BGU ID, Gezer session cookie, cached exam grades, and downloaded exam scan PDFs from this device. Your Moodle account, courses, and downloads will stay signed in.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearGezerIdDialog = false
+                        viewModel.clearGezerIdAndExams()
+                    },
+                ) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearGezerIdDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     if (showUpdatePasswordDialog) {
@@ -817,6 +915,97 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun UpdateGezerIdDialog(
+    hasExistingId: Boolean,
+    isUpdating: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onInputChanged: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var idNumber by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (hasExistingId) "Update BGU ID" else "Set BGU ID") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Enter your Israeli ID or passport number (ת.ז./דרכון) to verify and connect BGU Gezer Exam Grades & Scans. Stored encrypted on-device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = idNumber,
+                    onValueChange = { value ->
+                        if (value.length <= 16) {
+                            idNumber = value
+                            onInputChanged()
+                        }
+                    },
+                    label = { Text("BGU ID / Passport") },
+                    leadingIcon = { Icon(Icons.Outlined.Badge, contentDescription = null) },
+                    singleLine = true,
+                    enabled = !isUpdating,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (!isUpdating && idNumber.isNotBlank()) {
+                                onConfirm(idNumber)
+                            }
+                        },
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        com.betterbgu.app.ui.theme.BidiText(
+                            text = errorMessage.orEmpty(),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !isUpdating && idNumber.isNotBlank(),
+                onClick = { onConfirm(idNumber) },
+            ) {
+                if (isUpdating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Verifying...")
+                } else {
+                    Text(if (hasExistingId) "Update" else "Verify & Save")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !isUpdating,
+                onClick = onDismiss,
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable

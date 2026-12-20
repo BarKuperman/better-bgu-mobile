@@ -9,4 +9,7 @@
     <files-path
         name="course_files"
         path="course_files/" />
+    <files-path
+        name="exam_scans"
+        path="exam_scans/" />
 </paths>

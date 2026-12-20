@@ -9,7 +9,7 @@ class MainTabNavigationRulesTest {
     @Test
     fun mainTabsAreInFixedOrder() {
         assertEquals(
-            listOf(MainTab.COURSES, MainTab.DEADLINES, MainTab.SAVED, MainTab.SETTINGS),
+            listOf(MainTab.COURSES, MainTab.DEADLINES, MainTab.EXAMS, MainTab.SAVED),
             MainTab.entries,
         )
     }
@@ -18,7 +18,7 @@ class MainTabNavigationRulesTest {
     fun backFromNonHomeRootTabReturnsToCourses() {
         assertNull(MainTabNavigationRules.backTargetFromRootTab(MainTab.COURSES))
         assertEquals(MainTab.COURSES, MainTabNavigationRules.backTargetFromRootTab(MainTab.DEADLINES))
+        assertEquals(MainTab.COURSES, MainTabNavigationRules.backTargetFromRootTab(MainTab.EXAMS))
         assertEquals(MainTab.COURSES, MainTabNavigationRules.backTargetFromRootTab(MainTab.SAVED))
-        assertEquals(MainTab.COURSES, MainTabNavigationRules.backTargetFromRootTab(MainTab.SETTINGS))
     }
 }

@@ -28,4 +28,26 @@ class LogRedactorTest {
         assertTrue(redacted.contains("other=ok"))
         assertTrue(redacted.contains("invalidtoken"))
     }
+
+    @Test
+    fun `redacts Gezer ID, expars, PHPSESSID, ak_bmsc, and mm base64 tokens`() {
+        val raw = """
+            POST /meser/main.php username=student1&pass=secret&id=123456789&expars=SECRET_EXPARS_VAL
+            Cookie: PHPSESSID=php_sess_abc123; ak_bmsc=akamai_secret_token_999
+            Form: mmMjAyNjoyOjA6MjoyMDIxMjAxMToyOjI6MDkuMDguMjAyNg==
+        """.trimIndent()
+
+        val redacted = LogRedactor.redact(raw, maxLength = 1000)
+
+        assertFalse(redacted.contains("123456789"))
+        assertFalse(redacted.contains("SECRET_EXPARS_VAL"))
+        assertFalse(redacted.contains("php_sess_abc123"))
+        assertFalse(redacted.contains("akamai_secret_token_999"))
+        assertFalse(redacted.contains("MjAyNjoyOjA6MjoyMDIxMjAxMToyOjI6MDkuMDguMjAyNg"))
+        assertTrue(redacted.contains("id=[REDACTED]"))
+        assertTrue(redacted.contains("expars=[REDACTED]"))
+        assertTrue(redacted.contains("PHPSESSID=[REDACTED]"))
+        assertTrue(redacted.contains("ak_bmsc=[REDACTED]"))
+        assertTrue(redacted.contains("mm[REDACTED]"))
+    }
 }

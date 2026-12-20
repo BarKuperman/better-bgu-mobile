@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -89,6 +90,7 @@ fun CoursesScreen(
     onOpenCourseDetails: (Long) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onOpenAllAnnouncements: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -101,6 +103,7 @@ fun CoursesScreen(
         onPlay = onContinueWatchingClick,
         onDismissContinueWatching = viewModel::dismissContinueWatching,
         onUpdates = onOpenAllAnnouncements,
+        onOpenSettings = onOpenSettings,
         onSearch = viewModel::onSearchQueryChange,
         onSelect = viewModel::selectFilter,
         onRefresh = { viewModel.refresh() },
@@ -119,6 +122,7 @@ internal fun CoursesContent(
     onPlay: (ContinueWatchingItem) -> Unit,
     onDismissContinueWatching: (ContinueWatchingItem) -> Unit,
     onUpdates: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSearch: (String) -> Unit,
     onSelect: (CourseClassification) -> Unit,
     onRefresh: () -> Unit,
@@ -163,6 +167,7 @@ internal fun CoursesContent(
                         },
                         onUpdates = onUpdates,
                         onRefresh = refresh,
+                        onOpenSettings = onOpenSettings,
                     )
                 }
             }
@@ -299,10 +304,11 @@ private fun CoursesHeader(
     onSearch: () -> Unit,
     onUpdates: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp)) {
         val spaceForTitle = 132.dp * LocalDensity.current.fontScale
-        val separateTitle = maxWidth < spaceForTitle + 144.dp
+        val separateTitle = maxWidth < spaceForTitle + 192.dp
         val title = @Composable { Text("Courses", style = MaterialTheme.typography.headlineLarge) }
         Column {
             if (separateTitle) title()
@@ -317,6 +323,9 @@ private fun CoursesHeader(
                 CountAction(Icons.Outlined.Notifications, "Announcements and forums", state.totalUnreadAnnouncements, onUpdates)
                 IconButton(onClick = onRefresh, enabled = !state.isRefreshing) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Refresh courses")
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                 }
             }
         }
