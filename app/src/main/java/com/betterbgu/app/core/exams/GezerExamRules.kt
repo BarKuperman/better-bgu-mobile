@@ -439,6 +439,47 @@ object GezerExamRules {
         }
     }
 
+    /**
+     * Number of card columns for the Gezer Upcoming & Grades grids based on available content
+     * width (window width after subtracting any persistent NavigationRail).
+     * Uses 2 columns on Expanded tablets (>= 720dp content width) and 1 column on phones / narrow screens.
+     */
+    fun gezerGridColumns(availableWidthDp: Int): Int =
+        if (availableWidthDp >= 720) 2 else 1
+
+    /**
+     * Uses a single-row compact horizontal summary hero card on wide tablets so average and
+     * grade-band pills sit cleanly together instead of stretching edge-to-edge.
+     */
+    fun useCompactHorizontalSummary(availableWidthDp: Int): Boolean =
+        availableWidthDp >= 720
+
+    /**
+     * Greedily distributes variable-height cards (e.g., course grade cards with 1..4 sittings)
+     * across [columnCount] vertical columns to keep column heights balanced while preserving
+     * reading order (ties go to the earliest column: Right first in RTL).
+     */
+    fun <T> distributeIntoBalancedColumns(
+        items: List<T>,
+        columnCount: Int,
+        itemWeight: (T) -> Int,
+    ): List<List<T>> {
+        if (columnCount <= 1 || items.isEmpty()) return listOf(items)
+        val columns = List(columnCount) { mutableListOf<T>() }
+        val weights = IntArray(columnCount)
+        for (item in items) {
+            var bestCol = 0
+            for (c in 1 until columnCount) {
+                if (weights[c] < weights[bestCol]) {
+                    bestCol = c
+                }
+            }
+            columns[bestCol].add(item)
+            weights[bestCol] += itemWeight(item).coerceAtLeast(1)
+        }
+        return columns
+    }
+
     private fun shortSha256Hex(input: String, length: Int): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         val sb = StringBuilder(length)
