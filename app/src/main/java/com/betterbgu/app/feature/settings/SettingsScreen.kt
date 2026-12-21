@@ -1,69 +1,50 @@
 package com.betterbgu.app.feature.settings
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Badge
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ClosedCaption
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Grade
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -72,25 +53,31 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.betterbgu.app.core.network.CourseClassification
-import com.betterbgu.app.core.settings.AnnouncementNotificationScope
-import com.betterbgu.app.core.settings.AppAccentColor
-import com.betterbgu.app.core.settings.ThemeMode
-import com.betterbgu.app.ui.theme.swatchColor
-import kotlin.math.roundToInt
+import com.betterbgu.app.BuildConfig
+import com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules
+import com.betterbgu.app.core.storage.formatStorageBytes
+import com.betterbgu.app.ui.theme.AnimatedDetailPane
+import com.betterbgu.app.ui.theme.AppMotion
+import com.betterbgu.app.ui.theme.AppSnackbarEffect
+import com.betterbgu.app.ui.theme.AppSnackbarHost
+import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.ListDetailPane
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
+import com.betterbgu.app.ui.theme.ReadableWidthContainer
+import com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,12 +88,21 @@ fun SettingsScreen(
     onNavigateBack: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val settings = uiState.settings
+    val windowLayout = LocalWindowLayoutInfo.current
+    val useTwoPane = SettingsRules.supportsTwoPane(windowLayout.widthDp)
+    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    var selectedCategoryName by rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE.name) }
+    val selectedCategory = remember(selectedCategoryName) {
+        SettingsCategory.entries.firstOrNull { it.name == selectedCategoryName } ?: SettingsCategory.APPEARANCE
+    }
+    var isViewingPhoneDetail by rememberSaveable { mutableStateOf(false) }
+
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showUpdatePasswordDialog by remember { mutableStateOf(false) }
-    var showUpdateGezerIdDialog by remember { mutableStateOf(false) }
-    var showClearGezerIdDialog by remember { mutableStateOf(false) }
-    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    var showUpdateIdDialog by remember { mutableStateOf(false) }
+    var showClearIdDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.passwordUpdateSuccessCount) {
         if (uiState.passwordUpdateSuccessCount > 0) {
@@ -116,24 +112,51 @@ fun SettingsScreen(
 
     LaunchedEffect(uiState.gezerIdUpdateSuccessCount) {
         if (uiState.gezerIdUpdateSuccessCount > 0) {
-            showUpdateGezerIdDialog = false
+            showUpdateIdDialog = false
         }
     }
 
-    com.betterbgu.app.ui.theme.AppSnackbarEffect(
+    AppSnackbarEffect(
         event = uiState.snackbarEvent,
         onConsumed = viewModel::consumeSnackbarEvent,
         hostState = snackbarHostState,
     )
 
+    val handleBack: () -> Unit = {
+        when (SettingsRules.resolveBackAction(useTwoPane, isViewingPhoneDetail)) {
+            SettingsBackAction.RETURN_TO_HUB -> isViewingPhoneDetail = false
+            SettingsBackAction.EXIT_SETTINGS -> onNavigateBack?.invoke()
+        }
+    }
+
+    BackHandler(enabled = !useTwoPane && isViewingPhoneDetail) {
+        isViewingPhoneDetail = false
+    }
+
+    val topBarTitle = if (!useTwoPane && isViewingPhoneDetail) {
+        selectedCategory.title
+    } else {
+        "Settings"
+    }
+
+    val showBackButton = onNavigateBack != null || (!useTwoPane && isViewingPhoneDetail)
+    val appVersionLabel = remember { "Better BGU v${BuildConfig.VERSION_NAME}" }
+
+    val openCategoryDetail: (SettingsCategory) -> Unit = { category ->
+        selectedCategoryName = category.name
+        if (!useTwoPane) {
+            isViewingPhoneDetail = true
+        }
+    }
+
     Scaffold(
-        contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
-        snackbarHost = { com.betterbgu.app.ui.theme.AppSnackbarHost(snackbarHostState) },
+        contentWindowInsets = appScaffoldContentWindowInsets(),
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    if (onNavigateBack != null) {
-                        IconButton(onClick = onNavigateBack) {
+                    if (showBackButton) {
+                        IconButton(onClick = handleBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                                 contentDescription = "Back",
@@ -143,667 +166,127 @@ fun SettingsScreen(
                 },
                 title = {
                     Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineLarge,
+                        text = topBarTitle,
+                        style = if (!useTwoPane && isViewingPhoneDetail) {
+                            MaterialTheme.typography.titleLarge
+                        } else {
+                            MaterialTheme.typography.headlineMedium
+                        },
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
             )
         },
     ) { innerPadding ->
-        com.betterbgu.app.ui.theme.ReadableWidthContainer(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+        if (useTwoPane) {
+            val masterWidth = SettingsRules.masterPaneWidthDp(windowLayout.widthDp).dp
+            ListDetailPane(
+                listWidth = masterWidth,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
+                listPane = {
+                    SettingsCategoryMasterList(
+                        uiState = uiState,
+                        supportsDynamicColor = supportsDynamicColor,
+                        selectedCategory = selectedCategory,
+                        showActiveSelection = true,
+                        appVersionLabel = appVersionLabel,
+                        onSelectCategory = openCategoryDetail,
+                    )
+                },
+                detailPane = {
+                    AnimatedDetailPane(targetKey = selectedCategory) { category ->
+                        SettingsTabletDetailPane(
+                            category = category,
+                            uiState = uiState,
+                            supportsDynamicColor = supportsDynamicColor,
+                            viewModel = viewModel,
+                            onOpenStorageManager = onOpenStorageManager,
+                            onOpenApiErrorLogs = onOpenApiErrorLogs,
+                            onOpenUpdateId = {
+                                viewModel.clearUpdateGezerIdError()
+                                showUpdateIdDialog = true
+                            },
+                            onOpenClearId = { showClearIdDialog = true },
+                            onOpenUpdatePassword = {
+                                viewModel.clearUpdatePasswordError()
+                                showUpdatePasswordDialog = true
+                            },
+                            onOpenSignOut = { showSignOutDialog = true },
+                        )
+                    }
+                },
+            )
+        } else {
+            ReadableWidthContainer(
+                maxWidth = 680.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
             ) {
-            item(key = "appearance") {
-                SettingsSectionCard(title = "Appearance") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "Theme",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
+                AnimatedContent(
+                    targetState = if (isViewingPhoneDetail) selectedCategory else null,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(AppMotion.DETAIL_FADE_MS)) togetherWith
+                            fadeOut(animationSpec = tween(AppMotion.DETAIL_FADE_MS))
+                    },
+                    label = "settings_phone_screen",
+                    modifier = Modifier.fillMaxSize(),
+                ) { detailCategory ->
+                    if (detailCategory == null) {
+                        SettingsCategoryMasterList(
+                            uiState = uiState,
+                            supportsDynamicColor = supportsDynamicColor,
+                            selectedCategory = null,
+                            showActiveSelection = false,
+                            appVersionLabel = appVersionLabel,
+                            onSelectCategory = openCategoryDetail,
                         )
-                        val modes = listOf(
-                            ThemeMode.SYSTEM to "System",
-                            ThemeMode.LIGHT to "Light",
-                            ThemeMode.DARK to "Dark",
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            modes.forEachIndexed { index, (mode, label) ->
-                                SegmentedButton(
-                                    selected = settings.themeMode == mode,
-                                    onClick = { viewModel.setThemeMode(mode) },
-                                    shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                                    label = { Text(label) },
-                                )
-                            }
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Accent Color",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = if (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    "Material You"
-                                } else {
-                                    settings.accentColor.displayName
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Text(
-                                text = "Using wallpaper colors · tap any swatch to switch",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            val usingDynamic = settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                            AppAccentColor.entries.forEach { preset ->
-                                val selected = !usingDynamic && settings.accentColor == preset
-                                val swatch = preset.swatchColor()
-                                val checkTint = if (swatch.luminance() > 0.45f) Color(0xFF151719) else Color.White
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { viewModel.setAccentColor(preset) }
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .then(
-                                                if (selected) {
-                                                    Modifier.border(
-                                                        width = 2.dp,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        shape = CircleShape,
-                                                    )
-                                                } else {
-                                                    Modifier
-                                                },
-                                            )
-                                            .padding(4.dp)
-                                            .clip(CircleShape)
-                                            .background(swatch),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Check,
-                                                contentDescription = "${preset.displayName} selected",
-                                                tint = checkTint,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = preset.displayName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    ListItem(
-                        headlineContent = { Text("Pure Black AMOLED") },
-                        supportingContent = { Text("True black backgrounds in dark mode") },
-                        leadingContent = { Icon(Icons.Outlined.DarkMode, contentDescription = null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.amoledDark,
-                                onCheckedChange = viewModel::setAmoledDark,
-                            )
-                        },
-                    )
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        ListItem(
-                            headlineContent = { Text("Dynamic Color (Material You)") },
-                            supportingContent = { Text("Adapt palette to your wallpaper colors") },
-                            leadingContent = { Icon(Icons.Outlined.Palette, contentDescription = null) },
-                            trailingContent = {
-                                Switch(
-                                    checked = settings.dynamicColor,
-                                    onCheckedChange = viewModel::setDynamicColor,
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            item(key = "courses") {
-                SettingsSectionCard(title = "Courses") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "Default Course View",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        val filters = listOf(
-                            CourseClassification.FAVOURITES to "Starred",
-                            CourseClassification.IN_PROGRESS to "In Progress",
-                            CourseClassification.ALL to "All",
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            filters.forEachIndexed { index, (filter, label) ->
-                                SegmentedButton(
-                                    selected = settings.defaultCourseFilter == filter,
-                                    onClick = { viewModel.setDefaultCourseFilter(filter) },
-                                    shape = SegmentedButtonDefaults.itemShape(index, filters.size),
-                                    label = { Text(label) },
-                                )
-                            }
-                        }
-                    }
-
-                    ListItem(
-                        headlineContent = { Text("Show Continue Watching") },
-                        supportingContent = { Text("Display recently watched unfinished lectures at the top of Courses") },
-                        leadingContent = { Icon(Icons.Outlined.VideoLibrary, contentDescription = null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.showContinueWatching,
-                                onCheckedChange = viewModel::setShowContinueWatching,
-                            )
-                        },
-                    )
-                }
-            }
-
-            item(key = "notifications") {
-                var customIntervalTarget by remember { mutableStateOf<String?>(null) }
-
-                SettingsSectionCard(title = "Notifications & Reminders") {
-                    // 1. Course Announcements
-                    ListItem(
-                        headlineContent = { Text("Background Announcement Alerts") },
-                        supportingContent = {
-                            Text(
-                                if (settings.announcementNotificationsEnabled) {
-                                    "Checks every ${com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.formatIntervalLabel(settings.announcementCheckIntervalMinutes)}"
-                                } else {
-                                    "Periodically check Moodle for new course announcements"
-                                },
-                            )
-                        },
-                        leadingContent = { Icon(Icons.Outlined.NotificationsActive, contentDescription = null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.announcementNotificationsEnabled,
-                                onCheckedChange = viewModel::setAnnouncementNotificationsEnabled,
-                            )
-                        },
-                    )
-
-                    AnimatedVisibility(visible = settings.announcementNotificationsEnabled) {
+                    } else {
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
-                            IntervalSelectorBlock(
-                                title = "Announcement Check Interval",
-                                currentMinutes = settings.announcementCheckIntervalMinutes,
-                                onSelectMinutes = viewModel::setAnnouncementCheckIntervalMinutes,
-                                onOpenCustom = { customIntervalTarget = "announcements" },
-                            )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "Courses to Monitor",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                val scopes = listOf(
-                                    AnnouncementNotificationScope.STARRED to "Starred",
-                                    AnnouncementNotificationScope.IN_PROGRESS to "In Progress",
-                                )
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    scopes.forEachIndexed { index, (scope, label) ->
-                                        SegmentedButton(
-                                            selected = settings.announcementNotificationScope == scope,
-                                            onClick = { viewModel.setAnnouncementNotificationScope(scope) },
-                                            shape = SegmentedButtonDefaults.itemShape(index, scopes.size),
-                                            label = { Text(label) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 2. Watched Forums (independent toggle & custom interval)
-                    ListItem(
-                        headlineContent = { Text("Background Forum Checks") },
-                        supportingContent = {
-                            Text(
-                                if (settings.forumNotificationsEnabled) {
-                                    "Checks watched forums & threads every ${com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.formatIntervalLabel(settings.forumCheckIntervalMinutes)}"
-                                } else {
-                                    "Paused — watched forums and threads will not check in the background"
+                            SettingsCategoryDetailBody(
+                                category = detailCategory,
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                onOpenStorageManager = onOpenStorageManager,
+                                onOpenApiErrorLogs = onOpenApiErrorLogs,
+                                onOpenUpdateId = {
+                                    viewModel.clearUpdateGezerIdError()
+                                    showUpdateIdDialog = true
                                 },
-                            )
-                        },
-                        leadingContent = { Icon(Icons.Outlined.Forum, contentDescription = null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.forumNotificationsEnabled,
-                                onCheckedChange = viewModel::setForumNotificationsEnabled,
-                            )
-                        },
-                    )
-
-                    AnimatedVisibility(visible = settings.forumNotificationsEnabled) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            IntervalSelectorBlock(
-                                title = "Forum Check Interval",
-                                currentMinutes = settings.forumCheckIntervalMinutes,
-                                onSelectMinutes = viewModel::setForumCheckIntervalMinutes,
-                                onOpenCustom = { customIntervalTarget = "forums" },
+                                onOpenClearId = { showClearIdDialog = true },
+                                onOpenUpdatePassword = {
+                                    viewModel.clearUpdatePasswordError()
+                                    showUpdatePasswordDialog = true
+                                },
+                                onOpenSignOut = { showSignOutDialog = true },
                             )
                         }
                     }
-
-                    // 3. Grade Update Alerts (independent toggle, custom interval & course scope)
-                    ListItem(
-                        headlineContent = { Text("Grade Update Alerts") },
-                        supportingContent = {
-                            Text(
-                                if (settings.gradeNotificationsEnabled) {
-                                    "Checks for new grades & feedback every ${com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.formatIntervalLabel(settings.gradeCheckIntervalMinutes)}"
-                                } else {
-                                    "Periodically check Moodle for newly published grades & TA feedback"
-                                },
-                            )
-                        },
-                        leadingContent = { Icon(Icons.Outlined.Grade, contentDescription = null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.gradeNotificationsEnabled,
-                                onCheckedChange = viewModel::setGradeNotificationsEnabled,
-                            )
-                        },
-                    )
-
-                    AnimatedVisibility(visible = settings.gradeNotificationsEnabled) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            IntervalSelectorBlock(
-                                title = "Grade Check Interval",
-                                currentMinutes = settings.gradeCheckIntervalMinutes,
-                                onSelectMinutes = viewModel::setGradeCheckIntervalMinutes,
-                                onOpenCustom = { customIntervalTarget = "grades" },
-                            )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "Courses to Monitor",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                val scopes = listOf(
-                                    AnnouncementNotificationScope.STARRED to "Starred",
-                                    AnnouncementNotificationScope.IN_PROGRESS to "In Progress",
-                                )
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    scopes.forEachIndexed { index, (scope, label) ->
-                                        SegmentedButton(
-                                            selected = settings.gradeNotificationScope == scope,
-                                            onClick = { viewModel.setGradeNotificationScope(scope) },
-                                            shape = SegmentedButtonDefaults.itemShape(index, scopes.size),
-                                            label = { Text(label) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Quiet Hours (Mute at Night 00:00 - 06:00)
-                    ListItem(
-                        headlineContent = { Text("Mute at Night (00:00 – 06:00)") },
-                        supportingContent = {
-                            Text("Skip background Moodle checks and alerts overnight; catches up after 06:00")
-                        },
-                        leadingContent = { Icon(Icons.Outlined.Bedtime, contentDescription = null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.quietHoursEnabled,
-                                onCheckedChange = viewModel::setQuietHoursEnabled,
-                            )
-                        },
-                    )
-
-                    // 5. Local Assignment Due Reminders
-                    ListItem(
-                        headlineContent = { Text("Assignment Due Reminders") },
-                        supportingContent = { Text("Local reminders from cached deadlines (0 background Moodle requests)") },
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.EventNote,
-                                contentDescription = null,
-                            )
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.assignmentRemindersEnabled,
-                                onCheckedChange = viewModel::setAssignmentRemindersEnabled,
-                            )
-                        },
-                    )
-
-                    AnimatedVisibility(visible = settings.assignmentRemindersEnabled) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = "Remind Me Before Deadline",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            val leadTimes = listOf(
-                                6 to "6h",
-                                24 to "24h",
-                                48 to "48h",
-                            )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                leadTimes.forEachIndexed { index, (hours, label) ->
-                                    SegmentedButton(
-                                        selected = settings.assignmentReminderHoursBefore == hours,
-                                        onClick = { viewModel.setAssignmentReminderHoursBefore(hours) },
-                                        shape = SegmentedButtonDefaults.itemShape(index, leadTimes.size),
-                                        label = { Text(label) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (customIntervalTarget != null) {
-                    val dialogTitle = when (customIntervalTarget) {
-                        "forums" -> "Custom Forum Interval"
-                        "grades" -> "Custom Grade Check Interval"
-                        else -> "Custom Announcement Interval"
-                    }
-                    val dialogInitialMinutes = when (customIntervalTarget) {
-                        "forums" -> settings.forumCheckIntervalMinutes
-                        "grades" -> settings.gradeCheckIntervalMinutes
-                        else -> settings.announcementCheckIntervalMinutes
-                    }
-                    CustomIntervalDialog(
-                        title = dialogTitle,
-                        initialMinutes = dialogInitialMinutes,
-                        onConfirm = { totalMinutes ->
-                            when (customIntervalTarget) {
-                                "forums" -> viewModel.setForumCheckIntervalMinutes(totalMinutes)
-                                "grades" -> viewModel.setGradeCheckIntervalMinutes(totalMinutes)
-                                else -> viewModel.setAnnouncementCheckIntervalMinutes(totalMinutes)
-                            }
-                            customIntervalTarget = null
-                        },
-                        onDismiss = { customIntervalTarget = null },
-                    )
                 }
             }
-
-            item(key = "playback") {
-                SettingsSectionCard(title = "Playback") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Outlined.Speed, contentDescription = null)
-                                Text("Default Playback Speed", fontWeight = FontWeight.Medium)
-                            }
-                            Text(
-                                text = String.format("%.2f×", settings.defaultPlaybackSpeed),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Slider(
-                            value = settings.defaultPlaybackSpeed,
-                            onValueChange = { raw ->
-                                val stepped = ((raw * 4f).roundToInt() / 4f).coerceIn(0.5f, 3.0f)
-                                viewModel.setDefaultSpeed(stepped)
-                            },
-                            valueRange = 0.5f..3.0f,
-                            steps = 9,
-                        )
-                    }
-
-                    ListItem(
-                        headlineContent = { Text("Captions Enabled by Default") },
-                        supportingContent = { Text("Automatically show Hebrew / available WebVTT subtitles") },
-                        leadingContent = { Icon(Icons.Outlined.ClosedCaption, contentDescription = null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.captionsDefault,
-                                onCheckedChange = viewModel::setCaptionsDefault,
-                            )
-                        },
-                    )
-                }
-            }
-
-            item(key = "downloads") {
-                SettingsSectionCard(title = "Downloads & Storage") {
-                    ListItem(
-                        headlineContent = { Text("Wi-Fi Only Downloads") },
-                        supportingContent = { Text("Ask before downloading lectures over mobile data") },
-                        leadingContent = { Icon(Icons.Outlined.Wifi, contentDescription = null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.wifiOnlyDownloads,
-                                onCheckedChange = viewModel::setWifiOnlyDownloads,
-                            )
-                        },
-                    )
-                    ListItem(
-                        headlineContent = { Text("Storage & Offline Data") },
-                        supportingContent = {
-                            Text(
-                                if (uiState.totalOfflineBytes > 0L) {
-                                    "${com.betterbgu.app.core.storage.formatStorageBytes(uiState.totalOfflineBytes)} used · Manage per-course downloads"
-                                } else {
-                                    "Manage per-course offline videos, files & cache"
-                                },
-                            )
-                        },
-                        leadingContent = { Icon(Icons.Outlined.Storage, contentDescription = null) },
-                        trailingContent = {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
-                        },
-                        modifier = Modifier.clickable(onClick = onOpenStorageManager),
-                    )
-                }
-            }
-
-            item(key = "diagnostics") {
-                SettingsSectionCard(title = "Diagnostics") {
-                    ListItem(
-                        headlineContent = { Text("REST API Error Logs") },
-                        supportingContent = {
-                            Text(
-                                if (uiState.apiErrorCount == 0) {
-                                    "No failed REST API calls recorded"
-                                } else {
-                                    "${uiState.apiErrorCount} failed REST call(s) recorded"
-                                },
-                            )
-                        },
-                        leadingContent = { Icon(Icons.Outlined.BugReport, contentDescription = null) },
-                        trailingContent = {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
-                        },
-                        modifier = Modifier.clickable(onClick = onOpenApiErrorLogs),
-                    )
-                }
-            }
-
-            item(key = "account") {
-                SettingsSectionCard(title = "BGU Account") {
-                    ListItem(
-                        headlineContent = { Text(uiState.username ?: "Signed in") },
-                        supportingContent = { Text("Credentials encrypted on-device via Android Keystore") },
-                        leadingContent = { Icon(Icons.Outlined.Person, contentDescription = null) },
-                    )
-                    ListItem(
-                        headlineContent = { Text("BGU ID / Passport (Exams)") },
-                        supportingContent = {
-                            Text(
-                                if (uiState.hasGezerId) {
-                                    "Saved (encrypted) · Used for BGU Gezer exam grades & scans"
-                                } else {
-                                    "Not set · Required to load BGU Gezer exam grades & scans"
-                                },
-                            )
-                        },
-                        leadingContent = { Icon(Icons.Outlined.Badge, contentDescription = null) },
-                        trailingContent = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(
-                                    onClick = {
-                                        viewModel.clearUpdateGezerIdError()
-                                        showUpdateGezerIdDialog = true
-                                    },
-                                    enabled = !uiState.isSigningOut && !uiState.isUpdatingGezerId,
-                                ) {
-                                    Text(if (uiState.hasGezerId) "Update" else "Set")
-                                }
-                                if (uiState.hasGezerId) {
-                                    TextButton(
-                                        onClick = { showClearGezerIdDialog = true },
-                                        enabled = !uiState.isSigningOut && !uiState.isUpdatingGezerId,
-                                    ) {
-                                        Text("Clear", color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                            }
-                        },
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            viewModel.clearUpdatePasswordError()
-                            showUpdatePasswordDialog = true
-                        },
-                        enabled = !uiState.isSigningOut && !uiState.isUpdatingPassword && !uiState.isUpdatingGezerId,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    ) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Update Password")
-                    }
-                    OutlinedButton(
-                        onClick = { showSignOutDialog = true },
-                        enabled = !uiState.isSigningOut && !uiState.isUpdatingPassword && !uiState.isUpdatingGezerId,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
-                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                        Text(if (uiState.isSigningOut) "Signing out..." else "Sign Out")
-                    }
-                }
-            }
-
-            item(key = "about") {
-                Text(
-                    text = "Better BGU v1.0.0 · Native Android client for BGU Moodle",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                )
-            }
-        }
         }
     }
 
-    if (showUpdateGezerIdDialog) {
-        UpdateGezerIdDialog(
+    if (showUpdateIdDialog) {
+        UpdateIdDialog(
             hasExistingId = uiState.hasGezerId,
             isUpdating = uiState.isUpdatingGezerId,
             errorMessage = uiState.updateGezerIdError,
             onDismiss = {
                 if (!uiState.isUpdatingGezerId) {
                     viewModel.clearUpdateGezerIdError()
-                    showUpdateGezerIdDialog = false
+                    showUpdateIdDialog = false
                 }
             },
             onInputChanged = viewModel::clearUpdateGezerIdError,
@@ -811,19 +294,19 @@ fun SettingsScreen(
         )
     }
 
-    if (showClearGezerIdDialog) {
+    if (showClearIdDialog) {
         AlertDialog(
-            onDismissRequest = { showClearGezerIdDialog = false },
-            title = { Text("Clear BGU ID & cached exams?") },
+            onDismissRequest = { showClearIdDialog = false },
+            title = { Text("Clear ID & cached exams?") },
             text = {
                 Text(
-                    "Removes your stored BGU ID, Gezer session cookie, cached exam grades, and downloaded exam scan PDFs from this device. Your Moodle account, courses, and downloads will stay signed in.",
+                    "Removes your stored ID, Gezer session cookie, cached exam grades, and downloaded exam scan PDFs from this device. Your Moodle account, courses, and downloads will stay signed in.",
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showClearGezerIdDialog = false
+                        showClearIdDialog = false
                         viewModel.clearGezerIdAndExams()
                     },
                 ) {
@@ -831,7 +314,7 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearGezerIdDialog = false }) {
+                TextButton(onClick = { showClearIdDialog = false }) {
                     Text("Cancel")
                 }
             },
@@ -864,7 +347,7 @@ fun SettingsScreen(
                     Text(
                         text = buildString {
                             append("• Encrypted credentials, mobile token, and Moodle session cookies\n")
-                            append("• Cached courses, grades, announcements, forums, assignments, quizzes, and Zoom links\n")
+                            append("• Cached courses, grades, announcements, forums, assignments, quizzes, exams, and Zoom links\n")
                             append("• Watch progress, watchlist, course accent colors, and muted deadlines\n")
                             append("• Active downloads and all app-private offline videos, subtitles, and course files")
                         },
@@ -873,7 +356,7 @@ fun SettingsScreen(
                     if (uiState.totalOfflineBytes > 0L || uiState.activeDownloadCount > 0) {
                         val summaryParts = buildList {
                             if (uiState.totalOfflineBytes > 0L) {
-                                add("${com.betterbgu.app.core.storage.formatStorageBytes(uiState.totalOfflineBytes)} of offline videos & files will be deleted")
+                                add("${formatStorageBytes(uiState.totalOfflineBytes)} of offline videos & files will be deleted")
                             }
                             if (uiState.activeDownloadCount > 0) {
                                 val count = uiState.activeDownloadCount
@@ -918,7 +401,257 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun UpdateGezerIdDialog(
+private fun SettingsCategoryMasterList(
+    uiState: SettingsUiState,
+    supportsDynamicColor: Boolean,
+    selectedCategory: SettingsCategory?,
+    showActiveSelection: Boolean,
+    appVersionLabel: String,
+    onSelectCategory: (SettingsCategory) -> Unit,
+) {
+    val primaryCategories = SettingsRules.PRIMARY_CATEGORIES
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "account_hero") {
+            AccountHeroCard(
+                username = uiState.username,
+                hasGezerId = uiState.hasGezerId,
+                selected = showActiveSelection && selectedCategory == SettingsCategory.ACCOUNT,
+                showChevron = !showActiveSelection,
+                onClick = { onSelectCategory(SettingsCategory.ACCOUNT) },
+            )
+        }
+
+        item(key = "primary_categories") {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                primaryCategories.forEachIndexed { index, category ->
+                    val position = when {
+                        primaryCategories.size == 1 -> ExpressiveRowPosition.SINGLE
+                        index == 0 -> ExpressiveRowPosition.FIRST
+                        index == primaryCategories.lastIndex -> ExpressiveRowPosition.LAST
+                        else -> ExpressiveRowPosition.MIDDLE
+                    }
+                    val isSelected = showActiveSelection && selectedCategory == category
+                    val visual = category.visual()
+                    val summary = SettingsRules.categorySummary(
+                        category = category,
+                        settings = uiState.settings,
+                        username = uiState.username,
+                        hasGezerId = uiState.hasGezerId,
+                        totalOfflineBytes = uiState.totalOfflineBytes,
+                        totalCacheBytes = uiState.totalCacheBytes,
+                        supportsDynamicColor = supportsDynamicColor,
+                    )
+
+                    ExpressiveRowCard(
+                        position = position,
+                        selected = isSelected,
+                        onClick = { onSelectCategory(category) },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(13.dp),
+                        ) {
+                            SettingsTonalIconBadge(
+                                icon = visual.icon,
+                                tint = visual.tint,
+                                active = isSelected,
+                                large = true,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = category.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (!showActiveSelection) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "version_footer") {
+            Text(
+                text = appVersionLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (showActiveSelection) TextAlign.Start else TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsTabletDetailPane(
+    category: SettingsCategory,
+    uiState: SettingsUiState,
+    supportsDynamicColor: Boolean,
+    viewModel: SettingsViewModel,
+    onOpenStorageManager: () -> Unit,
+    onOpenApiErrorLogs: () -> Unit,
+    onOpenUpdateId: () -> Unit,
+    onOpenClearId: () -> Unit,
+    onOpenUpdatePassword: () -> Unit,
+    onOpenSignOut: () -> Unit,
+) {
+    val visual = category.visual()
+    val summary = SettingsRules.categorySummary(
+        category = category,
+        settings = uiState.settings,
+        username = uiState.username,
+        hasGezerId = uiState.hasGezerId,
+        totalOfflineBytes = uiState.totalOfflineBytes,
+        totalCacheBytes = uiState.totalCacheBytes,
+        supportsDynamicColor = supportsDynamicColor,
+    )
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SettingsTonalIconBadge(
+                icon = visual.icon,
+                tint = visual.tint,
+                large = true,
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = category.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 20.dp),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            Box(modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth()) {
+                SettingsCategoryDetailBody(
+                    category = category,
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    onOpenStorageManager = onOpenStorageManager,
+                    onOpenApiErrorLogs = onOpenApiErrorLogs,
+                    onOpenUpdateId = onOpenUpdateId,
+                    onOpenClearId = onOpenClearId,
+                    onOpenUpdatePassword = onOpenUpdatePassword,
+                    onOpenSignOut = onOpenSignOut,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryDetailBody(
+    category: SettingsCategory,
+    uiState: SettingsUiState,
+    viewModel: SettingsViewModel,
+    onOpenStorageManager: () -> Unit,
+    onOpenApiErrorLogs: () -> Unit,
+    onOpenUpdateId: () -> Unit,
+    onOpenClearId: () -> Unit,
+    onOpenUpdatePassword: () -> Unit,
+    onOpenSignOut: () -> Unit,
+) {
+    when (category) {
+        SettingsCategory.APPEARANCE -> AppearanceSettingsSection(
+            uiState = uiState,
+            viewModel = viewModel,
+        )
+
+        SettingsCategory.NOTIFICATIONS -> NotificationsSettingsSection(
+            uiState = uiState,
+            viewModel = viewModel,
+        )
+
+        SettingsCategory.STUDY -> StudySettingsSection(
+            uiState = uiState,
+            viewModel = viewModel,
+        )
+
+        SettingsCategory.STORAGE -> StorageSettingsSection(
+            uiState = uiState,
+            viewModel = viewModel,
+            onOpenStorageManager = onOpenStorageManager,
+            onOpenApiErrorLogs = onOpenApiErrorLogs,
+        )
+
+        SettingsCategory.ACCOUNT -> AccountSettingsSection(
+            uiState = uiState,
+            onOpenUpdateId = onOpenUpdateId,
+            onOpenClearId = onOpenClearId,
+            onOpenUpdatePassword = onOpenUpdatePassword,
+            onOpenSignOut = onOpenSignOut,
+        )
+    }
+}
+
+@Composable
+private fun UpdateIdDialog(
     hasExistingId: Boolean,
     isUpdating: Boolean,
     errorMessage: String?,
@@ -930,11 +663,11 @@ private fun UpdateGezerIdDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (hasExistingId) "Update BGU ID" else "Set BGU ID") },
+        title = { Text(if (hasExistingId) "Update ID" else "Set ID") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Enter your Israeli ID or passport number (ת.ז./דרכון) to verify and connect BGU Gezer Exam Grades & Scans. Stored encrypted on-device.",
+                    text = "Enter your Israeli ID or passport number (ת.ז./דרכון) to verify and connect Gezer exam grades & scans. Stored encrypted on-device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -946,7 +679,7 @@ private fun UpdateGezerIdDialog(
                             onInputChanged()
                         }
                     },
-                    label = { Text("BGU ID / Passport") },
+                    label = { Text("ID / Passport") },
                     leadingIcon = { Icon(Icons.Outlined.Badge, contentDescription = null) },
                     singleLine = true,
                     enabled = !isUpdating,
@@ -970,7 +703,7 @@ private fun UpdateGezerIdDialog(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        com.betterbgu.app.ui.theme.BidiText(
+                        BidiText(
                             text = errorMessage.orEmpty(),
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             style = MaterialTheme.typography.bodySmall,
@@ -1022,7 +755,7 @@ private fun UpdatePasswordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Update BGU Password") },
+        title = { Text("Update Password") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -1123,80 +856,7 @@ private fun UpdatePasswordDialog(
 }
 
 @Composable
-private fun SettingsSectionCard(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        Surface(
-            shape = com.betterbgu.app.ui.theme.StudyCardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                content()
-            }
-        }
-    }
-}
-
-@Composable
-private fun IntervalSelectorBlock(
-    title: String,
-    currentMinutes: Long,
-    onSelectMinutes: (Long) -> Unit,
-    onOpenCustom: () -> Unit,
-) {
-    val presets = listOf(15L to "15m", 30L to "30m", 60L to "1h", 180L to "3h")
-    val isCustom = presets.none { it.first == currentMinutes }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.formatIntervalLabel(currentMinutes),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            presets.forEach { (mins, label) ->
-                androidx.compose.material3.FilterChip(
-                    selected = currentMinutes == mins,
-                    onClick = { onSelectMinutes(mins) },
-                    label = { Text(label, maxLines = 1, softWrap = false) },
-                )
-            }
-            androidx.compose.material3.FilterChip(
-                selected = isCustom,
-                onClick = onOpenCustom,
-                label = { Text("Custom", maxLines = 1, softWrap = false) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun CustomIntervalDialog(
+internal fun CustomIntervalDialog(
     title: String,
     initialMinutes: Long,
     onConfirm: (Long) -> Unit,
@@ -1207,8 +867,8 @@ private fun CustomIntervalDialog(
     val parsedHours = hoursText.toLongOrNull() ?: 0L
     val parsedMinutes = minutesText.toLongOrNull() ?: 0L
     val totalMinutes = parsedHours * 60L + parsedMinutes
-    val isValid = totalMinutes >= com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.MIN_INTERVAL_MINUTES &&
-        totalMinutes <= com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.MAX_INTERVAL_MINUTES
+    val isValid = totalMinutes >= BackgroundSyncScheduleRules.MIN_INTERVAL_MINUTES &&
+        totalMinutes <= BackgroundSyncScheduleRules.MAX_INTERVAL_MINUTES
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1224,24 +884,20 @@ private fun CustomIntervalDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    androidx.compose.material3.OutlinedTextField(
+                    OutlinedTextField(
                         value = hoursText,
                         onValueChange = { hoursText = it.filter(Char::isDigit).take(3) },
                         label = { Text("Hours") },
                         singleLine = true,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                        ),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.OutlinedTextField(
+                    OutlinedTextField(
                         value = minutesText,
                         onValueChange = { minutesText = it.filter(Char::isDigit).take(4) },
                         label = { Text("Minutes") },
                         singleLine = true,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                        ),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
                 }

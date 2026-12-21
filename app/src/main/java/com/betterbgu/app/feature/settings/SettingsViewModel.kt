@@ -43,14 +43,21 @@ data class SettingsUiState(
     val gezerIdUpdateSuccessCount: Int = 0,
     val apiErrorLogs: List<ApiErrorLogEntity> = emptyList(),
     val totalOfflineBytes: Long = 0L,
+    val totalVideoBytes: Long = 0L,
+    val totalFileBytes: Long = 0L,
+    val totalCacheBytes: Long = 0L,
     val activeDownloadCount: Int = 0,
     val snackbarEvent: AppSnackbarEvent? = null,
 ) {
     val apiErrorCount: Int get() = apiErrorLogs.size
+    val grandTotalStorageBytes: Long get() = totalOfflineBytes + totalCacheBytes
 }
 
 private data class SettingsOfflineSummary(
     val totalOfflineBytes: Long = 0L,
+    val totalVideoBytes: Long = 0L,
+    val totalFileBytes: Long = 0L,
+    val totalCacheBytes: Long = 0L,
     val activeDownloadCount: Int = 0,
 )
 
@@ -89,19 +96,22 @@ class SettingsViewModel(
         downloadCoordinator.observeAllDownloads(),
         repository.observeDownloadedCourseFiles(),
     ) { downloads, files ->
-        val totalBytes = storageManager.measureOverview(
+        val overview = storageManager.measureOverview(
             courses = emptyList(),
             downloads = downloads,
             downloadedFiles = files,
             watchedLectureIds = emptySet(),
-        ).totalOfflineBytes
+        )
         val activeCount = downloads.count {
             it.status == DownloadStatus.QUEUED ||
                 it.status == DownloadStatus.DOWNLOADING ||
                 it.status == DownloadStatus.PAUSED
         }
         SettingsOfflineSummary(
-            totalOfflineBytes = totalBytes,
+            totalOfflineBytes = overview.totalOfflineBytes,
+            totalVideoBytes = overview.totalVideoBytes,
+            totalFileBytes = overview.totalFileBytes,
+            totalCacheBytes = overview.totalCacheBytes,
             activeDownloadCount = activeCount,
         )
     }
@@ -119,6 +129,9 @@ class SettingsViewModel(
             isSigningOut = signingOut,
             apiErrorLogs = logs,
             totalOfflineBytes = offlineSummary.totalOfflineBytes,
+            totalVideoBytes = offlineSummary.totalVideoBytes,
+            totalFileBytes = offlineSummary.totalFileBytes,
+            totalCacheBytes = offlineSummary.totalCacheBytes,
             activeDownloadCount = offlineSummary.activeDownloadCount,
         )
     }
@@ -342,7 +355,7 @@ class SettingsViewModel(
         if (gezerIdUpdateState.value.isUpdating || signOutCoordinator.isSigningOut.value) return
         val trimmed = idNumber.trim()
         if (trimmed.isEmpty()) {
-            gezerIdUpdateState.update { it.copy(error = "Please enter your BGU ID or passport number.") }
+            gezerIdUpdateState.update { it.copy(error = "Please enter your ID or passport number.") }
             return
         }
         viewModelScope.launch {
@@ -357,14 +370,14 @@ class SettingsViewModel(
                             successCount = it.successCount + 1,
                         )
                     }
-                    snackbarEvent.value = AppSnackbarEvent(message = "BGU ID verified & saved")
+                    snackbarEvent.value = AppSnackbarEvent(message = "ID verified & saved")
                 },
                 onFailure = { error ->
                     gezerIdUpdateState.update {
                         it.copy(
                             isUpdating = false,
                             error = error.message?.takeIf { msg -> msg.isNotBlank() }
-                                ?: "Could not verify your BGU ID with Gezer.",
+                                ?: "Could not verify your ID with Gezer.",
                         )
                     }
                 },
@@ -377,7 +390,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             runCatching { gezerRepository.clearGezerIdAndLocalExams() }
                 .onSuccess {
-                    snackbarEvent.value = AppSnackbarEvent(message = "BGU ID and cached exams cleared")
+                    snackbarEvent.value = AppSnackbarEvent(message = "ID and cached exams cleared")
                 }
                 .onFailure { error ->
                     snackbarEvent.value = AppSnackbarEvent(

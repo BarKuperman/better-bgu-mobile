@@ -104,7 +104,8 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
 | **Course Files / Grades / Zoom** | Full-width 1-col | Centered `760dp` / `860dp` | `CourseSidebar` (`260dp`) + centered `760dp` / `860dp` content |
 | **Course Assignments / Quizzes / Announcements / Single-Forum** | Full-screen list → push detail (Quiz Question Viewer full-screen) | Centered `760dp` list → push detail (`760dp` Question Viewer) | `CourseSidebar` (**auto-collapsed to `72dp` rail on `840–1099dp`**, full `260dp` on `≥1100dp`, toggleable) + **2-Pane `ListDetailPane`** when remaining width `≥ 641dp` (gracefully falls back to single-pane if manually expanded sidebar leaves `< 641dp`) |
 | **Notifications / Multi-Forum** | Full-screen list → push detail | Centered `760dp` list → push detail | **2-Pane `ListDetailPane`** (`≥ 641dp` guardrail) |
-| **Settings / Storage Manager / API Logs** | Full-width 1-col | Centered `760dp` + `NavigationRail` | Centered `760dp` + `NavigationRail` |
+| **Settings** | M3 Expressive Category Hub (Account hero + 4 summary rows) → category sub-pages | Centered `680dp` Category Hub → category sub-pages | **2-Pane `ListDetailPane`** (`320–360dp` Account + category rail left, live `AnimatedDetailPane` detail right) |
+| **Storage Manager / API Logs** | Full-width 1-col | Centered `760dp` | Centered `760dp` |
 | **Login** | Full-width form | Centered `460dp` elevated card | Centered `460dp` elevated card |
 | **Video Player (Dual-Stream)** | Fullscreen + draggable floating PiP overlay | Split View available in landscape (`≥700dp`) | **Default Side-by-Side Split** (`68%` main / `32%` secondary, draggable `35–80%`, 1-tap toggle to Overlay) + hardware keyboard shortcuts |
 
@@ -122,6 +123,31 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
   - `CourseHubViewModel` and `CourseDetailsViewModel` seed their initial state synchronously from `MoodleRepository.getCachedCourseSnapshot(courseId)` so course banners render on **frame 0** with zero blank-box flash mid-slide.
   - Tablets avoid bezel-shrinking `scaleOut`/`scaleIn` on full-screen `NavHost` roots so sidebars and rails glide cleanly without edge gaps.
 - **Persistent Shells & Crossfades:**
-  - `Courses`, `Deadlines`, `Saved`, and `Settings` share a single `Routes.MAIN_TABS` destination with a stationary `NavigationRail`/`NavigationBar`, `rememberSaveableStateHolder`, and `90ms` `Crossfade`.
+  - `Courses`, `Deadlines`, `Gezer`, and `Saved` share a single `Routes.MAIN_TABS` destination with a stationary `NavigationRail`/`NavigationBar`, `rememberSaveableStateHolder`, and `90ms` `Crossfade`. `Settings` opens as a dedicated full-screen destination (`Routes.SETTINGS`).
   - Course sections switch in-place inside `CourseVideosScreen` (`90ms` `Crossfade`, with lazily scoped per-section ViewModels) so `CourseSidebar` stays completely stationary; `CourseSidebar` clips (`clipToBounds`) with a `requiredWidth(260.dp)` expanded container during its `180ms` collapse/expand width animation.
   - 2-pane `ListDetailPane` detail swaps use `AnimatedDetailPane` (`90ms` `Crossfade`) over an opaque `MaterialTheme.colorScheme.background` surface.
+
+---
+
+## 9. Settings Design Contract ([`SettingsScreen.kt`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsScreen.kt), [`SettingsSections.kt`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsSections.kt), [`SettingsRules.kt`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsRules.kt))
+
+Future changes or additions to Settings MUST preserve these design decisions:
+
+1. **Adaptive Category Hub → 2-Pane Master–Detail:**
+   - **`Compact` & `Medium` (`< 840dp`):** Top-level `Settings` renders a clean Category Hub (Account Hero card + 4 primary category rows with dynamic live summaries + `BuildConfig.VERSION_NAME` footer — **no** instructional helper copy like *"Tap any category above to configure"*). Selecting a category transitions in-place to that category's detail view with `BackHandler` returning to the hub.
+   - **`Expanded` (`≥ 840dp`, via `SettingsRules.supportsTwoPane`):** Renders a true 2-pane [`ListDetailPane`](../app/src/main/java/com/betterbgu/app/ui/theme/AdaptiveTwoPane.kt) (`320–360dp` master rail on the left with `primaryContainer` active highlight; `AnimatedDetailPane` detail view on the right with a category header bar and `580dp`-capped readable column). Never revert to a giant single-column wall of settings.
+2. **5 Fixed Categories (Place New Settings Inside Existing Categories):**
+   - **Account & Security** (Account hero card), **Appearance**, **Notifications & Alerts**, **Courses & Playback**, and **Storage & Diagnostics**.
+   - Whenever adding a new preference, place it inside the matching existing category and update [`SettingsRules.categorySummary`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsRules.kt) if it affects the high-level summary, rather than creating new 1–2 item top-level cards.
+3. **Material 3 Expressive Grouped Surfaces (No Raw `ListItem` Stripes):**
+   - Group related rows with [`ExpressiveRowCard`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsSections.kt) using **`20dp` outer corners, `6dp` inner corners, and `3dp` micro-gaps** (`ExpressiveRowPosition.SINGLE / FIRST / MIDDLE / LAST`) on `surfaceContainerLow` with a subtle `outlineVariant.copy(alpha = 0.45f)` border.
+   - Do **not** place default Material 3 `ListItem` components inside cards (their opaque `surface` container clashes with `surfaceContainerLow`).
+   - Use [`SettingsTonalIconBadge`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsSections.kt) for top-level categories / notification channels and [`SettingsNeutralIconBadge`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsSections.kt) for inner rows.
+4. **Controls & Visual Restraint:**
+   - **Color-only pills (no checkmarks):** Use [`SettingsSegmentedPillRow`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsSections.kt) and [`SettingsChoicePill`](../app/src/main/java/com/betterbgu/app/feature/settings/SettingsSections.kt) where `primaryContainer` fill signals selection without check icons.
+   - **Inset sub-panels for expandable options:** When a toggle reveals sub-controls (e.g., notification interval + scope, reminder lead time), render them inside a rounded `14dp` `surfaceContainer` inset container within the same card so hierarchy is unmistakable.
+   - **Live feedback where helpful:** Keep the live mini course-card preview and wrapped 7-swatch grid (all swatches visible without horizontal scrolling) in **Appearance**, and the real-data 3-segment storage bar (`Videos`, `Course Files`, `Cache`) backed by `StorageOverview` in **Storage & Diagnostics**.
+5. **Copy & Terminology Rules:**
+   - **Government ID = `"ID"`:** Refer to the user's Israeli ID / passport simply as **`ID`** (`ID Connected`, `ID Not Set`, `Set ID`, `Update ID`, `Clear ID`) — never `"BGU ID"`.
+   - **Dynamic version footer:** Always derive the footer from `BuildConfig.VERSION_NAME` (`Better BGU v${BuildConfig.VERSION_NAME}`) rather than hardcoding version strings.
+
