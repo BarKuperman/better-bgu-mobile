@@ -97,6 +97,7 @@ All layout adaptation is driven by **live window width** (`LocalWindowLayoutInfo
 | :--- | :--- | :--- | :--- |
 | **Courses** | 1-col list + Bottom bar | 2-col grid + `NavigationRail` | 2-col (`<1000dp`) / 3-col (`≥1000dp`) grid + `NavigationRail` |
 | **Deadlines (root tab)** | Week strip + full agenda → push detail | Centered `760dp` week strip + agenda → push detail | `NavigationRail` + **2-Pane `ListDetailPane`** sized from remaining width with automatic selection reconciliation |
+| **Gezer (root tab)** | 1-col Hebrew RTL Upcoming month cards & Grades course cards | 1-col + `NavigationRail` | `NavigationRail` + **2-col Upcoming card grid** & **compact horizontal Summary Hero + height-balanced 2-col Grades grid** (`≥ 720dp` content width) |
 | **Saved (root tab)** | `StudyTabs` (Watchlist / Downloads) 1-col | 2-col grid + `NavigationRail` | 2-col (`<1100dp`) / 3-col (`≥1100dp`) grid + `NavigationRail` |
 | **Course Entry** | `CourseHub` (layered cover + full-width `Course Page` + 2-col tiles) → `CourseSection` | `CourseHub` (layered cover + full-width `Course Page` + 3-col tiles, centered) → `CourseSection` | **Direct to Course Workspace**: Persistent `CourseSidebar` + **`Course Page`** (skip hub hop) |
 | **Course Page** | Full-width collapsible sections + `All` / `Notes & Pages` + Collapse All | Centered `860dp` collapsible sections | `CourseSidebar` (`260dp`) + centered `860dp` native Moodle homepage (`mod_page` reader at `760dp`) |

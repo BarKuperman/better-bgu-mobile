@@ -237,4 +237,35 @@ class GezerExamRulesTest {
         assertTrue(filename.endsWith(".pdf"))
         assertFalse(filename.contains("999999999"))
     }
+
+    @Test
+    fun `gezerGridColumns and useCompactHorizontalSummary switch cleanly for wide tablets`() {
+        assertEquals(1, GezerExamRules.gezerGridColumns(390))
+        assertEquals(1, GezerExamRules.gezerGridColumns(680))
+        assertEquals(2, GezerExamRules.gezerGridColumns(720))
+        assertEquals(2, GezerExamRules.gezerGridColumns(1120))
+
+        assertFalse(GezerExamRules.useCompactHorizontalSummary(680))
+        assertTrue(GezerExamRules.useCompactHorizontalSummary(720))
+    }
+
+    @Test
+    fun `distributeIntoBalancedColumns balances variable-height course grade cards across columns`() {
+        // Simulates a tall 3-sitting course (weight 4) + four shorter courses (weights 2, 2, 2, 3)
+        val courses = listOf("Models" to 4, "PPL" to 2, "Physics" to 2, "Prob" to 2, "SWDesign" to 3)
+        val cols = GezerExamRules.distributeIntoBalancedColumns(
+            items = courses,
+            columnCount = 2,
+            itemWeight = { it.second },
+        )
+
+        assertEquals(2, cols.size)
+        assertEquals(listOf("Models", "Prob"), cols[0].map { it.first })
+        assertEquals(listOf("PPL", "Physics", "SWDesign"), cols[1].map { it.first })
+
+        // Single-column passthrough preserves exact order
+        val single = GezerExamRules.distributeIntoBalancedColumns(courses, columnCount = 1) { it.second }
+        assertEquals(1, single.size)
+        assertEquals(courses, single[0])
+    }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -55,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -95,6 +98,7 @@ import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.GezerIcons
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.StudyCardShape
 import com.betterbgu.app.ui.theme.StudyTab
@@ -244,10 +248,16 @@ fun ExamsScreen(
             }
         },
     ) { innerPadding ->
+        val windowLayout = LocalWindowLayoutInfo.current
+        val availableWidthDp = windowLayout.mainTabContentWidthDp
+        val gridColumns = GezerExamRules.gezerGridColumns(availableWidthDp)
+        val useCompactSummary = GezerExamRules.useCompactHorizontalSummary(availableWidthDp)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
         ) {
             if (uiState.isInitialLoading) {
                 Box(modifier = Modifier.fillMaxSize())
@@ -264,32 +274,29 @@ fun ExamsScreen(
                     onRefresh = viewModel::refresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    ReadableWidthContainer(
-                        modifier = Modifier.fillMaxSize(),
-                        maxWidth = 760.dp,
-                    ) {
-                        val hasNoCachedDataYet = uiState.lastSyncedAtMs == 0L &&
-                            uiState.totalUpcomingCount == 0 &&
-                            uiState.gradeCourseGroups.isEmpty()
+                    val hasNoCachedDataYet = uiState.lastSyncedAtMs == 0L &&
+                        uiState.totalUpcomingCount == 0 &&
+                        uiState.gradeCourseGroups.isEmpty()
 
-                        // Render the Gezer exam schedule & grades body in natural Hebrew RTL.
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                            if (hasNoCachedDataYet && uiState.isRefreshing) {
-                                InitialGezerSyncLoadingState()
-                            } else {
-                                ExamsRtlTabListContent(
-                                    uiState = uiState,
-                                    onDismissError = viewModel::dismissError,
-                                    onOpenSettings = onOpenSettings,
-                                    onToggleUpcomingMoed = viewModel::toggleUpcomingMoed,
-                                    onSelectSemester = viewModel::selectSemester,
-                                    onToggleShowAllMoeds = viewModel::toggleShowAllMoeds,
-                                    onOpenCourse = onOpenCourse,
-                                    onOpenOrDownloadPdf = { exam -> viewModel.openOrDownloadPdf(context, exam) },
-                                    onAddSingleToCalendar = { exam -> viewModel.addSingleExamToCalendar(context, exam) },
-                                    onRefresh = viewModel::refresh,
-                                )
-                            }
+                    // Render the Gezer exam schedule & grades body in natural Hebrew RTL.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        if (hasNoCachedDataYet && uiState.isRefreshing) {
+                            InitialGezerSyncLoadingState()
+                        } else {
+                            ExamsRtlTabListContent(
+                                uiState = uiState,
+                                gridColumns = gridColumns,
+                                useCompactSummary = useCompactSummary,
+                                onDismissError = viewModel::dismissError,
+                                onOpenSettings = onOpenSettings,
+                                onToggleUpcomingMoed = viewModel::toggleUpcomingMoed,
+                                onSelectSemester = viewModel::selectSemester,
+                                onToggleShowAllMoeds = viewModel::toggleShowAllMoeds,
+                                onOpenCourse = onOpenCourse,
+                                onOpenOrDownloadPdf = { exam -> viewModel.openOrDownloadPdf(context, exam) },
+                                onAddSingleToCalendar = { exam -> viewModel.addSingleExamToCalendar(context, exam) },
+                                onRefresh = viewModel::refresh,
+                            )
                         }
                     }
                 }
@@ -482,6 +489,8 @@ private fun GezerIdOnboardingContent(
 @Composable
 private fun ExamsRtlTabListContent(
     uiState: ExamsUiState,
+    gridColumns: Int,
+    useCompactSummary: Boolean,
     onDismissError: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleUpcomingMoed: (String?) -> Unit,
@@ -492,9 +501,11 @@ private fun ExamsRtlTabListContent(
     onAddSingleToCalendar: (ExamRecordEntity) -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val horizontalPadding = if (gridColumns > 1) 24.dp else 16.dp
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (!uiState.errorMessage.isNullOrBlank()) {
@@ -573,6 +584,7 @@ private fun ExamsRtlTabListContent(
                             UpcomingMonthSection(
                                 monthGroup = monthGroup,
                                 todayEpochDay = uiState.todayEpochDay,
+                                gridColumns = gridColumns,
                                 onOpenCourse = onOpenCourse,
                                 onAddSingleToCalendar = onAddSingleToCalendar,
                             )
@@ -594,7 +606,10 @@ private fun ExamsRtlTabListContent(
 
                 uiState.semesterSummary?.let { summary ->
                     item(key = "semester_summary") {
-                        SemesterSummaryHeroCard(summary = summary)
+                        SemesterSummaryHeroCard(
+                            summary = summary,
+                            compactHorizontal = useCompactSummary,
+                        )
                     }
                 }
 
@@ -653,15 +668,22 @@ private fun ExamsRtlTabListContent(
                         )
                     }
                 } else {
-                    var lastSemesterHeader: String? = null
+                    // Group into contiguous semester sections so "All semesters" keeps crisp headers
+                    val semesterSections = mutableListOf<Pair<String, MutableList<CourseGradeCardModel>>>()
                     for (courseGroup in uiState.gradeCourseGroups) {
-                        val showSemesterHeader = uiState.selectedSemesterTitle == null &&
-                            courseGroup.semesterTitle != lastSemesterHeader
-                        if (showSemesterHeader) {
-                            lastSemesterHeader = courseGroup.semesterTitle
-                            item(key = "sem_hdr_${courseGroup.semesterOrder}_${courseGroup.semesterTitle}") {
+                        val last = semesterSections.lastOrNull()
+                        if (last != null && last.first == courseGroup.semesterTitle) {
+                            last.second.add(courseGroup)
+                        } else {
+                            semesterSections.add(courseGroup.semesterTitle to mutableListOf(courseGroup))
+                        }
+                    }
+
+                    semesterSections.forEachIndexed { sectionIndex, (semesterTitle, sectionCourses) ->
+                        if (uiState.selectedSemesterTitle == null) {
+                            item(key = "sem_hdr_${sectionIndex}_$semesterTitle") {
                                 BidiText(
-                                    text = courseGroup.semesterTitle,
+                                    text = semesterTitle,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
@@ -669,12 +691,47 @@ private fun ExamsRtlTabListContent(
                                 )
                             }
                         }
-                        item(key = "gr_course_${courseGroup.groupKey}") {
-                            CourseGradeCard(
-                                model = courseGroup,
-                                onOpenCourse = onOpenCourse,
-                                onOpenOrDownloadPdf = onOpenOrDownloadPdf,
-                            )
+
+                        if (gridColumns <= 1) {
+                            for (courseGroup in sectionCourses) {
+                                item(key = "gr_course_${courseGroup.groupKey}") {
+                                    CourseGradeCard(
+                                        model = courseGroup,
+                                        onOpenCourse = onOpenCourse,
+                                        onOpenOrDownloadPdf = onOpenOrDownloadPdf,
+                                    )
+                                }
+                            }
+                        } else {
+                            item(key = "gr_grid_${sectionIndex}_$semesterTitle") {
+                                val balancedColumns = remember(sectionCourses, gridColumns) {
+                                    GezerExamRules.distributeIntoBalancedColumns(
+                                        items = sectionCourses,
+                                        columnCount = gridColumns,
+                                        itemWeight = { 1 + it.sittings.size },
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    balancedColumns.forEach { columnCourses ->
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            for (courseGroup in columnCourses) {
+                                                CourseGradeCard(
+                                                    model = courseGroup,
+                                                    onOpenCourse = onOpenCourse,
+                                                    onOpenOrDownloadPdf = onOpenOrDownloadPdf,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -682,7 +739,7 @@ private fun ExamsRtlTabListContent(
         }
 
         item(key = "bottom_spacer") {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
@@ -789,10 +846,11 @@ private fun GezerPillChip(
 private fun UpcomingMonthSection(
     monthGroup: UpcomingMonthGroup,
     todayEpochDay: Long,
+    gridColumns: Int,
     onOpenCourse: (Long) -> Unit,
     onAddSingleToCalendar: (ExamRecordEntity) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (monthGroup.monthLabel.isNotBlank()) {
             Text(
                 text = monthGroup.monthLabel,
@@ -802,25 +860,60 @@ private fun UpcomingMonthSection(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
-        Surface(
-            shape = StudyCardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                monthGroup.items.forEachIndexed { index, model ->
-                    UpcomingExamRow(
-                        model = model,
-                        todayEpochDay = todayEpochDay,
-                        onOpenCourse = onOpenCourse,
-                        onAddSingleToCalendar = { onAddSingleToCalendar(model.exam) },
-                    )
-                    if (index < monthGroup.items.lastIndex) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.padding(horizontal = 14.dp),
+        if (gridColumns <= 1) {
+            Surface(
+                shape = StudyCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    monthGroup.items.forEachIndexed { index, model ->
+                        UpcomingExamRow(
+                            model = model,
+                            todayEpochDay = todayEpochDay,
+                            onOpenCourse = onOpenCourse,
+                            onAddSingleToCalendar = { onAddSingleToCalendar(model.exam) },
                         )
+                        if (index < monthGroup.items.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                monthGroup.items.chunked(gridColumns).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowItems.forEach { model ->
+                            Surface(
+                                shape = StudyCardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            ) {
+                                UpcomingExamRow(
+                                    model = model,
+                                    todayEpochDay = todayEpochDay,
+                                    onOpenCourse = onOpenCourse,
+                                    onAddSingleToCalendar = { onAddSingleToCalendar(model.exam) },
+                                )
+                            }
+                        }
+                        val missing = gridColumns - rowItems.size
+                        repeat(missing) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -957,7 +1050,10 @@ private fun UpcomingExamRow(
 }
 
 @Composable
-private fun SemesterSummaryHeroCard(summary: SemesterGradeSummary) {
+private fun SemesterSummaryHeroCard(
+    summary: SemesterGradeSummary,
+    compactHorizontal: Boolean,
+) {
     val tone90 = rememberGradeToneColors(95.0)
     val tone80 = rememberGradeToneColors(85.0)
     val toneBelow = GradeToneColors(
@@ -971,16 +1067,13 @@ private fun SemesterSummaryHeroCard(summary: SemesterGradeSummary) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        if (compactHorizontal) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
@@ -988,17 +1081,53 @@ private fun SemesterSummaryHeroCard(summary: SemesterGradeSummary) {
                 ) {
                     BidiText(
                         text = summary.semesterTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+
+                // Compact grade-band pills sized naturally instead of stretching to 330dp
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GradeBandPill(
+                            count = summary.count90Plus,
+                            bandLabel = "90+",
+                            colors = tone90,
+                            modifier = Modifier.widthIn(min = 84.dp),
+                        )
+                        GradeBandPill(
+                            count = summary.count80To89,
+                            bandLabel = "80–89",
+                            colors = tone80,
+                            modifier = Modifier.widthIn(min = 84.dp),
+                        )
+                        GradeBandPill(
+                            count = summary.countBelow80,
+                            bandLabel = "<80",
+                            colors = toneBelow,
+                            modifier = Modifier.widthIn(min = 84.dp),
+                        )
+                    }
+                }
+
                 summary.unweightedAverage?.let { avg ->
+                    VerticalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.height(34.dp),
+                    )
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
                             text = String.format(Locale.US, "%.1f", avg),
@@ -1009,31 +1138,71 @@ private fun SemesterSummaryHeroCard(summary: SemesterGradeSummary) {
                     }
                 }
             }
-
-            // Grade distribution band pills (90+, 80-89, <80) in clean LTR numeric order
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    GradeBandPill(
-                        count = summary.count90Plus,
-                        bandLabel = "90+",
-                        colors = tone90,
+                    Column(
                         modifier = Modifier.weight(1f),
-                    )
-                    GradeBandPill(
-                        count = summary.count80To89,
-                        bandLabel = "80–89",
-                        colors = tone80,
-                        modifier = Modifier.weight(1f),
-                    )
-                    GradeBandPill(
-                        count = summary.countBelow80,
-                        bandLabel = "<80",
-                        colors = toneBelow,
-                        modifier = Modifier.weight(1f),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        BidiText(
+                            text = summary.semesterTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    summary.unweightedAverage?.let { avg ->
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = String.format(Locale.US, "%.1f", avg),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+
+                // Grade distribution band pills (90+, 80-89, <80) in clean LTR numeric order
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GradeBandPill(
+                            count = summary.count90Plus,
+                            bandLabel = "90+",
+                            colors = tone90,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GradeBandPill(
+                            count = summary.count80To89,
+                            bandLabel = "80–89",
+                            colors = tone80,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GradeBandPill(
+                            count = summary.countBelow80,
+                            bandLabel = "<80",
+                            colors = toneBelow,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
