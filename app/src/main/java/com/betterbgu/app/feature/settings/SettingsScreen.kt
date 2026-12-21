@@ -140,7 +140,10 @@ fun SettingsScreen(
     }
 
     val showBackButton = onNavigateBack != null || (!useTwoPane && isViewingPhoneDetail)
-    val appVersionLabel = remember { "Better BGU v${BuildConfig.VERSION_NAME}" }
+    val appVersionLabel = remember {
+        val cleanVersion = BuildConfig.VERSION_NAME.removePrefix("v").removePrefix("V")
+        "Better BGU v$cleanVersion"
+    }
 
     val openCategoryDetail: (SettingsCategory) -> Unit = { category ->
         selectedCategoryName = category.name
