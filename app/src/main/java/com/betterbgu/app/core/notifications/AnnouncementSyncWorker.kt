@@ -139,7 +139,7 @@ class AnnouncementSyncWorker(
             )
 
             val notification = NotificationCompat.Builder(applicationContext, ANNOUNCEMENTS_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_download)
+                .setSmallIcon(R.drawable.ic_notification_brand)
                 .setContentTitle(item.courseName.ifBlank { "New Course Announcement" })
                 .setContentText(item.subject)
                 .setStyle(
@@ -185,7 +185,7 @@ class AnnouncementSyncWorker(
             }
 
             val summary = NotificationCompat.Builder(applicationContext, ANNOUNCEMENTS_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_download)
+                .setSmallIcon(R.drawable.ic_notification_brand)
                 .setContentTitle("${items.size} new course announcements")
                 .setContentText(items.first().subject)
                 .setStyle(inboxStyle)
@@ -229,7 +229,7 @@ class AnnouncementSyncWorker(
             }
 
             val notification = NotificationCompat.Builder(applicationContext, FORUMS_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_download)
+                .setSmallIcon(R.drawable.ic_notification_brand)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(
@@ -275,7 +275,7 @@ class AnnouncementSyncWorker(
             }
 
             val summary = NotificationCompat.Builder(applicationContext, FORUMS_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_download)
+                .setSmallIcon(R.drawable.ic_notification_brand)
                 .setContentTitle("${events.size} watched forum updates")
                 .setContentText(events.first().discussion.subject)
                 .setStyle(inboxStyle)
@@ -309,7 +309,7 @@ class AnnouncementSyncWorker(
             )
 
             val builder = NotificationCompat.Builder(applicationContext, GRADES_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_download)
+                .setSmallIcon(R.drawable.ic_notification_brand)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)

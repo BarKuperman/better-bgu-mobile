@@ -19,6 +19,11 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
   - Highlighted controls / placeholders / progress tracks: `surfaceContainerHighest`
   - Subtle hairline separators: `outlineVariant.copy(alpha = 0.5f)`
 
+### Brand Icon & App Mark (`res/drawable/`, `res/mipmap-anydpi-v26/`)
+- **Adaptive Launcher Icon (`ic_launcher.xml`, `ic_launcher_round.xml`):** Pure vector "Slashed B" mark on a flat official BGU Orange (`#F6921E`) canvas (`ic_launcher_background.xml`), pairing a crisp `#FFFFFF` geometric `B` with a `45°` diagonal cut revealing a deep obsidian (`#16181E`) lower-right corner (`ic_launcher_foreground.xml`), plus a matching single-color Android 13+ Material You themed icon layer (`ic_launcher_monochrome.xml`).
+- **In-App Mark (`ic_brand_logo.xml`):** Self-contained `72dp` vector cropped to the visible adaptive icon area (`18..90`), rendered inside a `20dp` rounded container on `LoginScreen`.
+- **Notification Small Icon (`ic_notification_brand.xml`):** Dedicated `24dp` monochrome `#FFFFFF` silhouette of the Slashed `B` used by `AnnouncementSyncWorker` (announcements, watched forums, grades) and `AssignmentReminderWorker` (assignment/quiz reminders), keeping `ic_notification_download.xml` exclusively for `LectureDownloadWorker`.
+
 ### Course Accent Colors ([`CourseAccentColors.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/CourseAccentColors.kt))
 - Persisted per course on `CourseEntity.accentColorHex` (`#RRGGBB` or `null`).
 - Resolve through `rememberCourseAccent(hex, courseId)`. Missing or reset colors use a stable palette entry derived from the Moodle course ID without writing a default to Room. Foreground contrast is computed against the active app surface and tinted container, independent of the device theme override.

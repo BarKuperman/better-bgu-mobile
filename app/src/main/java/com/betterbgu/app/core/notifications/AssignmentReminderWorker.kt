@@ -83,7 +83,7 @@ class AssignmentReminderWorker(
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
                 val notification = NotificationCompat.Builder(applicationContext, ASSIGNMENTS_CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setSmallIcon(R.drawable.ic_notification_brand)
                     .setContentTitle("${item.courseName.ifBlank { "Assignment" }} · $countdown")
                     .setContentText("${item.name} ($dueStr)")
                     .setStyle(
@@ -116,7 +116,7 @@ class AssignmentReminderWorker(
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
                 val notification = NotificationCompat.Builder(applicationContext, ASSIGNMENTS_CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setSmallIcon(R.drawable.ic_notification_brand)
                     .setContentTitle("${quiz.courseName.ifBlank { "Quiz" }} · $countdown")
                     .setContentText("${quiz.name} ($closeStr)")
                     .setStyle(
