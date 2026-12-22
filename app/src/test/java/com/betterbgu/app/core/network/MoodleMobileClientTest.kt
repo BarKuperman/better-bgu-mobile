@@ -11,9 +11,12 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
 private class FakeMobileCredentials(
@@ -469,5 +472,73 @@ class MoodleMobileClientTest {
             assertEquals(1, invalidLoginEvents.size)
             assertEquals("old_password", invalidLoginEvents.first().first)
             assertTrue(invalidLoginEvents.first().second.contains("Invalid login"))
+        }
+
+    @Test
+    fun `toWebservicePluginFileUrl and authenticatePluginFileUrl reject external, lookalike, downgraded, and query-spoofed URLs`() =
+        runTest {
+            val mobile = MoodleMobileClient(
+                httpClient = MoodleHttpClient.create(MoodleCookieJar()),
+                credentialProvider = FakeMobileCredentials(token = "SECRET_WSTOKEN"),
+                baseUrl = "https://moodle.bgu.ac.il/moodle",
+            )
+
+            val untrustedUrls = listOf(
+                // External host mimicking /webservice/pluginfile.php (previously bypassed host check)
+                "https://attacker.example/webservice/pluginfile.php/123/mod_forum/post/1/img.png",
+                "https://attacker.example/moodle/webservice/pluginfile.php/123/file.pdf",
+                // Lookalike suffix & subdomain hosts
+                "https://moodle.bgu.ac.il.attacker.example/webservice/pluginfile.php/1/img.png",
+                "https://evil-moodle.bgu.ac.il/pluginfile.php/1/img.png",
+                // Scheme downgrade (http instead of https)
+                "http://moodle.bgu.ac.il/moodle/webservice/pluginfile.php/1/img.png",
+                "http://moodle.bgu.ac.il/moodle/pluginfile.php/1/img.png",
+                // Non-matching port
+                "https://moodle.bgu.ac.il:8443/moodle/webservice/pluginfile.php/1/img.png",
+                // Embedded userinfo credentials
+                "https://user@moodle.bgu.ac.il/moodle/webservice/pluginfile.php/1/img.png",
+                // Pluginfile string only inside query parameter, not path
+                "https://moodle.bgu.ac.il/moodle/mod/url/view.php?next=/webservice/pluginfile.php/1/img.png",
+                "https://moodle.bgu.ac.il/moodle/mod/url/view.php?next=/pluginfile.php/1/img.png",
+                // Non-segment filename suffix
+                "https://moodle.bgu.ac.il/moodle/pluginfile.php.evil/1/img.png",
+            )
+
+            for (url in untrustedUrls) {
+                assertNull("Expected null for untrusted URL: $url", mobile.toWebservicePluginFileUrl(url))
+                val result = mobile.authenticatePluginFileUrl(url)
+                assertEquals("Must not modify untrusted URL: $url", url, result)
+                assertFalse("Must never leak token into untrusted URL: $url", result.contains("SECRET_WSTOKEN"))
+            }
+
+            // Valid same-origin HTTPS Moodle URLs still work (including mytoken= query param that is not `token`)
+            val validWs = "https://moodle.bgu.ac.il/moodle/webservice/pluginfile.php/12/mod_forum/post/3/a.png?mytoken=1"
+            assertEquals(validWs, mobile.toWebservicePluginFileUrl(validWs))
+            assertEquals(
+                "$validWs&token=SECRET_WSTOKEN",
+                mobile.authenticatePluginFileUrl(validWs),
+            )
+        }
+
+    @Test
+    fun `isSameMoodleOrigin enforces exact scheme, host, and port and fetchAuthenticatedTextFile rejects external URLs`() =
+        runTest {
+            val mobile = MoodleMobileClient(
+                httpClient = MoodleHttpClient.create(MoodleCookieJar()),
+                credentialProvider = FakeMobileCredentials(token = "SECRET_WSTOKEN"),
+                baseUrl = "https://moodle.bgu.ac.il/moodle",
+            )
+
+            assertTrue(mobile.isSameMoodleOrigin("https://moodle.bgu.ac.il/moodle/blocks/video/thumb.php?id=1"))
+            assertTrue(mobile.isSameMoodleOrigin("https://MOODLE.BGU.AC.IL:443/moodle/my/"))
+            assertFalse(mobile.isSameMoodleOrigin("http://moodle.bgu.ac.il/moodle/my/"))
+            assertFalse(mobile.isSameMoodleOrigin("https://moodle.bgu.ac.il.attacker.example/moodle/my/"))
+            assertFalse(mobile.isSameMoodleOrigin("https://attacker.example/moodle/my/"))
+            assertFalse(mobile.isSameMoodleOrigin("https://moodle.bgu.ac.il:8443/moodle/my/"))
+
+            val err = runCatching {
+                mobile.fetchAuthenticatedTextFile("https://attacker.example/webservice/pluginfile.php/1/index.html")
+            }.exceptionOrNull()
+            assertTrue("Expected IOException for external text file URL", err is IOException)
         }
 }
