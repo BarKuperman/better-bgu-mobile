@@ -56,9 +56,11 @@ Both unauthenticated requests and failed logins return **`HTTP 200 OK`** with th
 - Treat **`כניסה שגויה`** as an authentication failure → do **not** retry in a loop; surface a clear error prompting the user to verify their BGU ID / credentials.
 
 ### 2.3 Security & Privacy Invariants
-- Reuse `username` and `password` already encrypted in `CredentialStore`; store `id` encrypted with AES-GCM via Android Keystore alongside them, and wipe it in `CredentialStore.clear()` on sign-out.
+- Reuse `username` and `password` already encrypted in `CredentialStore`; store `id` encrypted with AES-256-GCM via Android Keystore alongside them, and wipe it in `CredentialStore.clear()` on sign-out.
+- Persist Gezer's `PHPSESSID` cookie jar encrypted at rest via Android Keystore AES-256-GCM (`EncryptedCookiePersistence` / `AndroidKeystoreCrypto`) with synchronous `.commit()` cleanup on sign-out.
+- Enforce HTTPS-only transport (`network_security_config.xml`, `followSslRedirects(false)`) and strict same-origin validation on parsed `tiflink.php` → `exam.php` form action URLs (`GezerClient.resolveRelativeUrl`) so `expars` can never be posted to an external or downgraded origin.
 - **PII in Gezer payloads:** Meser's `mm...` (special moed button name), `expars` (PDF download hidden input), and `exam.php` `Content-Disposition` filename embed the student's ID number.
-  - Never log `id`, `PHPSESSID`, `ak_bmsc`, `expars`, or `mm*` values (sanitize in `LogRedactor`).
+  - Never log `id`, `PHPSESSID`, `ak_bmsc`, `bm_sz`, `expars`, `mm*`, or student PII values (sanitize in `LogRedactor`).
   - Never store or expose raw `Content-Disposition` filenames containing the student ID; rename cached PDFs cleanly (see §4.3).
 
 ---

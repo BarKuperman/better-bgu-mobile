@@ -89,10 +89,13 @@ Moodle returns **two different URL patterns** across its own REST endpoints:
 | `mod_forum_get_forum_discussions` | `external_util::get_area_files` | `.../webservice/pluginfile.php/<ctx>/mod_forum/attachment/...` (key: `fileurl`) |
 | `mod_forum_get_discussion_posts` | `stored_file_exporter` | `.../pluginfile.php/<ctx>/mod_forum/attachment/...?forcedownload=1` (key: `url`) |
 
-**Client normalization rules (`MoodleMobileClient`, `AttachmentOpener`, `CourseFileManager`, `AppContainer.imageHttpClient`):**
-1. Any `/pluginfile.php/` URL on `moodle.bgu.ac.il` is normalized to `/webservice/pluginfile.php/` and authenticated with `?token=<wstoken>` (preserving existing query parameters).
-2. If token download fails, retry once with a refreshed `wstoken`, then fall back to cookie-authenticated `/pluginfile.php/` (stripping `token=`) after `authManager.ensureSession()`.
-3. **Response guards:**
+**Client normalization & security rules (`MoodleMobileClient`, `AttachmentOpener`, `CourseFileManager`, `AppContainer.imageCallFactory`):**
+1. **Strict same-origin validation (`MoodleMobileClient.isSameMoodleOrigin`):** Only URLs matching the configured Moodle server's exact `scheme` (`https`), `host` (`moodle.bgu.ac.il`), and `port` (with no embedded userinfo) AND having `/pluginfile.php` or `/webservice/pluginfile.php` as an actual URL path segment (never in query parameters) are rewritten or given `?token=<wstoken>`. External hosts, lookalike domains, and `http://` downgrades are never given `wstoken`.
+2. Any verified `/pluginfile.php/` URL on `moodle.bgu.ac.il` is normalized to `/webservice/pluginfile.php/` and authenticated with `?token=<wstoken>` (preserving existing query parameters).
+3. If token download fails, retry once with a refreshed `wstoken`, then fall back to cookie-authenticated `/pluginfile.php/` (stripping `token=`) after `authManager.ensureSession()`.
+4. **Cookie-less external images (`ScopedImageCallFactory`):** Coil routes Moodle-origin image URLs through `imageHttpClient` (cookies + `wstoken` + silent re-login retry) and routes all external image URLs through `externalImageHttpClient` (`CookieJar.NO_COOKIES`) so third-party image hosts embedded in forum posts or course pages can never read or persist tracking cookies in `MoodleCookieJar`.
+5. **TLS, redirects & encrypted cookies:** Cleartext HTTP is disabled across all API levels via `res/xml/network_security_config.xml` and `android:usesCleartextTraffic="false"`, `MoodleHttpClient` sets `followSslRedirects(false)`, and `SharedPrefsCookiePersistence` encrypts persisted session cookies at rest via Android Keystore AES-256-GCM (`AndroidKeystoreCrypto` / `EncryptedCookiePersistence`).
+6. **Response guards:**
    - Reject `Content-Type: text/html` when redirected to a login page (`isGuestOrLoginPage`), or when downloading a non-HTML file from `pluginfile.php`. Legitimate `.html`/`.htm` course files are allowed if not a login redirect.
    - Reject `Content-Type: application/json` containing `"errorcode"` or `"exception"` (unless downloading a valid `.json`/`.ipynb` file).
    - Stream to a `.part` temp file and atomically rename on completion so failed transfers never poison caches.
