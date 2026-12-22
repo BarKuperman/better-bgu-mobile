@@ -43,7 +43,6 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
 - [`docs/design.md`](docs/design.md) — Material 3 tokens, Bidi rules, adaptive phone/tablet `WindowSizeClass` matrix, motion specs.
 - [`docs/moodle-api-and-html.md`](docs/moodle-api-and-html.md) — Verified Moodle 4.5 (`MOODLE_405_STABLE`) Mobile REST schemas, Boost HTML fallbacks, and BGU-custom endpoints.
 - [`docs/gezer-api-and-html.md`](docs/gezer-api-and-html.md) — Verified BGU Gezer/Meser exam schedule, grades, `windows-1255` encoding, and 2-step PDF scan protocol.
-- [`docs/planned-features.md`](docs/planned-features.md) & [`docs/issues.md`](docs/issues.md) — Feature roadmap and tracked bug backlog.
 
 ### Key Source Packages (`app/src/main/java/com/betterbgu/app/`)
 - `di/AppContainer.kt` — App-wide dependency wiring (OkHttp, Coil `imageCallFactory` / `imageHttpClient` / cookie-less `externalImageHttpClient`, Room DB, repositories, schedulers, managers).
@@ -116,7 +115,7 @@ BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns H
 ## 5. Testing & Git Conventions
 
 - **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, and navigation rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/` (currently 291 tests).
-- **Keep docs in sync:** When adding features, endpoints, migrations, or resolving tracked items, update `docs/moodle-api-and-html.md`, `docs/gezer-api-and-html.md`, `docs/design.md`, `docs/planned-features.md`, and `docs/issues.md`.
+- **Keep docs in sync:** When adding features, endpoints, or migrations, update `docs/moodle-api-and-html.md`, `docs/gezer-api-and-html.md`, and `docs/design.md`.
 - **Git hygiene:**
   - Keep `local.properties` untracked (never commit machine-local SDK paths).
   - Keep `app/debug.keystore` tracked so debug APKs share a stable signature across builds.
