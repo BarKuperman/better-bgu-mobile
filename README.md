@@ -1,6 +1,24 @@
-# Better BGU
+<div align="center">
+  <img src="docs/assets/app-logo.svg" width="112" height="112" alt="Better BGU logo" />
 
-A native Android client for **Ben-Gurion University (BGU) Moodle & Gezer**, built with Jetpack Compose and Material 3 with full support for phones and tablets.
+  <h1>Better BGU</h1>
+
+  <p>
+    A native Android client for <strong>Ben-Gurion University (BGU) Moodle &amp; Gezer</strong>,<br />
+    built with Jetpack Compose and Material 3 with full support for phones and tablets.
+  </p>
+
+  <p>
+    <a href="https://github.com/BarKuperman/better-bgu-mobile/releases/latest">
+      <img src="https://img.shields.io/github/v/release/BarKuperman/better-bgu-mobile?style=for-the-badge&logo=github&color=F6921E&label=Version" alt="Latest Version" />
+    </a>
+    <a href="./LICENSE">
+      <img src="https://img.shields.io/github/license/BarKuperman/better-bgu-mobile?style=for-the-badge&color=0D9488&label=License" alt="GPL-3.0 License" />
+    </a>
+  </p>
+</div>
+
+---
 
 ## Download
 
@@ -13,7 +31,16 @@ Grab the latest APK from [GitHub Releases](https://github.com/BarKuperman/better
 - **Offline Downloads:** Save lecture recordings and course files for offline study, export to device folders, and manage storage per course.
 - **Deadlines & Notifications:** Unified deadline agenda with `.ics` calendar export and background alerts for announcements, watched forums, grades, and due dates.
 - **BGU Gezer:** Upcoming exam dates with calendar export, semester exam grades, and scanned exam notebook PDFs.
-- **Privacy & Design:** Uses **no external servers**. The app communicates directly with BGU servers only and never collects or sends your data anywhere else. Includes on-device encrypted credentials, AMOLED dark mode, and full tablet support.
+- **Design:** Material 3 theming with AMOLED dark mode and full tablet support.
+
+## Privacy & Verification
+
+- **BGU servers only:** This app uses **no external servers**, no analytics, and no tracking. It communicates directly with BGU servers only and never sends your data anywhere else.
+- **On-device encryption:** Credentials are stored locally using Android Keystore (`AES-256-GCM`). Anyone can audit the auth and storage code directly in [`CredentialStore.kt`](./app/src/main/java/com/betterbgu/app/core/security/CredentialStore.kt), [`MoodleAuthManager.kt`](./app/src/main/java/com/betterbgu/app/core/network/MoodleAuthManager.kt), and [`GezerClient.kt`](./app/src/main/java/com/betterbgu/app/core/network/gezer/GezerClient.kt).
+- **Public CI builds & verification:** Release APKs are built publicly via [GitHub Actions](./.github/workflows/android-release.yml) with `.sha256` checksums and [GitHub Build Provenance Attestations](https://github.com/BarKuperman/better-bgu-mobile/attestations). You can verify a downloaded APK with:
+  ```bash
+  gh attestation verify better-bgu-<version>.apk --repo BarKuperman/better-bgu-mobile
+  ```
 
 ## Development
 

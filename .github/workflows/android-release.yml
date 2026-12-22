@@ -23,6 +23,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-and-release:
@@ -76,7 +78,7 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/release.jks"
 
-      - name: Prepare APK artifact
+      - name: Prepare APK artifact and SHA-256 checksum
         run: |
           TAG_NAME="${{ inputs.tag }}"
           if [ "${{ inputs.build_type }}" = "release" ]; then
@@ -86,22 +88,30 @@ jobs:
             APK="better-bgu-${TAG_NAME}-debug.apk"
             cp app/build/outputs/apk/debug/app-debug.apk "$APK"
           fi
+          sha256sum "$APK" > "${APK}.sha256"
           echo "APK_FILE=$APK" >> "$GITHUB_ENV"
+          echo "SHA256_FILE=${APK}.sha256" >> "$GITHUB_ENV"
 
-      - name: Upload APK to GitHub Release
+      - name: Attest APK build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ env.APK_FILE }}
+
+      - name: Upload APK and checksum to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ inputs.tag }}"
           APK="${{ env.APK_FILE }}"
+          SHA256="${{ env.SHA256_FILE }}"
           PRERELEASE_FLAG=""
           if [ "${{ inputs.prerelease }}" = "true" ]; then
             PRERELEASE_FLAG="--prerelease"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
+            gh release upload "$TAG" "$APK" "$SHA256" --clobber
           else
-            gh release create "$TAG" "$APK" \
+            gh release create "$TAG" "$APK" "$SHA256" \
               $PRERELEASE_FLAG \
               --title "Better BGU ${TAG}" \
               --notes "Manual ${{ inputs.build_type }} APK build for Better BGU (${TAG})."

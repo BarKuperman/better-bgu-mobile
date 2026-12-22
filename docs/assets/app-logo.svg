@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 72 72" role="img" aria-label="Better BGU Logo">
+  <defs>
+    <clipPath id="squircle">
+      <rect width="72" height="72" rx="16" ry="16" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect width="72" height="72" fill="#F6921E" />
+    <g transform="translate(-18 -18)">
+      <path
+        fill="#FFFFFF"
+        fill-rule="evenodd"
+        d="M32.8,31 A3,3 0 0,1 35.8,28 L56.3,28 C66.4,28 72.6,33.4 72.6,41.6 C72.6,47 69.4,51.1 64.4,52.7 C67.6,53.6 70,55.1 71.4,57 L63,65.4 C63.1,65 63.2,64.6 63.2,64.2 C63.2,60.6 60.5,58.8 56.2,58.8 L44,58.8 L44,69.8 L58.6,69.8 L48.4,80 L35.8,80 A3,3 0 0,1 32.8,77 Z M44,37.8 L44,48.5 L55.6,48.5 C59.3,48.5 61.6,46.4 61.6,43.1 C61.6,39.8 59.3,37.8 55.6,37.8 Z" />
+      <path
+        fill="#16181E"
+        d="M52.4,80 L73.2,59.2 C74.6,61.2 75.2,63.5 75.2,66 C75.2,74.4 68.3,80 57.4,80 Z" />
+    </g>
+  </g>
+</svg>
