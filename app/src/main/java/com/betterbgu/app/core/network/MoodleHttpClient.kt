@@ -12,7 +12,7 @@ object MoodleHttpClient {
         return OkHttpClient.Builder()
             .cookieJar(cookieJar)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)

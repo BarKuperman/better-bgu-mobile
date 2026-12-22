@@ -2,6 +2,8 @@ package com.betterbgu.app.core.network
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.betterbgu.app.core.security.AndroidKeystoreCrypto
+import com.betterbgu.app.core.security.StringCipher
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -14,6 +16,22 @@ interface CookiePersistence {
     fun load(): List<PersistedCookie>
     fun save(cookies: List<PersistedCookie>)
     fun clear()
+}
+
+/**
+ * Minimal synchronous key-value storage abstraction so [EncryptedCookiePersistence]
+ * can be unit-tested on the JVM without Android framework dependencies.
+ */
+interface CookieKeyValueStore {
+    fun getString(key: String): String?
+    fun putEncryptedAndRemoveLegacy(
+        ciphertextKey: String,
+        ciphertext: String,
+        ivKey: String,
+        iv: String,
+        legacyKey: String,
+    )
+    fun removeKeys(vararg keys: String)
 }
 
 @Serializable
@@ -53,31 +71,141 @@ data class PersistedCookie(
     }
 }
 
-class SharedPrefsCookiePersistence(
-    context: Context,
-    prefsName: String = "better_bgu_moodle_cookies",
+/**
+ * Persists session cookies encrypted via [cipher] (AES-256-GCM backed by Android Keystore in
+ * production). Transparently migrates and removes any legacy plaintext `cookies_json` entry,
+ * never falls back to plaintext writes on crypto failure, and clears corrupt entries fail-closed.
+ */
+class EncryptedCookiePersistence(
+    private val store: CookieKeyValueStore,
+    private val cipher: StringCipher,
 ) : CookiePersistence {
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
     override fun load(): List<PersistedCookie> {
-        val raw = prefs.getString(KEY_COOKIES, null) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<PersistedCookie>>(raw) }.getOrDefault(emptyList())
+        val ciphertext = store.getString(KEY_COOKIES_CIPHERTEXT)
+        val iv = store.getString(KEY_COOKIES_IV)
+        if (!ciphertext.isNullOrBlank() && !iv.isNullOrBlank()) {
+            // Ensure no leftover legacy plaintext key remains alongside encrypted cookies.
+            if (store.getString(KEY_LEGACY_COOKIES) != null) {
+                store.removeKeys(KEY_LEGACY_COOKIES)
+            }
+            val decrypted = runCatching {
+                val raw = cipher.decrypt(ciphertext, iv)
+                json.decodeFromString<List<PersistedCookie>>(raw)
+            }.getOrNull()
+            if (decrypted != null) {
+                return decrypted
+            }
+            // Corrupt ciphertext or invalidated keystore key: fail closed and clear so app re-logs in cleanly.
+            clear()
+            return emptyList()
+        }
+
+        // One-time migration from legacy plaintext SharedPreferences storage.
+        val legacyRaw = store.getString(KEY_LEGACY_COOKIES) ?: return emptyList()
+        val parsed = runCatching {
+            json.decodeFromString<List<PersistedCookie>>(legacyRaw)
+        }.getOrNull()
+        if (parsed.isNullOrEmpty()) {
+            store.removeKeys(KEY_LEGACY_COOKIES)
+            return emptyList()
+        }
+        val migrated = runCatching {
+            val encoded = json.encodeToString(parsed)
+            val (encB64, ivB64) = cipher.encrypt(encoded)
+            store.putEncryptedAndRemoveLegacy(
+                ciphertextKey = KEY_COOKIES_CIPHERTEXT,
+                ciphertext = encB64,
+                ivKey = KEY_COOKIES_IV,
+                iv = ivB64,
+                legacyKey = KEY_LEGACY_COOKIES,
+            )
+            true
+        }.getOrDefault(false)
+        if (!migrated) {
+            clear()
+            return emptyList()
+        }
+        return parsed
     }
 
     override fun save(cookies: List<PersistedCookie>) {
-        val raw = json.encodeToString(cookies)
-        prefs.edit().putString(KEY_COOKIES, raw).apply()
+        if (cookies.isEmpty()) {
+            clear()
+            return
+        }
+        val encrypted = runCatching {
+            val raw = json.encodeToString(cookies)
+            cipher.encrypt(raw)
+        }.getOrNull()
+        if (encrypted == null) {
+            // Never fall back to plaintext persistence if encryption fails.
+            clear()
+            return
+        }
+        store.putEncryptedAndRemoveLegacy(
+            ciphertextKey = KEY_COOKIES_CIPHERTEXT,
+            ciphertext = encrypted.first,
+            ivKey = KEY_COOKIES_IV,
+            iv = encrypted.second,
+            legacyKey = KEY_LEGACY_COOKIES,
+        )
     }
 
     override fun clear() {
-        prefs.edit().remove(KEY_COOKIES).apply()
+        store.removeKeys(KEY_COOKIES_CIPHERTEXT, KEY_COOKIES_IV, KEY_LEGACY_COOKIES)
     }
 
     companion object {
-        private const val KEY_COOKIES = "cookies_json"
+        const val KEY_COOKIES_CIPHERTEXT = "enc_cookies"
+        const val KEY_COOKIES_IV = "enc_cookies_iv"
+        const val KEY_LEGACY_COOKIES = "cookies_json"
     }
+}
+
+class SharedPrefsCookiePersistence(
+    context: Context,
+    prefsName: String = "better_bgu_moodle_cookies",
+    cipher: StringCipher = AndroidKeystoreCrypto.createCookieCipher(),
+) : CookiePersistence {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+
+    private val delegate = EncryptedCookiePersistence(
+        store = object : CookieKeyValueStore {
+            override fun getString(key: String): String? = prefs.getString(key, null)
+
+            override fun putEncryptedAndRemoveLegacy(
+                ciphertextKey: String,
+                ciphertext: String,
+                ivKey: String,
+                iv: String,
+                legacyKey: String,
+            ) {
+                prefs.edit()
+                    .putString(ciphertextKey, ciphertext)
+                    .putString(ivKey, iv)
+                    .remove(legacyKey)
+                    .commit()
+            }
+
+            override fun removeKeys(vararg keys: String) {
+                val editor = prefs.edit()
+                for (key in keys) {
+                    editor.remove(key)
+                }
+                editor.commit()
+            }
+        },
+        cipher = cipher,
+    )
+
+    override fun load(): List<PersistedCookie> = delegate.load()
+
+    override fun save(cookies: List<PersistedCookie>) = delegate.save(cookies)
+
+    override fun clear() = delegate.clear()
 }
 
 /**
