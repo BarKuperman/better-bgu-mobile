@@ -33,7 +33,7 @@ class BetterBguApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(context)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { appContainer.imageHttpClient }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { appContainer.imageCallFactory }))
             }
             .memoryCache {
                 MemoryCache.Builder()
@@ -43,7 +43,7 @@ class BetterBguApplication : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 // Store thumbnails in filesDir so Android does not wipe them as temp cache
                 DiskCache.Builder()
-                    .directory(filesDir.resolve("thumbnail_cache"))
+                    .directory(filesDir.resolve(com.betterbgu.app.core.storage.AppStorageManager.THUMBNAIL_CACHE_DIR_NAME))
                     .maxSizeBytes(150L * 1024L * 1024L)
                     .build()
             }

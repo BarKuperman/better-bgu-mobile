@@ -149,6 +149,24 @@ class AppContainer(context: Context) {
             .build()
     }
 
+    /**
+     * Cookie-less OkHttpClient for non-Moodle external images loaded by Coil, sharing [httpClient]'s
+     * dispatcher and connection pool without ever reading or persisting third-party cookies.
+     */
+    val externalImageHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            .build()
+    }
+
+    val imageCallFactory: okhttp3.Call.Factory by lazy {
+        com.betterbgu.app.core.network.ScopedImageCallFactory(
+            isMoodleOrigin = mobileClient::isSameMoodleOrigin,
+            moodleClient = imageHttpClient,
+            externalClient = externalImageHttpClient,
+        )
+    }
+
     val apiClient: MoodleApiClient by lazy {
         MoodleApiClient(
             httpClient = httpClient,

@@ -263,4 +263,79 @@ class MoodleCookieJarTest {
         assertTrue(client.followRedirects)
         assertFalse(client.followSslRedirects)
     }
+
+    @Test
+    fun `ScopedImageCallFactory keeps Moodle cookies on Moodle origin and blocks third-party tracking cookies`() {
+        val moodleServer = okhttp3.mockwebserver.MockWebServer()
+        val externalServer = okhttp3.mockwebserver.MockWebServer()
+        moodleServer.start()
+        externalServer.start()
+        try {
+            val moodleBase = moodleServer.url("/moodle")
+            val cookieJar = MoodleCookieJar()
+            val moodleClient = MoodleHttpClient.create(cookieJar)
+            val externalClient = moodleClient.newBuilder()
+                .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+                .build()
+            val scopedFactory = ScopedImageCallFactory(
+                isMoodleOrigin = { url ->
+                    url.scheme == moodleBase.scheme &&
+                        url.host == moodleBase.host &&
+                        url.port == moodleBase.port
+                },
+                moodleClient = moodleClient,
+                externalClient = externalClient,
+            )
+
+            // 1. External image server tries to set a persistent tracking cookie
+            externalServer.enqueue(
+                okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(200)
+                    .addHeader("Set-Cookie", "tracker_id=evil_track_999; Path=/; Max-Age=86400")
+                    .setBody("img"),
+            )
+            externalServer.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(200).setBody("img2"))
+
+            val extUrl = externalServer.url("/pic.png")
+            scopedFactory.newCall(okhttp3.Request.Builder().url(extUrl).build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            assertFalse("External tracker cookie must never enter MoodleCookieJar", cookieJar.hasCookie("tracker_id"))
+
+            scopedFactory.newCall(okhttp3.Request.Builder().url(extUrl).build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            externalServer.takeRequest()
+            val secondExtReq = externalServer.takeRequest()
+            assertNull("Second external image request must send no cookies", secondExtReq.getHeader("Cookie"))
+
+            // 2. Moodle-origin image server DOES save & receive Moodle cookies
+            moodleServer.enqueue(
+                okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(200)
+                    .addHeader("Set-Cookie", "MoodleSession=moodle_img_sess; Path=/moodle")
+                    .setBody("thumb"),
+            )
+            moodleServer.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(200).setBody("thumb2"))
+
+            val moodleThumbUrl = moodleServer.url("/moodle/local/video_directory/thumb.php?id=1")
+            scopedFactory.newCall(okhttp3.Request.Builder().url(moodleThumbUrl).build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            assertTrue(cookieJar.hasCookie("MoodleSession"))
+
+            scopedFactory.newCall(okhttp3.Request.Builder().url(moodleThumbUrl).build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            moodleServer.takeRequest()
+            val secondMoodleReq = moodleServer.takeRequest()
+            assertTrue(
+                "Moodle image request should include MoodleSession cookie",
+                secondMoodleReq.getHeader("Cookie").orEmpty().contains("MoodleSession=moodle_img_sess"),
+            )
+        } finally {
+            moodleServer.shutdown()
+            externalServer.shutdown()
+        }
+    }
 }

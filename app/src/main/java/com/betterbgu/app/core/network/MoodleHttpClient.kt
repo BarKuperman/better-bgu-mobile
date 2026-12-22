@@ -1,6 +1,9 @@
 package com.betterbgu.app.core.network
 
+import okhttp3.Call
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 object MoodleHttpClient {
@@ -23,5 +26,25 @@ object MoodleHttpClient {
                 chain.proceed(request)
             }
             .build()
+    }
+}
+
+/**
+ * Routes Moodle-origin image requests through [moodleClient] (preserving Moodle cookies,
+ * `wstoken` pluginfile auth, and silent re-login retry) while routing all external image
+ * requests through cookie-less [externalClient] so third-party hosts embedded in forum posts
+ * or course pages can never read or persist tracking cookies in `MoodleCookieJar`.
+ */
+class ScopedImageCallFactory(
+    private val isMoodleOrigin: (HttpUrl) -> Boolean,
+    private val moodleClient: Call.Factory,
+    private val externalClient: Call.Factory,
+) : Call.Factory {
+    override fun newCall(request: Request): Call {
+        return if (isMoodleOrigin(request.url)) {
+            moodleClient.newCall(request)
+        } else {
+            externalClient.newCall(request)
+        }
     }
 }
