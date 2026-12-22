@@ -694,6 +694,7 @@ private fun UpdateIdDialog(
                     singleLine = true,
                     enabled = !isUpdating,
                     keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
                         keyboardType = KeyboardType.Ascii,
                         imeAction = ImeAction.Done,
                     ),
@@ -808,6 +809,7 @@ private fun UpdatePasswordDialog(
                         PasswordVisualTransformation()
                     },
                     keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done,
                     ),

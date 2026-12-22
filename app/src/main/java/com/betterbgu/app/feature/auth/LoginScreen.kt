@@ -129,6 +129,7 @@ fun LoginScreen(
                     singleLine = true,
                     enabled = !uiState.isLoading,
                     keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
                         keyboardType = KeyboardType.Ascii,
                         imeAction = ImeAction.Next,
                     ),
@@ -164,6 +165,7 @@ fun LoginScreen(
                         PasswordVisualTransformation()
                     },
                     keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done,
                     ),

@@ -405,6 +405,7 @@ private fun GezerIdOnboardingContent(
                 singleLine = true,
                 enabled = !isConnecting,
                 keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Ascii,
                     imeAction = ImeAction.Done,
                 ),
