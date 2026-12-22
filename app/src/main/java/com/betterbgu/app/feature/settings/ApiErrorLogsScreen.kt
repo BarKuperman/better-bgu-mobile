@@ -1,8 +1,11 @@
 package com.betterbgu.app.feature.settings
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.betterbgu.app.core.database.ApiErrorLogEntity
+import com.betterbgu.app.core.network.LogRedactor
 import com.betterbgu.app.core.network.MoodleAnnouncementParsers
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.showReplacingSnackbar
@@ -313,7 +317,7 @@ private fun ApiErrorLogCard(
 }
 
 private fun formatLogForClipboard(log: ApiErrorLogEntity): String {
-    return buildString {
+    val raw = buildString {
         appendLine("Time: ${MoodleAnnouncementParsers.formatEpochMs(log.timestampMs)}")
         appendLine("Endpoint: ${log.endpoint}")
         appendLine("HTTP: ${log.httpStatus ?: "N/A"} | Code: ${log.errorCode ?: "N/A"} | Fallback: ${log.usedFallback}")
@@ -321,9 +325,19 @@ private fun formatLogForClipboard(log: ApiErrorLogEntity): String {
         if (log.requestSummary.isNotBlank()) appendLine("Request: ${log.requestSummary}")
         if (!log.responseSnippet.isNullOrBlank()) appendLine("Response: ${log.responseSnippet}")
     }.trim()
+    return LogRedactor.redact(raw, maxLength = Int.MAX_VALUE)
 }
 
 private fun copyToClipboard(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clip = ClipData.newPlainText(label, text).apply {
+        description.extras = PersistableBundle().apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            } else {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+    }
+    cm.setPrimaryClip(clip)
 }
