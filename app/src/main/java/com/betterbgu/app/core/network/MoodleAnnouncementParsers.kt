@@ -900,7 +900,7 @@ object MoodleAnnouncementParsers {
                         "br" -> spans.add(HtmlInlineSpan.Plain("\n"))
                         "a" -> {
                             val rawHref = node.attr("href").trim()
-                            val href = if (
+                            val resolvedHref = if (
                                 rawHref.startsWith("mailto:", ignoreCase = true) ||
                                 rawHref.startsWith("tel:", ignoreCase = true)
                             ) {
@@ -908,9 +908,13 @@ object MoodleAnnouncementParsers {
                             } else {
                                 node.attr("abs:href").ifBlank { resolveUrl(baseUrl, rawHref) }
                             }
-                            val label = node.text().trim().ifBlank { href }
-                            if (href.isNotBlank()) {
-                                spans.add(HtmlInlineSpan.Link(label, href))
+                            val safeHref = com.betterbgu.app.core.security.ExternalUrlPolicy.sanitizeAllowedUrl(
+                                rawUrl = resolvedHref,
+                                kind = com.betterbgu.app.core.security.ExternalUrlKind.WEB_OR_CONTACT,
+                            )
+                            val label = node.text().trim().ifBlank { safeHref.orEmpty() }
+                            if (!safeHref.isNullOrBlank()) {
+                                spans.add(HtmlInlineSpan.Link(label, safeHref))
                             } else if (label.isNotBlank()) {
                                 spans.addAll(splitTextWithAutoLinks(label))
                             }
