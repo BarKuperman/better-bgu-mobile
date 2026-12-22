@@ -590,4 +590,35 @@ class MoodleAnnouncementParsersTest {
         assertEquals(3, table.rows.size)
         assertEquals(2, table.rows[0].size)
     }
+
+    @Test
+    fun `parseHtmlBlocks strips unsafe anchor URI schemes to plain text while keeping web and contact links`() {
+        val html = """
+            <p>
+              <a href="https://bgu.ac.il/course">Valid Web</a>
+              <a href="mailto:ta@bgu.ac.il">Email TA</a>
+              <a href="tel:+972-8-6461600">Call Office</a>
+              <a href="intent://evil/#Intent;end">Fake PDF</a>
+              <a href="market://details?id=com.evil.app">Install App</a>
+              <a href="javascript:alert(1)">Run Script</a>
+              <a href="content://com.betterbgu.app.fileprovider/exam_scans/a.pdf">Local File</a>
+              <a href="tel:*#06#">USSD Code</a>
+            </p>
+        """.trimIndent()
+
+        val blocks = MoodleAnnouncementParsers.parseHtmlBlocks(html, MoodleHttpClient.BASE_URL)
+        val paragraph = blocks.filterIsInstance<HtmlBlock.Paragraph>().single()
+        val links = paragraph.spans.filterIsInstance<HtmlInlineSpan.Link>()
+        val plainText = paragraph.spans.filterIsInstance<HtmlInlineSpan.Plain>().joinToString(" ") { it.text }
+
+        assertEquals(3, links.size)
+        assertEquals("https://bgu.ac.il/course", links[0].url)
+        assertEquals("mailto:ta@bgu.ac.il", links[1].url)
+        assertEquals("tel:+972-8-6461600", links[2].url)
+        assertTrue(plainText.contains("Fake PDF"))
+        assertTrue(plainText.contains("Install App"))
+        assertTrue(plainText.contains("Run Script"))
+        assertTrue(plainText.contains("Local File"))
+        assertTrue(plainText.contains("USSD Code"))
+    }
 }

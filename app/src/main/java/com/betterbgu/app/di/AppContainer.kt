@@ -116,9 +116,11 @@ class AppContainer(context: Context) {
             .addInterceptor { chain ->
                 var request = chain.request()
                 val rawUrl = request.url.toString()
-                if (mobileClient.toWebservicePluginFileUrl(rawUrl) != null &&
-                    !rawUrl.contains("token=", ignoreCase = true)
-                ) {
+                val hasTokenParam = (0 until request.url.querySize).any { idx ->
+                    request.url.queryParameterName(idx).equals("token", ignoreCase = true) &&
+                        !request.url.queryParameterValue(idx).isNullOrBlank()
+                }
+                if (mobileClient.toWebservicePluginFileUrl(rawUrl) != null && !hasTokenParam) {
                     val authedUrl = runBlocking { mobileClient.authenticatePluginFileUrl(rawUrl) }
                     if (authedUrl != rawUrl) {
                         request = request.newBuilder().url(authedUrl).build()
@@ -126,7 +128,8 @@ class AppContainer(context: Context) {
                 }
 
                 val response = chain.proceed(request)
-                val isMoodleHost = request.url.host.contains("moodle.bgu.ac.il", ignoreCase = true)
+                val isMoodleHost = mobileClient.isSameMoodleOrigin(request.url) &&
+                    mobileClient.isSameMoodleOrigin(response.request.url)
                 val contentType = response.header("Content-Type").orEmpty()
                 val isHtmlRedirect = isMoodleHost && contentType.contains("text/html", ignoreCase = true)
                 if (!isHtmlRedirect) {
@@ -144,6 +147,24 @@ class AppContainer(context: Context) {
                 }
             }
             .build()
+    }
+
+    /**
+     * Cookie-less OkHttpClient for non-Moodle external images loaded by Coil, sharing [httpClient]'s
+     * dispatcher and connection pool without ever reading or persisting third-party cookies.
+     */
+    val externalImageHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            .build()
+    }
+
+    val imageCallFactory: okhttp3.Call.Factory by lazy {
+        com.betterbgu.app.core.network.ScopedImageCallFactory(
+            isMoodleOrigin = mobileClient::isSameMoodleOrigin,
+            moodleClient = imageHttpClient,
+            externalClient = externalImageHttpClient,
+        )
     }
 
     val apiClient: MoodleApiClient by lazy {

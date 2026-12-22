@@ -9,6 +9,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -41,6 +43,7 @@ class MoodleMobileClient(
     private val onInvalidLogin: (suspend (failedPassword: String, reason: String) -> Unit)? = null,
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
+    private val baseHttpUrl: HttpUrl? = normalizedBaseUrl.toHttpUrlOrNull()
     private val tokenMutex = Mutex()
     private val restSemaphore = Semaphore(maxConcurrentRequests.coerceAtLeast(1))
     private val pacingMutex = Mutex()
@@ -343,6 +346,9 @@ class MoodleMobileClient(
      * Downloads an authenticated text/HTML pluginfile (such as `mod_page` `index.html`) using the mobile token.
      */
     suspend fun fetchAuthenticatedTextFile(fileUrl: String): String = withContext(Dispatchers.IO) {
+        if (!isSameMoodleOrigin(fileUrl)) {
+            throw IOException("Refusing to fetch authenticated Moodle text file from untrusted URL")
+        }
         if (isInWafCooldown()) {
             throw createCooldownException("pluginfile")
         }
@@ -629,8 +635,29 @@ class MoodleMobileClient(
     }
 
     /**
+     * Returns `true` only when [url] matches this Moodle server's exact scheme, host, and port
+     * (without embedded userinfo credentials). Prevents token/session leakage to external hosts,
+     * lookalike domains, or scheme downgrades (`http://` when [baseUrl] is `https://`).
+     */
+    fun isSameMoodleOrigin(url: HttpUrl): Boolean {
+        val base = baseHttpUrl ?: return false
+        return url.username.isEmpty() &&
+            url.password.isEmpty() &&
+            url.scheme.equals(base.scheme, ignoreCase = true) &&
+            url.host.equals(base.host, ignoreCase = true) &&
+            url.port == base.port
+    }
+
+    fun isSameMoodleOrigin(url: String): Boolean {
+        val parsed = url.trim().toHttpUrlOrNull() ?: return false
+        return isSameMoodleOrigin(parsed)
+    }
+
+    /**
      * Normalizes Moodle `/pluginfile.php/` URLs (such as `mod_forum_get_discussion_posts`
      * `stored_file_exporter` attachments) to `/webservice/pluginfile.php/` and appends `token=<wstoken>`.
+     * Only operates on URLs strictly matching this Moodle origin; external or downgraded URLs are
+     * returned unchanged without acquiring or appending any token.
      */
     suspend fun authenticatePluginFileUrl(
         url: String,
@@ -638,31 +665,38 @@ class MoodleMobileClient(
     ): String {
         if (url.isBlank()) return url
         val wsUrl = toWebservicePluginFileUrl(url) ?: return url
-        if (!forceRefreshToken && wsUrl.contains("token=", ignoreCase = true)) return wsUrl
+        val parsedWs = wsUrl.toHttpUrlOrNull() ?: return url
+        if (!forceRefreshToken && hasQueryParam(parsedWs, "token")) return wsUrl
         if (forceRefreshToken) {
             cachedToken = null
         }
         val token = runCatching { getOrAcquireToken(forceRefresh = forceRefreshToken) }.getOrNull() ?: return wsUrl
-        val stripped = stripQueryParam(wsUrl, "token")
-        val separator = if (stripped.contains("?")) "&" else "?"
-        return "$stripped${separator}token=$token"
+        val builder = parsedWs.newBuilder()
+        removeQueryParamIgnoreCase(builder, parsedWs, "token")
+        return builder.addQueryParameter("token", token).build().toString()
     }
 
     /**
-     * Converts either a `/pluginfile.php/...` URL on this Moodle base URL or an existing
-     * `/webservice/pluginfile.php/...` URL into its `/webservice/pluginfile.php/...` form.
-     * Returns `null` if [url] is not a Moodle pluginfile URL.
+     * Converts either a `/pluginfile.php/...` URL on this Moodle origin or an existing
+     * `/webservice/pluginfile.php/...` URL on this Moodle origin into its
+     * `/webservice/pluginfile.php/...` form.
+     * Returns `null` if [url] does not belong to this Moodle origin or is not a pluginfile path.
      */
     fun toWebservicePluginFileUrl(url: String): String? {
-        if (url.isBlank()) return null
-        if (url.contains("/webservice/pluginfile.php", ignoreCase = true)) return url
-        if (!url.contains("/pluginfile.php", ignoreCase = true)) return null
-        val isOwnMoodleHost = url.startsWith(normalizedBaseUrl, ignoreCase = true) ||
-            runCatching {
-                java.net.URI(url).host.equals(java.net.URI(normalizedBaseUrl).host, ignoreCase = true)
-            }.getOrDefault(false)
-        if (!isOwnMoodleHost) return null
-        return url.replaceFirst(Regex("(?i)/pluginfile\\.php"), "/webservice/pluginfile.php")
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        val parsed = trimmed.toHttpUrlOrNull() ?: return null
+        if (!isSameMoodleOrigin(parsed)) return null
+        val encodedPath = parsed.encodedPath
+        if (WEBSERVICE_PLUGINFILE_PATH_REGEX.containsMatchIn(encodedPath)) {
+            return parsed.toString()
+        }
+        if (!PLUGINFILE_PATH_REGEX.containsMatchIn(encodedPath)) return null
+        val rewrittenPath = encodedPath.replaceFirst(PLUGINFILE_PATH_REPLACE_REGEX, "/webservice/pluginfile.php")
+        return parsed.newBuilder()
+            .encodedPath(rewrittenPath)
+            .build()
+            .toString()
     }
 
     /**
@@ -670,8 +704,46 @@ class MoodleMobileClient(
      * `/pluginfile.php/...` URL for MoodleSession fallback downloads.
      */
     fun toCookiePluginFileUrl(url: String): String {
+        val parsed = url.trim().toHttpUrlOrNull()
+        if (parsed != null && isSameMoodleOrigin(parsed)) {
+            val builder = parsed.newBuilder()
+            removeQueryParamIgnoreCase(builder, parsed, "token")
+            val rewrittenPath = parsed.encodedPath.replaceFirst(
+                WEBSERVICE_PLUGINFILE_PATH_REPLACE_REGEX,
+                "/pluginfile.php",
+            )
+            return builder.encodedPath(rewrittenPath).build().toString()
+        }
         val withoutToken = stripQueryParam(url, "token")
-        return withoutToken.replaceFirst(Regex("(?i)/webservice/pluginfile\\.php"), "/pluginfile.php")
+        return withoutToken.replaceFirst(Regex("(?i)/webservice/pluginfile\\.php(?=/|$)"), "/pluginfile.php")
+    }
+
+    private fun hasQueryParam(url: HttpUrl, paramName: String): Boolean {
+        for (i in 0 until url.querySize) {
+            if (url.queryParameterName(i).equals(paramName, ignoreCase = true) &&
+                !url.queryParameterValue(i).isNullOrBlank()
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun removeQueryParamIgnoreCase(
+        builder: HttpUrl.Builder,
+        original: HttpUrl,
+        paramName: String,
+    ) {
+        val matchingNames = linkedSetOf<String>()
+        for (i in 0 until original.querySize) {
+            val name = original.queryParameterName(i)
+            if (name.equals(paramName, ignoreCase = true)) {
+                matchingNames.add(name)
+            }
+        }
+        for (name in matchingNames) {
+            builder.removeAllQueryParameters(name)
+        }
     }
 
     private fun stripQueryParam(url: String, paramName: String): String {
@@ -821,6 +893,11 @@ class MoodleMobileClient(
         const val FN_GET_QUIZ_ACCESS_INFO = "mod_quiz_get_quiz_access_information"
         const val FN_GET_QUIZ_ATTEMPT_REVIEW = "mod_quiz_get_attempt_review"
         const val FN_GET_QUIZ_ATTEMPT_DATA = "mod_quiz_get_attempt_data"
+
+        private val WEBSERVICE_PLUGINFILE_PATH_REGEX = Regex("(?i)/webservice/pluginfile\\.php(?:/|$)")
+        private val WEBSERVICE_PLUGINFILE_PATH_REPLACE_REGEX = Regex("(?i)/webservice/pluginfile\\.php(?=/|$)")
+        private val PLUGINFILE_PATH_REGEX = Regex("(?i)/pluginfile\\.php(?:/|$)")
+        private val PLUGINFILE_PATH_REPLACE_REGEX = Regex("(?i)/pluginfile\\.php(?=/|$)")
 
         /**
          * Identifies Akamai Edge / WAF / rate-limit blocks (HTTP 429 or HTML HTTP 403 Access Denied).

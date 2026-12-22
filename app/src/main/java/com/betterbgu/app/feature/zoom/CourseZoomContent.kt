@@ -3,9 +3,7 @@ package com.betterbgu.app.feature.zoom
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
+import com.betterbgu.app.core.security.ExternalLinkOpener
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -848,28 +846,11 @@ private fun ZoomEmptyState(
  * app directly when installed, falling back to a Chrome Custom Tab otherwise.
  */
 internal fun openZoomMeetingLink(context: Context, url: String) {
-    val clean = url.trim()
-    if (clean.isBlank()) return
-    val uri = Uri.parse(clean)
-    val directIntent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching {
-        context.startActivity(directIntent)
-    }.onFailure {
-        openMoodleCustomTab(context, clean)
-    }
+    ExternalLinkOpener.openZoomMeetingUrl(context, url)
 }
 
 private fun openMoodleCustomTab(context: Context, url: String) {
-    val clean = url.trim()
-    if (clean.isBlank()) return
-    val uri = Uri.parse(clean)
-    runCatching {
-        CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-    }
+    ExternalLinkOpener.openWebUrl(context, url)
 }
 
 private fun copyZoomUrlToClipboard(context: Context, label: String, url: String) {

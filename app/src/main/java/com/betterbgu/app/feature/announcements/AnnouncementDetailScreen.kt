@@ -1,9 +1,7 @@
 package com.betterbgu.app.feature.announcements
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
+import com.betterbgu.app.core.security.ExternalLinkOpener
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -648,19 +646,5 @@ private fun formatAttachmentSize(bytes: Long): String {
 }
 
 internal fun openAnnouncementLink(context: Context, url: String) {
-    val uri = Uri.parse(url)
-    if (url.startsWith("mailto:", ignoreCase = true) || url.startsWith("tel:", ignoreCase = true)) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-        return
-    }
-    runCatching {
-        CustomTabsIntent.Builder()
-            .setShowTitle(true)
-            .build()
-            .launchUrl(context, uri)
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        }
-    }
+    ExternalLinkOpener.openContentLink(context, url)
 }

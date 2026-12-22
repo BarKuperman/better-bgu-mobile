@@ -1,9 +1,7 @@
 package com.betterbgu.app.feature.videos
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
+import com.betterbgu.app.core.security.ExternalLinkOpener
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1602,15 +1600,5 @@ private fun LectureVideoCard(
 }
 
 private fun openInMoodleCustomTab(context: Context, url: String) {
-    val uri = Uri.parse(url)
-    runCatching {
-        CustomTabsIntent.Builder()
-            .setShowTitle(true)
-            .build()
-            .launchUrl(context, uri)
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        }
-    }
+    ExternalLinkOpener.openWebUrl(context, url)
 }

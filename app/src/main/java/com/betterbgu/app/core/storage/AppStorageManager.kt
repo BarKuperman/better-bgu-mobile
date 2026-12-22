@@ -178,7 +178,8 @@ class AppStorageManager(
 
         val attachmentsCacheBytes = directorySizeBytes(File(context.cacheDir, "announcement_attachments")) +
             (examPdfManager?.measureExamScansBytes() ?: 0L)
-        val imageCacheBytes = directorySizeBytes(File(context.cacheDir, "image_cache"))
+        val imageCacheBytes = directorySizeBytes(thumbnailCacheDir()) +
+            directorySizeBytes(File(context.cacheDir, LEGACY_IMAGE_CACHE_DIR_NAME))
         val calendarCacheBytes = directorySizeBytes(File(context.cacheDir, CalendarExportHelper.EXPORT_CACHE_SUBDIR))
 
         StorageBreakdownCalculator.compute(
@@ -218,10 +219,12 @@ class AppStorageManager(
         examPdfManager?.clearAllExamPdfsAndResetDb()
     }
 
+    fun thumbnailCacheDir(): File = File(context.filesDir, THUMBNAIL_CACHE_DIR_NAME)
+
     suspend fun clearTemporaryCache(): Long = withContext(Dispatchers.IO) {
         val dirs = listOf(
             File(context.cacheDir, "announcement_attachments"),
-            File(context.cacheDir, "image_cache"),
+            File(context.cacheDir, LEGACY_IMAGE_CACHE_DIR_NAME),
             File(context.cacheDir, CalendarExportHelper.EXPORT_CACHE_SUBDIR),
         )
         var freed = 0L
@@ -230,6 +233,30 @@ class AppStorageManager(
                 freed += directorySizeBytes(dir)
                 runCatching { dir.deleteRecursively() }
             }
+        }
+        val thumbDir = thumbnailCacheDir()
+        val thumbBytesBefore = directorySizeBytes(thumbDir)
+        runCatching {
+            val imageLoader = coil3.SingletonImageLoader.get(context)
+            imageLoader.memoryCache?.clear()
+            imageLoader.diskCache?.clear()
+        }
+        if (thumbDir.exists()) {
+            val remaining = directorySizeBytes(thumbDir)
+            if (remaining > 0L) {
+                runCatching {
+                    thumbDir.listFiles()?.forEach { child ->
+                        // Keep DiskLruCache journal if active, or remove stale entries if Coil wasn't running
+                        if (child.name != "journal") {
+                            child.deleteRecursively()
+                        }
+                    }
+                }
+            }
+            val thumbBytesAfter = directorySizeBytes(thumbDir)
+            freed += (thumbBytesBefore - thumbBytesAfter).coerceAtLeast(0L)
+        } else {
+            freed += thumbBytesBefore
         }
         val examScansBytes = examPdfManager?.measureExamScansBytes() ?: 0L
         if (examScansBytes > 0L) {
@@ -264,6 +291,11 @@ class AppStorageManager(
             }
         }
         return total
+    }
+
+    companion object {
+        const val THUMBNAIL_CACHE_DIR_NAME = "thumbnail_cache"
+        private const val LEGACY_IMAGE_CACHE_DIR_NAME = "image_cache"
     }
 }
 

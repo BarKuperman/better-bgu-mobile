@@ -1,9 +1,7 @@
 package com.betterbgu.app.feature.coursepage
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
+import com.betterbgu.app.core.security.ExternalLinkOpener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -994,21 +992,5 @@ private fun CoursePageFolderSheet(
 }
 
 internal fun openCoursePageUrl(context: Context, url: String) {
-    val clean = url.trim()
-    if (clean.isBlank()) return
-    val uri = Uri.parse(clean)
-    val isWeb = clean.startsWith("http://", ignoreCase = true) || clean.startsWith("https://", ignoreCase = true)
-    if (isWeb) {
-        runCatching {
-            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
-        }.onFailure {
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        }
-    } else {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-    }
+    ExternalLinkOpener.openContentLink(context, url)
 }

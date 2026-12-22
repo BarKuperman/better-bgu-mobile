@@ -358,10 +358,20 @@ class GezerClient(
     }
 
     private fun resolveRelativeUrl(path: String): String {
-        if (path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)) {
-            return path
+        val base = "$normalizedBaseUrl/".toHttpUrlOrNull()
+            ?: throw IOException("Invalid Gezer base URL configuration")
+        val trimmed = path.trim()
+        val resolved = base.resolve(trimmed)
+            ?: throw IOException("Invalid Gezer form action URL")
+        val isSameOrigin = resolved.username.isEmpty() &&
+            resolved.password.isEmpty() &&
+            resolved.scheme.equals(base.scheme, ignoreCase = true) &&
+            resolved.host.equals(base.host, ignoreCase = true) &&
+            resolved.port == base.port
+        if (!isSameOrigin) {
+            throw IOException("Refusing to submit Gezer form to untrusted origin")
         }
-        return "$normalizedBaseUrl/${path.trimStart('/')}"
+        return resolved.toString()
     }
 
     private fun originHeader(): String {
@@ -384,7 +394,7 @@ class GezerClient(
             return OkHttpClient.Builder()
                 .cookieJar(cookieJar)
                 .followRedirects(true)
-                .followSslRedirects(true)
+                .followSslRedirects(false)
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .readTimeout(45, TimeUnit.SECONDS)
                 .writeTimeout(25, TimeUnit.SECONDS)

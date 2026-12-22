@@ -1,8 +1,7 @@
 package com.betterbgu.app.feature.files
 
 import android.content.Context
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
+import com.betterbgu.app.core.security.ExternalLinkOpener
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -1026,8 +1025,5 @@ fun formatShortDate(epochMs: Long): String {
 }
 
 fun openUrlInCustomTab(context: Context, url: String) {
-    if (url.isBlank()) return
-    runCatching {
-        CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
-    }
+    ExternalLinkOpener.openWebUrl(context, url)
 }

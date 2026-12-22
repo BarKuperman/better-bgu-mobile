@@ -9,7 +9,7 @@ Guidance for AI coding agents working on **Better BGU Mobile** (`com.betterbgu.a
 - **Language & Toolchain:** Kotlin `2.1.10`, AGP `8.9.1`, KSP `2.1.10-1.0.31`, **JDK 17**
 - **Android SDK:** `compileSdk = 36`, `targetSdk = 35`, `minSdk = 26`
 - **UI:** Jetpack Compose (BOM `2025.02.00`), Material 3 + `material3-window-size-class`, Navigation Compose `2.8.8`, Coil 3 (`coil-compose`, `coil-network-okhttp`)
-- **Data & Background:** Room `2.7.0` (**schema version 10**, exported to `app/schemas/`), DataStore Preferences, WorkManager `2.10.0`
+- **Data & Background:** Room `2.7.0` (**schema version 11**, exported to `app/schemas/`), DataStore Preferences, WorkManager `2.10.0`
 - **Networking & Parsing:** OkHttp `4.12.0`, Kotlinx Serialization JSON `1.8.0`, Jsoup `1.18.3`
 - **Media:** AndroidX Media3 / ExoPlayer `1.5.1` (MP4/HLS, dual-stream sync, PiP, WebVTT Hebrew captions)
 - **DI:** Manual lazy singleton graph in [`AppContainer.kt`](app/src/main/java/com/betterbgu/app/di/AppContainer.kt) (no Hilt/Koin)
@@ -42,21 +42,23 @@ Always run the full unit test suite and debug build before committing or pushing
 Read these reference docs before making non-trivial UI or Moodle protocol changes:
 - [`docs/design.md`](docs/design.md) — Material 3 tokens, Bidi rules, adaptive phone/tablet `WindowSizeClass` matrix, motion specs.
 - [`docs/moodle-api-and-html.md`](docs/moodle-api-and-html.md) — Verified Moodle 4.5 (`MOODLE_405_STABLE`) Mobile REST schemas, Boost HTML fallbacks, and BGU-custom endpoints.
-- [`docs/planned-features.md`](docs/planned-features.md) & [`docs/issues.md`](docs/issues.md) — Feature roadmap and tracked bug backlog.
+- [`docs/gezer-api-and-html.md`](docs/gezer-api-and-html.md) — Verified BGU Gezer/Meser exam schedule, grades, `windows-1255` encoding, and 2-step PDF scan protocol.
 
 ### Key Source Packages (`app/src/main/java/com/betterbgu/app/`)
-- `di/AppContainer.kt` — App-wide dependency wiring (OkHttp, Coil `imageHttpClient`, Room DB, repositories, schedulers, managers).
-- `core/database/` — `Entities.kt`, `Daos.kt`, `AppDatabase.kt` (Room v10, migrations `MIGRATION_1_2` .. `MIGRATION_9_10`).
-- `core/network/` — Dual-track Moodle client:
-  - `MoodleMobileClient.kt`: Mobile REST (`wstoken` via `/login/token.php` & `/webservice/rest/server.php`), global pacing, Akamai WAF circuit breaker, `/pluginfile.php/` token auth.
-  - `MoodleAuthManager.kt` & `MoodleCookieJar.kt`: Web session (`MoodleSession` + CSRF `sesskey`) for BGU-custom video pages, enrolled courses AJAX, and HTML fallbacks.
+- `di/AppContainer.kt` — App-wide dependency wiring (OkHttp, Coil `imageCallFactory` / `imageHttpClient` / cookie-less `externalImageHttpClient`, Room DB, repositories, schedulers, managers).
+- `core/database/` — `Entities.kt`, `Daos.kt`, `AppDatabase.kt` (Room v11, migrations `MIGRATION_1_2` .. `MIGRATION_10_11`).
+- `core/network/` — Dual-track Moodle client & isolated Gezer client:
+  - `MoodleMobileClient.kt`: Mobile REST (`wstoken` via `/login/token.php` & `/webservice/rest/server.php`), global pacing, Akamai WAF circuit breaker, strict same-origin `/pluginfile.php/` token auth.
+  - `MoodleAuthManager.kt` & `MoodleCookieJar.kt`: Web session (`MoodleSession` + in-memory CSRF `sesskey`) with Android Keystore AES-256-GCM encrypted cookie persistence (`EncryptedCookiePersistence`).
+  - `MoodleHttpClient.kt`: OkHttp factory (`followSslRedirects(false)`) and `ScopedImageCallFactory` isolating external Coil image loads from `MoodleCookieJar`.
   - `MoodleApiClient.kt`: Orchestrates REST primary + Boost HTML fallback and logs REST failures to `ApiErrorLogDao`.
-  - Pure JVM parsers & validators: `MoodleParsers.kt`, `MoodleAnnouncementParsers.kt`, `MoodleCourseFilesParsers.kt`, `MoodleCoursePageParsers.kt`, `MoodleAssignmentsGradesParsers.kt`, `MoodleQuizParsers.kt`, `MoodleZoomParsers.kt`, `DeadlineResponse.kt`.
+  - `gezer/GezerClient.kt`: Isolated `windows-1255` client (`PHPSESSID`, `followSslRedirects(false)`, same-origin form-action validation).
+  - Pure JVM parsers & validators: `MoodleParsers.kt`, `MoodleAnnouncementParsers.kt`, `MoodleCourseFilesParsers.kt`, `MoodleCoursePageParsers.kt`, `MoodleAssignmentsGradesParsers.kt`, `MoodleQuizParsers.kt`, `MoodleZoomParsers.kt`, `DeadlineResponse.kt`, `LogRedactor.kt`.
 - `core/repository/` — `MoodleRepository.kt` (single source of truth backed by Room `Flow`s + in-memory course snapshot cache) + pure JVM `*Rules.kt` helpers.
-- `core/download/`, `core/files/`, `core/storage/`, `core/calendar/`, `core/notifications/`, `core/security/`, `core/settings/` — Resumable video downloads, offline course files, storage cleanup, RFC 5545 `.ics` export, WorkManager sync/reminders, encrypted credentials, DataStore settings (`AppAccentColor` defaulting to BGU Orange).
-- `feature/` — Self-contained Compose screens & ViewModels (`auth`, `courses`, `coursehub` incl. `CourseDetailsScreen`, `coursepage`, `videos`, `files`, `assignments`, `quizzes`, `grades`, `announcements`, `forums`, `zoom`, `overview`, `saved`, `watchlist`, `downloads`, `player`, `settings`).
-- `ui/navigation/AppNavHost.kt` — Single `NavHost` (4-tab root shell: Courses, Deadlines, Saved, Settings), routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
-- `ui/theme/` — `Theme.kt`, `Color.kt`, `CourseAccentColors.kt`, `CourseIcons.kt`, `StudyComponents.kt`, `BidiText.kt`, `AdaptiveLayout.kt`, `AdaptiveTwoPane.kt`, `AppMotion.kt`, `AppRefreshBox.kt`, `AppSnackbarHost.kt`, `TimeFormatting.kt`.
+- `core/download/`, `core/files/`, `core/exams/`, `core/storage/`, `core/calendar/`, `core/notifications/`, `core/security/`, `core/settings/` — Resumable video downloads, offline course files, Gezer scanned exam PDFs, storage cleanup (`filesDir/thumbnail_cache`), RFC 5545 `.ics` export, WorkManager sync/reminders, Android Keystore AES-256-GCM credentials & cookie crypto (`CredentialStore`, `AndroidKeystoreCrypto`), external URI scheme allowlist (`ExternalUrlPolicy` / `ExternalLinkOpener`), DataStore settings (`AppAccentColor` defaulting to BGU Orange).
+- `feature/` — Self-contained Compose screens & ViewModels (`auth`, `courses`, `coursehub` incl. `CourseDetailsScreen`, `coursepage`, `videos`, `files`, `assignments`, `quizzes`, `grades`, `announcements`, `forums`, `zoom`, `exams`, `overview`, `saved`, `watchlist`, `downloads`, `player`, `settings`).
+- `ui/navigation/AppNavHost.kt` — Single `NavHost` (root shell: Courses, Deadlines, Exams, Saved + Settings), routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
+- `ui/theme/` — `Theme.kt`, `Color.kt`, `CourseAccentColors.kt`, `CourseIcons.kt`, `GezerIcons.kt`, `StudyComponents.kt`, `BidiText.kt`, `AdaptiveLayout.kt`, `AdaptiveTwoPane.kt`, `AppMotion.kt`, `AppRefreshBox.kt`, `AppSnackbarHost.kt`, `TimeFormatting.kt`.
 
 ---
 
@@ -70,6 +72,13 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
   3. Commit the KSP-generated `app/schemas/com.betterbgu.app.core.database.AppDatabase/N.json`.
   4. Verify `MIGRATION_(N-1)_N` SQL matches `N.json` **column-for-column, type-for-type, nullability, and index names**.
   5. Clear any new table in `MoodleRepository.clearAllUserData()`.
+
+### Security & Privacy
+- **Strict Moodle origin & token scoping:** Never append `wstoken` or run Moodle session recovery on URLs that fail `MoodleMobileClient.isSameMoodleOrigin(...)` (exact scheme, host, port, no userinfo) or lack `/pluginfile.php`/`/webservice/pluginfile.php` in the URL path.
+- **Encrypted secrets & session cookies at rest:** Keep BGU password, `wstoken`, Gezer ID (`CredentialStore`), and persisted Moodle/Gezer cookies (`EncryptedCookiePersistence` + `AndroidKeystoreCrypto`) encrypted with Android Keystore AES-256-GCM; keep `sesskey` in memory only. Never fall back to plaintext cookie writes.
+- **TLS, redirects & cookie isolation:** Keep `res/xml/network_security_config.xml` (`cleartextTrafficPermitted="false"`), `android:usesCleartextTraffic="false"`, `followSslRedirects(false)`, and `ScopedImageCallFactory` (routing external Coil images through `CookieJar.NO_COOKIES`). Keep `allowBackup="false"` and `data_extraction_rules.xml` excluding all domains.
+- **External link URI allowlist:** Route all external `CustomTabsIntent` / `Intent.ACTION_VIEW` URL launches through `ExternalLinkOpener` / `ExternalUrlPolicy` (`https`/`http`, safe `mailto`/`tel` without USSD `*`/`#`, and `zoommtg`/`zoomus` for Zoom).
+- **Zero Logcat leaks & sanitized diagnostics:** Do not add `android.util.Log` calls in production code; sanitize all diagnostic logs and clipboard exports through `LogRedactor` (covering tokens, passwords, suffixed `MoodleSession*`/`MOODLEID1_*` cookies, auth headers, and student PII) and mark copied diagnostic clips `ClipDescription.EXTRA_IS_SENSITIVE = true`.
 
 ### Akamai Edge WAF & Rate-Limiting (`moodle.bgu.ac.il`)
 BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns HTTP `403 Access Denied` HTML or `429` on request bursts:
@@ -105,8 +114,8 @@ BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns H
 
 ## 5. Testing & Git Conventions
 
-- **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, and navigation rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/` (currently 228 tests).
-- **Keep docs in sync:** When adding features, endpoints, migrations, or resolving tracked items, update `docs/moodle-api-and-html.md`, `docs/design.md`, `docs/planned-features.md`, and `docs/issues.md`.
+- **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, and navigation rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/` (currently 291 tests).
+- **Keep docs in sync:** When adding features, endpoints, or migrations, update `docs/moodle-api-and-html.md`, `docs/gezer-api-and-html.md`, and `docs/design.md`.
 - **Git hygiene:**
   - Keep `local.properties` untracked (never commit machine-local SDK paths).
   - Keep `app/debug.keystore` tracked so debug APKs share a stable signature across builds.
