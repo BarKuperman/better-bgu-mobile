@@ -56,6 +56,8 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
   - Pure JVM parsers & validators: `MoodleParsers.kt`, `MoodleAnnouncementParsers.kt`, `MoodleCourseFilesParsers.kt`, `MoodleCoursePageParsers.kt`, `MoodleAssignmentsGradesParsers.kt`, `MoodleQuizParsers.kt`, `MoodleZoomParsers.kt`, `DeadlineResponse.kt`, `LogRedactor.kt`.
 - `core/repository/` — `MoodleRepository.kt` (single source of truth backed by Room `Flow`s + in-memory course snapshot cache) + pure JVM `*Rules.kt` helpers.
 - `core/download/`, `core/files/`, `core/exams/`, `core/storage/`, `core/calendar/`, `core/notifications/`, `core/security/`, `core/settings/` — Resumable video downloads, offline course files, Gezer scanned exam PDFs, storage cleanup (`filesDir/thumbnail_cache`), RFC 5545 `.ics` export, WorkManager sync/reminders, Android Keystore AES-256-GCM credentials & cookie crypto (`CredentialStore`, `AndroidKeystoreCrypto`), external URI scheme allowlist (`ExternalUrlPolicy` / `ExternalLinkOpener`), DataStore settings (`AppAccentColor` defaulting to BGU Orange).
+- `core/update/` — `AppUpdateManager` coordinates foreground checks, downloads and retries. `GitHubReleaseClient` fetches releases and assets, `AppUpdateRules` evaluates versions, `ApkInstaller` verifies and opens APKs, and `ReleaseNotes` parses basic Markdown.
+- `feature/updates/UpdateUi.kt` — The Courses consent prompt and update card, Storage & Diagnostics controls, and release details sheet share one manager from `AppContainer`.
 - `feature/` — Self-contained Compose screens & ViewModels (`auth`, `courses`, `coursehub` incl. `CourseDetailsScreen`, `coursepage`, `videos`, `files`, `assignments`, `quizzes`, `grades`, `announcements`, `forums`, `zoom`, `exams`, `overview`, `saved`, `watchlist`, `downloads`, `player`, `settings`).
 - `ui/navigation/AppNavHost.kt` — Single `NavHost` (root shell: Courses, Deadlines, Exams, Saved + Settings), routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
 - `ui/theme/` — `Theme.kt`, `Color.kt`, `CourseAccentColors.kt`, `CourseIcons.kt`, `GezerIcons.kt`, `StudyComponents.kt`, `BidiText.kt`, `AdaptiveLayout.kt`, `AdaptiveTwoPane.kt`, `AppMotion.kt`, `AppRefreshBox.kt`, `AppSnackbarHost.kt`, `TimeFormatting.kt`.
@@ -79,6 +81,18 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
 - **TLS, redirects & cookie isolation:** Keep `res/xml/network_security_config.xml` (`cleartextTrafficPermitted="false"`), `android:usesCleartextTraffic="false"`, `followSslRedirects(false)`, and `ScopedImageCallFactory` (routing external Coil images through `CookieJar.NO_COOKIES`). Keep `allowBackup="false"` and `data_extraction_rules.xml` excluding all domains.
 - **External link URI allowlist:** Route all external `CustomTabsIntent` / `Intent.ACTION_VIEW` URL launches through `ExternalLinkOpener` / `ExternalUrlPolicy` (`https`/`http`, safe `mailto`/`tel` without USSD `*`/`#`, and `zoommtg`/`zoomus` for Zoom).
 - **Zero Logcat leaks & sanitized diagnostics:** Do not add `android.util.Log` calls in production code; sanitize all diagnostic logs and clipboard exports through `LogRedactor` (covering tokens, passwords, suffixed `MoodleSession*`/`MOODLEID1_*` cookies, auth headers, and student PII) and mark copied diagnostic clips `ClipDescription.EXTRA_IS_SENSITIVE = true`.
+
+### In-app updates
+- **Release compatibility.** Keep the updater disabled in debug builds. Offer only newer stable GitHub releases with matching `better-bgu-<tag>.apk` and `better-bgu-<tag>.apk.sha256` assets. Compare version components numerically. Same-day releases may share a version code, but never accept a lower code.
+- **Consent and timing.** Ask once on Courses after startup prompts and deep links. Automatic checks require opt-in and run on foreground entry at most once per 24 hours. Keep manual checks available regardless of opt-in. Dismiss the card per version. Never schedule background checks.
+- **Isolation and verification.** Keep GitHub traffic separate from Moodle and Gezer credentials and cookies. Before every installation attempt, verify SHA-256, package name, signing identity, release version and version code. Discard invalid APKs. Request installation access only when needed and grant Android temporary read access only to the verified APK under `filesDir/updates/ready/`.
+- **Download lifecycle.** Closing the sheet keeps the transfer running but defers installer launch until the user taps again. Pause in the background and resume only in the same process after validating the asset and byte range. Discard partial files on cold start. Keep verified APKs through cancellation or permission denial until installed or superseded.
+
+### Moodle content links and offline filenames
+- Route supported same-origin rich-text links through `MoodleContentLink` and `AppNavHost`. Resolve activity module IDs through Room. Keep explicit **Open in Moodle** actions and unsupported links on the external opener. Leave Android link associations unchanged.
+- For a missing resource in a forum post, announcement or reply, refresh only the source course's file index and retry once. Use `CourseFileManager` to reuse or download the file. Fall back to the web link if still unresolved after a successful sync. Show a retry message on sync failure.
+- Use `OfflineFilePaths` to keep identifiers in private folders. Preserve the sanitized uploaded filename, including case, spaces and underscores. Migrate legacy copies on first access without redownloading. Keep the original accessible until the new copy is complete and any Room path update succeeds.
+- Preserve existing public exports. Number duplicate names before the extension, e.g. `Lecture (1).pdf`, on both MediaStore and legacy Android storage.
 
 ### Akamai Edge WAF & Rate-Limiting (`moodle.bgu.ac.il`)
 BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns HTTP `403 Access Denied` HTML or `429` on request bursts:
@@ -114,7 +128,7 @@ BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns H
 
 ## 5. Testing & Git Conventions
 
-- **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, and navigation rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/` (currently 291 tests).
+- **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, navigation, update eligibility and filename rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/`. Use MockWebServer for release requests and interrupted downloads.
 - **Keep docs in sync:** When adding features, endpoints, or migrations, update `docs/moodle-api-and-html.md`, `docs/gezer-api-and-html.md`, and `docs/design.md`.
 - **Git hygiene:**
   - Keep `local.properties` untracked (never commit machine-local SDK paths).
