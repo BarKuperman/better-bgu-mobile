@@ -81,6 +81,14 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 class SettingsRepository(
     private val context: Context,
 ) {
+    private val updateKey = stringPreferencesKey("app_update_preferences")
+
+    internal suspend fun readUpdatePreferences(): String? = context.settingsDataStore.data.first()[updateKey]
+
+    internal suspend fun saveUpdatePreferences(value: String) {
+        context.settingsDataStore.edit { it[updateKey] = value }
+    }
+
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
         AppSettings(
             themeMode = prefs[KEY_THEME_MODE]

@@ -385,6 +385,7 @@ dependencies {
     debugCompileOnly(libs.androidx.compose.material.icons.extended)
     debugRuntimeOnly(files(filteredDebugIconsJar) { builtBy(filterDebugMaterialIcons) })
     releaseImplementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

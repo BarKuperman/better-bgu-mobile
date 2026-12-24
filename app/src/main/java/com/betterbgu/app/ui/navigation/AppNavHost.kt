@@ -266,6 +266,7 @@ private fun AuthenticatedNavHost(
     pendingDeepLink: DeepLinkRequest?,
     onDeepLinkConsumed: () -> Unit,
 ) {
+    com.betterbgu.app.feature.updates.UpdateSheet()
     val navController = rememberNavController()
     val workspace = LocalWindowLayoutInfo.current.useCourseWorkspace
     val context = LocalContext.current
@@ -580,6 +581,9 @@ private fun AuthenticatedGraph(
                                             settingsRepository = appContainer.settingsRepository,
                                         ),
                                     )
+                                    if (selectedTab == MainTab.COURSES) {
+                                        com.betterbgu.app.feature.updates.UpdateConsent()
+                                    }
                                     CoursesScreen(
                                         viewModel = coursesVm,
                                         onOpenCourse = { courseId -> openCourse(courseId) },

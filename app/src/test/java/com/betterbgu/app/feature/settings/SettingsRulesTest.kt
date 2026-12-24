@@ -118,7 +118,7 @@ class SettingsRulesTest {
             ),
         )
         assertEquals(
-            "No offline downloads · Wi-Fi only",
+            "No offline downloads · Wi-Fi only · App updates",
             SettingsRules.categorySummary(
                 category = SettingsCategory.STORAGE,
                 settings = settings,

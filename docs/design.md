@@ -169,3 +169,15 @@ For a Moodle file resource missing from the index, posts and replies first sync 
 Opening and sharing a course file uses its existing sanitized filename, including the original case, spaces, underscores, and extension. Private folders separate files with the same name. The Files tab can still show the Moodle activity title. Cached attachments use a private folder for each discussion and attachment.
 
 On first open, share, or export, move an older prefixed course file locally. Keep the old name accessible until the new file is ready and Room records its path. Existing public copies stay in place. When exporting another copy to Downloads, add a number before the extension, such as `Lecture (1).pdf`.
+
+## 12. App updates
+
+Release builds ask once on the first normal Courses visit, after notification permission and any pending deep link. **No thanks** leaves checks off. **Settings → Storage & Diagnostics → App updates** provides the switch, installed version, last check, and **Check for updates**. Manual checks work with the switch off. Debug builds use a different package and cannot install production updates.
+
+When enabled, check GitHub on foreground entry at most once every 24 hours. A manual check also resets the interval. Automatic failures stay quiet. Use a dismissible, full-width Courses card for a newer stable version. Dismissal applies only to that version. Settings retains access.
+
+Courses and Settings share one bottom sheet with installed and available versions, date, size, GitHub link, and scrollable release notes. The sheet grows to about 90% of screen height and keeps progress or installation controls visible. Render headings, bold, bullets, inline code, and web links as native text. Show a placeholder until maintainers edit the GitHub description.
+
+**Install update** starts a private download. Closing the sheet keeps the transfer active and defers installation to **Install now**. Leaving the foreground pauses the transfer. Resume in the same process only. A new process discards unfinished files and waits for a new tap. A verified APK survives cancellation and permission denial until the app updates or a newer release supersedes it.
+
+Use a separate GitHub client with no university credentials. Match the stable tag, release APK and SHA-256 asset. Recheck the digest, package name, signing certificates, version name and Android version code before every install. Permit an equal day-based code only for a newer version name. Share only the verified APK through a temporary FileProvider read grant. Android handles installation confirmation. The app schedules no background update checks.
