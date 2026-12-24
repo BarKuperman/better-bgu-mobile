@@ -489,3 +489,9 @@ These endpoints are specific to Ben-Gurion University's Moodle installation (`bl
 | Quizzes read-only REST, HTML & question parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleQuizParsers.kt` | `MoodleQuizParsersTest.kt` |
 | Local due-soon assignment & quiz reminder rules | `app/src/main/java/com/betterbgu/app/core/notifications/AssignmentReminderRules.kt` | `AssignmentReminderRulesTest.kt` |
 | Attachment & offline file downloaders | `AttachmentOpener.kt`, `CourseFileManager.kt` | `CourseFileSyncRulesTest.kt` |
+
+## 8. Links in rendered HTML
+
+On the BGU Moodle HTTPS origin, accept plain view links under either the site root or `/moodle`. Resolve `mod/assign/view.php?id=` and `mod/quiz/view.php?id=` by course module ID in Room, preserving the stored activity ID even for HTML fallback rows. Course and user grade report links use the course ID. For `mod/forum/discuss.php?d=`, check announcements before forum discussions. Extra parameters and nonempty fragments retain browser behavior. Resolution makes no network requests.
+
+For `mod/resource/view.php?id=`, look up the latest synced standalone file (`itemType = FILE`) by module ID. Older offline copies may still exist after a rename. Use the stored file URL and the existing course file manager for downloads. On a cache miss in a forum post, announcement, or reply, refresh only the source course via the existing course contents sync and retry once. Keep the web fallback for unresolved files after a successful refresh. On sync failure, show a retry message without launching the browser.

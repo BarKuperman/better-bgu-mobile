@@ -204,6 +204,10 @@ class MoodleRepository(
     fun observeAllAssignments(): Flow<List<AssignmentEntity>> =
         assignmentDao.observeAll()
 
+    suspend fun getAssignmentIdByCmId(cmId: Long): Long? = assignmentDao.getIdByCmId(cmId)
+
+    suspend fun getQuizByCmId(cmId: Long): QuizEntity? = quizDao.getByCmId(cmId)
+
     fun observeAssignment(assignId: Long): Flow<AssignmentEntity?> =
         assignmentDao.observeById(assignId)
 
@@ -828,6 +832,8 @@ class MoodleRepository(
             watchlistDao.remove(lectureId)
         }
     }
+
+    suspend fun getResourceByCmId(cmId: Long): CourseFileEntity? = courseFileDao.getResourceByCmId(cmId)
 
     fun observeCourseFiles(courseId: Long): Flow<List<CourseFileEntity>> =
         courseFileDao.observeByCourse(courseId)

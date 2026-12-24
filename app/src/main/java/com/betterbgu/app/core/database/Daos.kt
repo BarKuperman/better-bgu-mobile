@@ -343,6 +343,10 @@ interface CourseFileDao {
     @Query("SELECT * FROM course_files WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): CourseFileEntity?
 
+    // A renamed resource can leave an older offline copy under the same module ID.
+    @Query("SELECT * FROM course_files WHERE moduleId = :cmId AND itemType = 'FILE' ORDER BY lastSyncedAt DESC LIMIT 1")
+    suspend fun getResourceByCmId(cmId: Long): CourseFileEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(files: List<CourseFileEntity>)
 
@@ -569,6 +573,9 @@ interface AssignmentDao {
 
     @Query("SELECT * FROM assignments WHERE assignId = :assignId LIMIT 1")
     suspend fun getById(assignId: Long): AssignmentEntity?
+
+    @Query("SELECT assignId FROM assignments WHERE cmId = :cmId LIMIT 1")
+    suspend fun getIdByCmId(cmId: Long): Long?
 
     @Query("SELECT * FROM assignments WHERE courseId = :courseId")
     suspend fun getByCourseOnce(courseId: Long): List<AssignmentEntity>

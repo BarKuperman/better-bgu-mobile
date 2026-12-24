@@ -1,6 +1,13 @@
 package com.betterbgu.app.ui.navigation
 
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberCoroutineScope
+import com.betterbgu.app.core.database.CourseFileEntity
+import com.betterbgu.app.core.files.CourseFileManager
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -36,6 +43,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.navigation.NavHostController
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +104,7 @@ import com.betterbgu.app.feature.videos.CourseVideosScreen
 import com.betterbgu.app.feature.videos.CourseVideosViewModel
 import com.betterbgu.app.feature.watchlist.WatchlistViewModel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 
 sealed interface DeepLinkRequest {
     data object OpenAllAnnouncements : DeepLinkRequest
@@ -257,6 +267,120 @@ private fun AuthenticatedNavHost(
     onDeepLinkConsumed: () -> Unit,
 ) {
     val navController = rememberNavController()
+    val workspace = LocalWindowLayoutInfo.current.useCourseWorkspace
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pendingFiles = remember { mutableSetOf<String>() }
+    val syncingCourses = remember { mutableSetOf<Long>() }
+    val openLink: suspend (MoodleContentLink, Long?) -> Boolean = handler@{ link, courseId ->
+        val source = navController.currentBackStackEntry
+        val target = link.resolveTarget(appContainer, workspace, courseId) { id ->
+            if (!syncingCourses.add(id)) return@handler true
+            try {
+                Toast.makeText(context, "Checking course files…", Toast.LENGTH_SHORT).show()
+                if (appContainer.repository.refreshCourseFiles(id).isFailure) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    Toast.makeText(context, "Could not sync course files. Try again.", Toast.LENGTH_SHORT).show()
+                    return@handler true
+                }
+            } finally {
+                syncingCourses.remove(id)
+            }
+        }
+        if (source !== navController.currentBackStackEntry) return@handler true
+        when (target) {
+            null -> return@handler false
+            is ContentTarget.Screen -> navController.navigate(target.route)
+            is ContentTarget.Resource -> {
+                val file = target.file
+                val manager = appContainer.courseFileManager
+                // Scrolling the tapped paragraph offscreen should not cancel the download.
+                if (file.id !in manager.progressById.value && pendingFiles.add(file.id)) {
+                    scope.launch {
+                        try {
+                            manager.openResource(context, file) { source === navController.currentBackStackEntry }
+                        } finally {
+                            pendingFiles.remove(file.id)
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+    CompositionLocalProvider(LocalMoodleLinkHandler provides openLink) {
+        AuthenticatedGraph(navController, appContainer, pendingDeepLink, onDeepLinkConsumed)
+    }
+}
+
+internal val LocalMoodleLinkHandler = compositionLocalOf<suspend (MoodleContentLink, Long?) -> Boolean> {
+    { _, _ -> false }
+}
+
+private suspend fun CourseFileManager.openResource(
+    context: Context,
+    file: CourseFileEntity,
+    stillOnSource: () -> Boolean,
+) {
+    val ready = if (resolveExistingLocalFile(file) != null) {
+        file
+    } else {
+        Toast.makeText(context, "Downloading file…", Toast.LENGTH_SHORT).show()
+        downloadFile(file).getOrElse {
+            Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
+            return
+        }
+    }
+    if (stillOnSource()) {
+        openLocalFile(context, ready).onFailure {
+            Toast.makeText(context, "Saved offline, but could not open file", Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
+private sealed interface ContentTarget {
+    data class Screen(val route: String) : ContentTarget
+    data class Resource(val file: CourseFileEntity) : ContentTarget
+}
+
+private suspend inline fun MoodleContentLink.resolveTarget(
+    container: AppContainer,
+    workspace: Boolean,
+    courseId: Long?,
+    syncFiles: (Long) -> Unit,
+): ContentTarget? {
+    val repository = container.repository
+    val route = when (page) {
+        MoodlePage.RESOURCE -> return resolveResourceLink(id, courseId, repository::getResourceByCmId, syncFiles)
+            ?.let(ContentTarget::Resource)
+        MoodlePage.ASSIGNMENT -> repository.getAssignmentIdByCmId(id)?.let {
+            Routes.assignmentDetail(it, showCourseJump = true)
+        }
+        MoodlePage.QUIZ -> repository.getQuizByCmId(id)?.let {
+            Routes.quizDetail(it.quizId, it.courseId, showCourseJump = true)
+        }
+        MoodlePage.COURSE -> repository.getCourse(id)?.let {
+            if (workspace) Routes.courseSection(id, CourseSection.COURSE_PAGE) else Routes.courseHub(id)
+        }
+        MoodlePage.GRADES -> repository.getCourse(id)?.let {
+            Routes.courseSection(id, CourseSection.GRADES)
+        }
+        MoodlePage.DISCUSSION -> when {
+            repository.observeAnnouncement(id).first() != null -> Routes.announcementDetail(id, showCourseJump = true)
+            repository.observeForumDiscussion(id).first() != null -> Routes.forumDiscussionDetail(id, showCourseJump = true)
+            else -> null
+        }
+    }
+    return route?.let(ContentTarget::Screen)
+}
+
+@Composable
+private fun AuthenticatedGraph(
+    navController: NavHostController,
+    appContainer: AppContainer,
+    pendingDeepLink: DeepLinkRequest?,
+    onDeepLinkConsumed: () -> Unit,
+) {
     val context = LocalContext.current
     val layoutInfo = LocalWindowLayoutInfo.current
     var allAnnouncementsTabSyncNonce by remember { mutableIntStateOf(0) }

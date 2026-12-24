@@ -157,3 +157,9 @@ Future changes or additions to Settings MUST preserve these design decisions:
    - **Government ID = `"ID"`:** Refer to the user's Israeli ID / passport simply as **`ID`** (`ID Connected`, `ID Not Set`, `Set ID`, `Update ID`, `Clear ID`) — never `"BGU ID"`.
    - **Dynamic version footer:** Always derive the footer from `BuildConfig.VERSION_NAME` (`Better BGU v${BuildConfig.VERSION_NAME}`) rather than hardcoding version strings.
 
+
+## 10. Links in Moodle content
+
+Tapping a supported link in rich text opens the synced item in the current navigation stack. Back returns to the source. Course links respect the workspace layout. Explicit **Open in Moodle** actions, unsupported URLs, and targets missing from local storage retain the external opener. Android link associations are unchanged.
+
+For a Moodle file resource missing from the index, posts and replies first sync their course files once. For a matched resource, reuse the existing offline file or download it into private course storage. The system file viewer opens it if the user is still on the source screen. Files remain available under **Course → Files → Offline**. Export to public Downloads is a separate action.

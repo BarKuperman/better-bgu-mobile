@@ -42,8 +42,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import com.betterbgu.app.ui.navigation.LocalMoodleLinkHandler
+import com.betterbgu.app.ui.navigation.MoodleContentLink
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -220,10 +227,7 @@ fun AnnouncementDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            ReadableWidthContainer(
-                modifier = Modifier.fillMaxSize(),
-                maxWidth = 760.dp,
-            ) {
+            PostContentContainer(announcement.courseId) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -363,6 +367,15 @@ fun AnnouncementDetailScreen(
 }
 
 @Composable
+internal fun PostContentContainer(courseId: Long, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalPostCourseId provides courseId) {
+        ReadableWidthContainer(modifier = Modifier.fillMaxSize(), maxWidth = 760.dp) { content() }
+    }
+}
+
+private val LocalPostCourseId = compositionLocalOf<Long?> { null }
+
+@Composable
 internal fun HtmlBlocksRenderer(
     blocks: List<HtmlBlock>,
     onLinkClick: (String) -> Unit,
@@ -450,6 +463,10 @@ internal fun RichSpansText(
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.Unspecified,
 ) {
+    val scope = rememberCoroutineScope()
+    val courseId by rememberUpdatedState(LocalPostCourseId.current)
+    val openInternal by rememberUpdatedState(LocalMoodleLinkHandler.current)
+    val openExternal by rememberUpdatedState(onLinkClick)
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
     val annotated = remember(spans, linkColor, codeBg) {
@@ -481,7 +498,12 @@ internal fun RichSpansText(
                                     fontWeight = FontWeight.Medium,
                                 ),
                             ),
-                            linkInteractionListener = { onLinkClick(span.url) },
+                            linkInteractionListener = {
+                                scope.launch {
+                                    val target = MoodleContentLink.parse(span.url)
+                                    if (target == null || !openInternal(target, courseId)) openExternal(span.url)
+                                }
+                            },
                         )
                         withLink(link) {
                             append(span.text)

@@ -66,7 +66,7 @@ import com.betterbgu.app.feature.announcements.openAnnouncementLink
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
-import com.betterbgu.app.ui.theme.ReadableWidthContainer
+import com.betterbgu.app.feature.announcements.PostContentContainer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -278,10 +278,7 @@ fun ForumDiscussionDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            ReadableWidthContainer(
-                modifier = Modifier.fillMaxSize(),
-                maxWidth = 760.dp,
-            ) {
+            PostContentContainer(discussion.courseId) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
