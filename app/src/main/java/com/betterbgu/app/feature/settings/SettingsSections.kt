@@ -1180,6 +1180,15 @@ internal fun StudySettingsSection(
                 icon = Icons.Outlined.ClosedCaption,
                 checked = settings.captionsDefault,
                 onCheckedChange = viewModel::setCaptionsDefault,
+                position = ExpressiveRowPosition.MIDDLE,
+            )
+
+            SettingsSwitchRow(
+                title = "Hide speaker names",
+                subtitle = "Hide repeated names at the start of captions",
+                icon = Icons.Outlined.ClosedCaption,
+                checked = settings.hideSpeakerNames,
+                onCheckedChange = viewModel::setHideSpeakerNames,
                 position = ExpressiveRowPosition.LAST,
             )
         }

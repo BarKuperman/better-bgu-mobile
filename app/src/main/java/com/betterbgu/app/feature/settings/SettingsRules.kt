@@ -143,7 +143,8 @@ object SettingsRules {
                 else -> "Starred"
             }
             val captionsLabel = if (settings.captionsDefault) "Captions on" else "Captions off"
-            "$filterLabel · ${formatPlaybackSpeed(settings.defaultPlaybackSpeed)} · $captionsLabel"
+            val namesLabel = if (settings.hideSpeakerNames) "Names hidden" else "Names shown"
+            "$filterLabel · ${formatPlaybackSpeed(settings.defaultPlaybackSpeed)} · $captionsLabel · $namesLabel"
         }
 
         SettingsCategory.STORAGE -> {

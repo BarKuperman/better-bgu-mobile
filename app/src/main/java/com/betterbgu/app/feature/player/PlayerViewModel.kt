@@ -43,6 +43,7 @@ data class PlayerUiState(
     val resumedBannerMs: Long? = null,
     val defaultSpeed: Float = 1.0f,
     val captionsDefault: Boolean = true,
+    val hideSpeakerNames: Boolean = true,
     val audioBoostPercent: Int = 100,
 )
 
@@ -181,6 +182,7 @@ class PlayerViewModel(
                     resumedBannerMs = resumePosition.takeIf { pos -> pos > 0L },
                     defaultSpeed = settings.defaultPlaybackSpeed,
                     captionsDefault = settings.captionsDefault,
+                    hideSpeakerNames = settings.hideSpeakerNames,
                     audioBoostPercent = settings.defaultAudioBoostPercent,
                 )
             }

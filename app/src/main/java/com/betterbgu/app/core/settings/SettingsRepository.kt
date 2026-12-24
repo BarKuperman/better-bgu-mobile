@@ -60,6 +60,7 @@ data class AppSettings(
     val defaultPlaybackSpeed: Float = 1.0f,
     val wifiOnlyDownloads: Boolean = true,
     val captionsDefault: Boolean = true,
+    val hideSpeakerNames: Boolean = true,
     val defaultAudioBoostPercent: Int = 100,
     val announcementNotificationsEnabled: Boolean = false,
     val announcementCheckIntervalMinutes: Long = 60L,
@@ -105,6 +106,7 @@ class SettingsRepository(
             defaultPlaybackSpeed = (prefs[KEY_DEFAULT_SPEED] ?: 1.0f).coerceIn(0.5f, 3.0f),
             wifiOnlyDownloads = prefs[KEY_WIFI_ONLY] ?: true,
             captionsDefault = prefs[KEY_CAPTIONS_DEFAULT] ?: true,
+            hideSpeakerNames = prefs[KEY_HIDE_SPEAKER_NAMES] ?: true,
             defaultAudioBoostPercent = (prefs[KEY_AUDIO_BOOST] ?: 100).coerceIn(100, 300),
             announcementNotificationsEnabled = prefs[KEY_ANNOUNCEMENT_NOTIFS_ENABLED] ?: false,
             announcementCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
@@ -180,6 +182,10 @@ class SettingsRepository(
         context.settingsDataStore.edit { it[KEY_CAPTIONS_DEFAULT] = enabled }
     }
 
+    suspend fun setHideSpeakerNames(enabled: Boolean) {
+        context.settingsDataStore.edit { it[KEY_HIDE_SPEAKER_NAMES] = enabled }
+    }
+
     suspend fun setDefaultAudioBoostPercent(percent: Int) {
         context.settingsDataStore.edit {
             it[KEY_AUDIO_BOOST] = percent.coerceIn(100, 300)
@@ -250,6 +256,7 @@ class SettingsRepository(
         private val KEY_DEFAULT_SPEED = floatPreferencesKey("default_playback_speed")
         private val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only_downloads")
         private val KEY_CAPTIONS_DEFAULT = booleanPreferencesKey("captions_default")
+        private val KEY_HIDE_SPEAKER_NAMES = booleanPreferencesKey("hide_speaker_names")
         private val KEY_AUDIO_BOOST = intPreferencesKey("default_audio_boost_percent")
         private val KEY_ANNOUNCEMENT_NOTIFS_ENABLED = booleanPreferencesKey("announcement_notifs_enabled")
         private val KEY_ANNOUNCEMENT_INTERVAL_MIN = longPreferencesKey("announcement_interval_min")

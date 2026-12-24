@@ -166,6 +166,7 @@ class DualStreamController(
         initialSeekMs: Long,
         defaultSpeed: Float,
         captionsDefault: Boolean,
+        hideSpeakerNames: Boolean,
         audioBoostPercent: Int,
         defaultSideBySide: Boolean = false,
     ) {
@@ -189,6 +190,7 @@ class DualStreamController(
         }
 
         baseSpeed = defaultSpeed.coerceIn(0.5f, 3.0f)
+        mediaSourceFactory.setSubtitleParserFactory(SpeakerSubtitleFactory(hideSpeakerNames))
         primaryPlayer.setMediaItem(mediaItemBuilder.build())
         primaryPlayer.playbackParameters = PlaybackParameters(baseSpeed)
 

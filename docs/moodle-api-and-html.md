@@ -471,6 +471,7 @@ These endpoints are specific to Ben-Gurion University's Moodle installation (`bl
   - Dual-stream players: `video#player-base` + `video#player-dual` (or `.dual-resize-container video`).
   - Single-stream player: `video#my-player` (or first `<video>`), with CloudFront MP4 / HLS `.m3u8` `<source>` (and inline `<script>` regex fallback).
   - Subtitles: `<track>` elements pointing to authenticated `subs.php` WebVTT endpoints.
+  - For streamed and offline WebVTT, the optional speaker filter runs locally before Media3 parses the track. It hides a prefix of one to four Hebrew or English words followed by a colon and whitespace when it starts at least two distinct cues. Later lines do not count. Original subtitle files and timing stay unchanged.
 
 ---
 

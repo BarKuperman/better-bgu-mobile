@@ -106,7 +106,7 @@ class SettingsRulesTest {
             ),
         )
         assertEquals(
-            "Starred · 1.5× · Captions on",
+            "Starred · 1.5× · Captions on · Names hidden",
             SettingsRules.categorySummary(
                 category = SettingsCategory.STUDY,
                 settings = settings,

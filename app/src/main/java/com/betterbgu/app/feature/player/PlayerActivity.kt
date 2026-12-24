@@ -164,6 +164,7 @@ class PlayerActivity : ComponentActivity() {
                             initialSeekMs = uiState.initialSeekPositionMs,
                             defaultSpeed = uiState.defaultSpeed,
                             captionsDefault = uiState.captionsDefault,
+                            hideSpeakerNames = uiState.hideSpeakerNames,
                             audioBoostPercent = uiState.audioBoostPercent,
                             defaultSideBySide = canUseSideBySide,
                         )

@@ -197,6 +197,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setCaptionsDefault(enabled) }
     }
 
+    fun setHideSpeakerNames(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setHideSpeakerNames(enabled) }
+    }
+
     fun setWifiOnlyDownloads(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setWifiOnlyDownloads(enabled) }
     }
