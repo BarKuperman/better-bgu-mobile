@@ -24,6 +24,8 @@
 
 Grab the latest APK from [GitHub Releases](https://github.com/BarKuperman/better-bgu-mobile/releases/latest) (requires Android 8.0+).
 
+In release builds, open **Settings → Storage & Diagnostics → App updates** to check for stable updates or enable optional checks when you open the app. You can review release notes before downloading. Android asks you to confirm installation.
+
 ## Features
 
 - **Courses:** Course pages, files, assignments, read-only quizzes, grades, announcements, forums, and Zoom links.

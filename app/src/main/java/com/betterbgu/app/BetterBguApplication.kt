@@ -24,6 +24,9 @@ class BetterBguApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         appContainer = AppContainer(this)
+        if (!BuildConfig.DEBUG) {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(appContainer.appUpdates)
+        }
         createNotificationChannels()
         DownloadPaths.ensureNomedia(this)
         // Start application-scoped schedule reconciler for startup & post-login restoration

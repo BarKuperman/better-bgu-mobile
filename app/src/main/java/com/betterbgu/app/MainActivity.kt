@@ -25,6 +25,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.notifications.AnnouncementSyncWorker
 import com.betterbgu.app.core.settings.AppSettings
+import com.betterbgu.app.feature.updates.LocalCanAskForUpdates
+import com.betterbgu.app.feature.updates.LocalUpdates
 import com.betterbgu.app.ui.navigation.AppNavHost
 import com.betterbgu.app.ui.navigation.DeepLinkRequest
 import com.betterbgu.app.ui.theme.AppWidthClass
@@ -34,11 +36,12 @@ import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 
 class MainActivity : ComponentActivity() {
 
+    private var requestingNotifications by mutableStateOf(false)
     private var pendingDeepLink by mutableStateOf<DeepLinkRequest?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { /* Best-effort permission for download & announcement notifications on Android 13+ */ }
+    ) { requestingNotifications = false }
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,7 +75,11 @@ class MainActivity : ComponentActivity() {
                             widthDp = widthDp,
                             heightDp = heightDp,
                         )
-                        CompositionLocalProvider(LocalWindowLayoutInfo provides layoutInfo) {
+                        CompositionLocalProvider(
+                            LocalWindowLayoutInfo provides layoutInfo,
+                            LocalUpdates provides if (BuildConfig.DEBUG) null else appContainer.appUpdates,
+                            LocalCanAskForUpdates provides (!requestingNotifications && pendingDeepLink == null),
+                        ) {
                             AppNavHost(
                                 appContainer = appContainer,
                                 pendingDeepLink = pendingDeepLink,
@@ -145,6 +152,7 @@ class MainActivity : ComponentActivity() {
                 Manifest.permission.POST_NOTIFICATIONS,
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
+                requestingNotifications = true
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }

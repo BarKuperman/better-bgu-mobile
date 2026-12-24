@@ -74,6 +74,8 @@ import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.CountAction
 import com.betterbgu.app.ui.theme.CourseIconRules
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
+import com.betterbgu.app.feature.updates.LocalUpdates
+import com.betterbgu.app.feature.updates.UpdateCard
 import com.betterbgu.app.ui.theme.StudyCardShape
 import com.betterbgu.app.ui.theme.StudyIcon
 import com.betterbgu.app.ui.theme.StudyRow
@@ -133,6 +135,8 @@ internal fun CoursesContent(
     var requestSearchFocus by rememberSaveable { mutableStateOf(false) }
     val columns = AdaptiveLayoutRules.courseGridColumns(LocalWindowLayoutInfo.current.mainTabContentWidthDp)
     val grid = rememberLazyGridState()
+    val updates = LocalUpdates.current
+    val updateState = updates?.state?.collectAsStateWithLifecycle()?.value
     val refresh = { if (!state.isRefreshing) onRefresh() }
     val closeSearch = {
         searching = false
@@ -185,6 +189,11 @@ internal fun CoursesContent(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
+                if (!searching && updates != null && updateState?.showCard == true) {
+                    item("appUpdate", span = { GridItemSpan(maxLineSpan) }) {
+                        UpdateCard(updates, updateState)
+                    }
+                }
                 state.errorMessage?.let { message ->
                     item("error", span = { GridItemSpan(maxLineSpan) }) {
                         Surface(

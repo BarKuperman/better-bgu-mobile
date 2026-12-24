@@ -1,6 +1,12 @@
 package com.betterbgu.app.di
 
 import android.content.Context
+import com.betterbgu.app.BuildConfig
+import com.betterbgu.app.core.update.ApkInstaller
+import com.betterbgu.app.core.update.AppUpdateManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.betterbgu.app.core.database.AppDatabase
 import com.betterbgu.app.core.download.DownloadCoordinator
 import com.betterbgu.app.core.download.MediaStoreExporter
@@ -24,6 +30,17 @@ class AppContainer(context: Context) {
 
     val credentialStore: CredentialStore by lazy { CredentialStore(appContext) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }
+
+    internal val appUpdates: AppUpdateManager by lazy {
+        AppUpdateManager(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            installed = BuildConfig.VERSION_NAME,
+            directory = appContext.filesDir.resolve("updates"),
+            read = settingsRepository::readUpdatePreferences,
+            write = settingsRepository::saveUpdatePreferences,
+            verify = { file, release, hash -> ApkInstaller.verify(appContext, file, release, hash) },
+        )
+    }
 
     val cookieJar: MoodleCookieJar by lazy {
         MoodleCookieJar(SharedPrefsCookiePersistence(appContext))

@@ -154,7 +154,7 @@ object SettingsRules {
                 "No offline downloads"
             }
             val netPart = if (settings.wifiOnlyDownloads) "Wi-Fi only" else "Any network"
-            "$sizePart · $netPart"
+            "$sizePart · $netPart · App updates"
         }
 
         SettingsCategory.ACCOUNT -> {

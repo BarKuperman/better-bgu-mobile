@@ -1327,6 +1327,8 @@ internal fun StorageSettingsSection(
             }
         }
 
+        com.betterbgu.app.feature.updates.UpdateSettings()
+
         // Downloads & Diagnostics Stack
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             SettingsSectionHeader(title = "Downloads & Diagnostics")
