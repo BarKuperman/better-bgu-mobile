@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.betterbgu.app.core.download.FilenameSanitizer
+import com.betterbgu.app.core.download.OfflineFilePaths
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.MoodleAuthManager
 import com.betterbgu.app.core.network.MoodleMobileClient
@@ -35,7 +36,14 @@ class AttachmentOpener(
         runCatching {
             val dir = File(context.cacheDir, "announcement_attachments").apply { mkdirs() }
             val safeName = FilenameSanitizer.sanitize(attachment.filename, maxLength = 100, fallback = "attachment")
-            val targetFile = File(dir, "${discussionId}_$safeName")
+            val legacy = File(dir, "${discussionId}_$safeName")
+            val target = OfflineFilePaths.attachment(dir, discussionId, attachment.fileUrl, safeName)
+            target.parentFile?.mkdirs()
+            val targetFile = if (target.isFile && target.length() > 0L) {
+                target
+            } else {
+                OfflineFilePaths.migrate(legacy, target) { true }
+            }
             val isHtmlAttachment = safeName.endsWith(".html", ignoreCase = true) ||
                 safeName.endsWith(".htm", ignoreCase = true)
 
@@ -44,7 +52,7 @@ class AttachmentOpener(
             }
 
             if (!targetFile.exists() || targetFile.length() == 0L) {
-                val partFile = File(dir, "${targetFile.name}.part")
+                val partFile = File(targetFile.parentFile, "${targetFile.name}.part")
                 if (partFile.exists()) partFile.delete()
                 try {
                     downloadWithAuthFallback(

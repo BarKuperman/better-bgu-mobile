@@ -445,8 +445,7 @@ class CoursePageViewModel(
     fun openOrDownloadFile(activityContext: Context, file: CourseFileEntity) {
         viewModelScope.launch {
             val isDownloaded = file.downloadStatus == CourseFileDownloadStatus.DOWNLOADED &&
-                !file.localPath.isNullOrBlank() &&
-                java.io.File(file.localPath).exists()
+                courseFileManager.resolveExistingLocalFile(file) != null
 
             val readyFile = if (isDownloaded) {
                 file
@@ -476,8 +475,7 @@ class CoursePageViewModel(
     fun downloadFolderFiles(files: List<CourseFileEntity>) {
         val pending = files.filter {
             it.downloadStatus != CourseFileDownloadStatus.DOWNLOADED ||
-                it.localPath.isNullOrBlank() ||
-                !java.io.File(it.localPath).exists()
+                courseFileManager.resolveExistingLocalFile(it) == null
         }
         if (pending.isEmpty()) {
             interaction.update { it.copy(snackbarMessage = "All files in this folder are already saved offline") }

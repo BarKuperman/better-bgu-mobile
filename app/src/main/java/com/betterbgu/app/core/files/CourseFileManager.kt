@@ -7,7 +7,7 @@ import androidx.core.content.FileProvider
 import com.betterbgu.app.core.database.CourseFileDao
 import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.download.ExportResult
-import com.betterbgu.app.core.download.FilenameSanitizer
+import com.betterbgu.app.core.download.OfflineFilePaths
 import com.betterbgu.app.core.download.MediaStoreExporter
 import com.betterbgu.app.core.network.CourseFileDownloadStatus
 import com.betterbgu.app.core.network.CourseFileItemType
@@ -21,14 +21,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Manages persistent offline storage (`filesDir/course_files/{courseId}/`), authenticated streaming downloads,
@@ -44,6 +47,9 @@ class CourseFileManager(
 ) {
     private val _progressById = MutableStateFlow<Map<String, Float>>(emptyMap())
     val progressById: StateFlow<Map<String, Float>> = _progressById.asStateFlow()
+
+    private val fileLocks = Array(32) { Mutex() }
+    private fun lockFor(id: String) = fileLocks[id.hashCode().mod(fileLocks.size)]
 
     private val batchSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
     private val activeDownloadJobs = java.util.Collections.synchronizedSet(mutableSetOf<kotlinx.coroutines.Job>())
@@ -61,6 +67,14 @@ class CourseFileManager(
             return@withContext Result.failure(IllegalArgumentException("Links cannot be downloaded"))
         }
 
+        lockFor(entity.id).withLock {
+            val current = courseFileDao.getById(entity.id)
+                ?: return@withLock Result.failure(IOException("Course file no longer available"))
+            downloadLocked(current)
+        }
+    }
+
+    private suspend fun downloadLocked(entity: CourseFileEntity): Result<CourseFileEntity> {
         val currentJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
         if (currentJob != null) {
             activeDownloadJobs.add(currentJob)
@@ -68,7 +82,7 @@ class CourseFileManager(
 
         val id = entity.id
         var partFileRef: File? = null
-        try {
+        return try {
             _progressById.update { it + (id to 0.05f) }
             courseFileDao.updateDownloadState(
                 id = id,
@@ -80,6 +94,7 @@ class CourseFileManager(
 
             val result = runCatching {
                 val targetFile = targetFileFor(entity)
+                targetFile.parentFile?.mkdirs()
                 val partFile = File(targetFile.parentFile, "${targetFile.name}.part")
                 partFileRef = partFile
                 if (partFile.exists()) partFile.delete()
@@ -93,11 +108,10 @@ class CourseFileManager(
                     },
                 )
 
-                if (targetFile.exists()) targetFile.delete()
-                if (!partFile.renameTo(targetFile)) {
-                    partFile.copyTo(targetFile, overwrite = true)
-                    partFile.delete()
-                }
+                Files.move(
+                    partFile.toPath(), targetFile.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                )
 
                 val syncedModified = entity.remoteModifiedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
                 val finalSize = downloadedBytes.takeIf { it > 0L } ?: targetFile.length()
@@ -110,6 +124,7 @@ class CourseFileManager(
                     fileSizeBytes = finalSize,
                 )
 
+                legacyFile(entity, targetFile)?.delete()
                 entity.copy(
                     localPath = targetFile.absolutePath,
                     downloadedModifiedAtMs = syncedModified,
@@ -166,7 +181,7 @@ class CourseFileManager(
         activityContext: Context,
         entity: CourseFileEntity,
     ): Result<Unit> = runCatching {
-        val file = resolveExistingLocalFile(entity)
+        val file = fileForAccess(entity)
             ?: throw IOException("Offline file not found on device")
 
         withContext(Dispatchers.Main) {
@@ -198,7 +213,7 @@ class CourseFileManager(
         activityContext: Context,
         entity: CourseFileEntity,
     ): Result<Unit> = runCatching {
-        val file = resolveExistingLocalFile(entity)
+        val file = fileForAccess(entity)
             ?: throw IOException("Download the file first to share it")
 
         withContext(Dispatchers.Main) {
@@ -222,7 +237,7 @@ class CourseFileManager(
     }
 
     suspend fun exportToDownloads(entity: CourseFileEntity): Result<ExportResult> {
-        val file = resolveExistingLocalFile(entity)
+        val file = fileForAccess(entity)
             ?: return Result.failure(IOException("Download the file first before saving a copy"))
         return mediaStoreExporter.exportToPublicDownloads(
             courseName = entity.courseName.ifBlank { "Course_${entity.courseId}" },
@@ -233,16 +248,20 @@ class CourseFileManager(
     }
 
     suspend fun deleteOfflineCopy(entity: CourseFileEntity) = withContext(Dispatchers.IO) {
-        entity.localPath?.let { path ->
-            runCatching { File(path).delete() }
+        lockFor(entity.id).withLock {
+            val current = courseFileDao.getById(entity.id) ?: return@withLock
+            current.localPath?.let { File(it).delete() }
+            val target = targetFileFor(current)
+            target.delete()
+            target.parentFile?.delete()
+            courseFileDao.updateDownloadState(
+                id = entity.id,
+                localPath = null,
+                downloadedModifiedAtMs = 0L,
+                downloadStatus = CourseFileDownloadStatus.NOT_DOWNLOADED,
+                fileSizeBytes = entity.fileSizeBytes,
+            )
         }
-        courseFileDao.updateDownloadState(
-            id = entity.id,
-            localPath = null,
-            downloadedModifiedAtMs = 0L,
-            downloadStatus = CourseFileDownloadStatus.NOT_DOWNLOADED,
-            fileSizeBytes = entity.fileSizeBytes,
-        )
     }
 
     fun rootDir(): File = File(context.filesDir, ROOT_DIR_NAME)
@@ -268,9 +287,31 @@ class CourseFileManager(
     }
 
     fun resolveExistingLocalFile(entity: CourseFileEntity): File? {
-        val path = entity.localPath ?: return null
-        val file = File(path)
-        return if (file.exists() && file.isFile && file.length() > 0L) file else null
+        val file = File(entity.localPath ?: return null)
+        if (file.isFile && file.length() > 0L) return file
+        // A list item may still hold the old path while Room delivers the migrated row.
+        return targetFileFor(entity).takeIf { it.isFile && it.length() > 0L }
+    }
+
+    private suspend fun fileForAccess(entity: CourseFileEntity): File? = withContext(Dispatchers.IO) {
+        val saved = resolveExistingLocalFile(entity) ?: return@withContext null
+        // Only legacy files were stored directly under the course directory.
+        if (saved.parentFile != File(rootDir(), entity.courseId.toString())) return@withContext saved
+        lockFor(entity.id).withLock {
+            val current = courseFileDao.getById(entity.id) ?: return@withLock null
+            val file = resolveExistingLocalFile(current) ?: return@withLock null
+            val target = targetFileFor(current)
+            val old = legacyFile(current, target) ?: return@withLock file
+            OfflineFilePaths.migrate(old, target) {
+                courseFileDao.migrateLocalPath(current.id, old.absolutePath, target.absolutePath) == 1
+            }
+        }
+    }
+
+    private fun legacyFile(entity: CourseFileEntity, target: File): File? {
+        val folder = requireNotNull(target.parentFile)
+        val old = File(folder.parentFile, "${folder.name}_${target.name}")
+        return old.takeIf { it.absolutePath == entity.localPath }
     }
 
     private suspend fun downloadWithAuthFallback(
@@ -378,27 +419,8 @@ class CourseFileManager(
         }
     }
 
-    private fun targetFileFor(entity: CourseFileEntity): File {
-        val courseDir = File(File(context.filesDir, ROOT_DIR_NAME), entity.courseId.toString()).apply {
-            mkdirs()
-        }
-        val shortHash = shortSha1(entity.id)
-        val dotIdx = entity.filename.lastIndexOf('.')
-        val safeFilename = if (dotIdx in 1 until entity.filename.length - 1) {
-            val base = FilenameSanitizer.sanitize(entity.filename.substring(0, dotIdx), maxLength = 70, fallback = "file")
-            val ext = entity.filename.substring(dotIdx + 1).filter { it.isLetterOrDigit() }.take(10)
-            if (ext.isNotBlank()) "${shortHash}_${base}.$ext" else "${shortHash}_$base"
-        } else {
-            val base = FilenameSanitizer.sanitize(entity.filename, maxLength = 80, fallback = "file")
-            "${shortHash}_$base"
-        }
-        return File(courseDir, safeFilename)
-    }
-
-    private fun shortSha1(input: String): String {
-        val bytes = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(Charsets.UTF_8))
-        return bytes.take(6).joinToString("") { "%02x".format(it) }
-    }
+    private fun targetFileFor(entity: CourseFileEntity): File =
+        OfflineFilePaths.courseFile(File(rootDir(), entity.courseId.toString()), entity.id, entity.filename)
 
     companion object {
         private const val ROOT_DIR_NAME = "course_files"

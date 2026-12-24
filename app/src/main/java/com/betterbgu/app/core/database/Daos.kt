@@ -347,6 +347,9 @@ interface CourseFileDao {
     @Query("SELECT * FROM course_files WHERE moduleId = :cmId AND itemType = 'FILE' ORDER BY lastSyncedAt DESC LIMIT 1")
     suspend fun getResourceByCmId(cmId: Long): CourseFileEntity?
 
+    @Query("UPDATE course_files SET localPath = :newPath WHERE id = :id AND localPath = :oldPath")
+    suspend fun migrateLocalPath(id: String, oldPath: String, newPath: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(files: List<CourseFileEntity>)
 

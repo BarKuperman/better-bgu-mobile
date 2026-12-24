@@ -107,14 +107,23 @@ class MediaStoreExporter(
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val column = MediaStore.Downloads.DISPLAY_NAME
+                val existing = resolver.query(
+                    collection, arrayOf(column), "${MediaStore.Downloads.RELATIVE_PATH} = ?",
+                    arrayOf("$relativeSubPath/"), null,
+                )?.use { cursor ->
+                    buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                }.orEmpty()
+                val name = ExportNames.available(safeFilename, existing::contains)
                 val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, safeFilename)
+                    put(column, name)
                     put(MediaStore.Downloads.MIME_TYPE, effectiveMime)
                     put(MediaStore.Downloads.RELATIVE_PATH, relativeSubPath)
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
 
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                val uri = resolver.insert(collection, values)
                     ?: throw IOException("Failed to create Downloads entry")
 
                 try {
@@ -133,21 +142,17 @@ class MediaStoreExporter(
                     throw e
                 }
 
-                ExportResult(
-                    displayPath = "$relativeSubPath/$safeFilename",
-                    fileName = safeFilename,
-                )
+                // MediaStore may also resolve collisions with files outside our query.
+                val savedName = resolver.query(uri, arrayOf(column), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                } ?: name
+                ExportResult(displayPath = "$relativeSubPath/$savedName", fileName = savedName)
             } else {
                 @Suppress("DEPRECATION")
                 val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val targetDir = File(downloadsDir, "BetterBGU/$safeCourse").apply { mkdirs() }
-                val targetFile = File(targetDir, safeFilename)
-                sourceFile.copyTo(targetFile, overwrite = true)
-
-                ExportResult(
-                    displayPath = "$relativeSubPath/$safeFilename",
-                    fileName = safeFilename,
-                )
+                val targetDir = File(downloadsDir, "BetterBGU/$safeCourse")
+                val target = ExportNames.copyToDownloads(sourceFile, targetDir, safeFilename)
+                ExportResult(displayPath = "$relativeSubPath/${target.name}", fileName = target.name)
             }
         }
     }

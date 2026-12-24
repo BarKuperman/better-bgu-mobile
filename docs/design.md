@@ -163,3 +163,9 @@ Future changes or additions to Settings MUST preserve these design decisions:
 Tapping a supported link in rich text opens the synced item in the current navigation stack. Back returns to the source. Course links respect the workspace layout. Explicit **Open in Moodle** actions, unsupported URLs, and targets missing from local storage retain the external opener. Android link associations are unchanged.
 
 For a Moodle file resource missing from the index, posts and replies first sync their course files once. For a matched resource, reuse the existing offline file or download it into private course storage. The system file viewer opens it if the user is still on the source screen. Files remain available under **Course → Files → Offline**. Export to public Downloads is a separate action.
+
+## 11. Downloaded filenames
+
+Opening and sharing a course file uses its existing sanitized filename, including the original case, spaces, underscores, and extension. Private folders separate files with the same name. The Files tab can still show the Moodle activity title. Cached attachments use a private folder for each discussion and attachment.
+
+On first open, share, or export, move an older prefixed course file locally. Keep the old name accessible until the new file is ready and Room records its path. Existing public copies stay in place. When exporting another copy to Downloads, add a number before the extension, such as `Lecture (1).pdf`.
