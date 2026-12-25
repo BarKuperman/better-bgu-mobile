@@ -314,12 +314,16 @@ fun AnnouncementCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val meta = listOf(announcement.authorName, announcement.createdText)
+                val meta = if (announcement.latestReplyMs > 0) {
+                    val time = com.betterbgu.app.ui.theme.formatLastUpdated(announcement.latestReplyMs)
+                    listOf("Latest reply · $time", announcement.authorName)
+                } else listOf(announcement.authorName, announcement.createdText)
+                val label = meta
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")
-                if (meta.isNotBlank()) {
+                if (label.isNotBlank()) {
                     BidiText(
-                        text = meta,
+                        text = label,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

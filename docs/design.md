@@ -186,3 +186,7 @@ Use a separate GitHub client with no university credentials. Match the stable ta
 ## Announcement settings
 
 Course Announcements offers Starred, In Progress and Selected courses. The searchable picker starts with the active scope and remembers saved choices until sign-out. Refresh loads all courses. Saving no courses pauses announcement checks without changing grade or forum settings.
+
+## Announcement activity
+
+Sort announcement lists by latest activity. Label reply dates and keep the original date in detail. Opening clears the unread count immediately. Capture the previous read position first, then reveal the New replies divider once fresh content loads. A missing target falls back to the replies section.

@@ -161,6 +161,20 @@ object AnnouncementDiffRules {
         )
     }
 
+    fun firstUnreadIndex(before: AnnouncementEntity, replies: List<AnnouncementReply>): Int? {
+        val known = parseReplies(before.repliesJson).take(before.readReplyCount).map { it.postId }.toSet()
+        return replies.indices.firstOrNull { index ->
+            val reply = replies[index]
+            !reply.isDeleted && reply.postId !in known && when {
+                known.size == before.readReplyCount -> true
+                before.readReplyMs > 0 && reply.createdAtEpochMs > 0 ->
+                    reply.createdAtEpochMs > before.readReplyMs ||
+                        (reply.createdAtEpochMs == before.readReplyMs && index >= before.readReplyCount)
+                else -> index >= before.readReplyCount
+            }
+        }
+    }
+
     fun parseAttachments(rawJson: String?): List<AnnouncementAttachment> {
         if (rawJson.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<AnnouncementAttachment>>(rawJson) }
@@ -715,7 +729,7 @@ class MoodleRepository(
         return runCatching {
             val current = announcementDao.getById(discussionId) ?: return@runCatching null
             val needsBody = current.bodyHtml.isNullOrBlank()
-            val needsReplies = current.replyCount > 0 && current.repliesJson.isNullOrBlank()
+            val needsReplies = current.replyCount > 0 && (current.repliesStale || current.repliesJson.isNullOrBlank())
             if (!needsBody && !needsReplies) {
                 return@runCatching current
             }
@@ -726,28 +740,32 @@ class MoodleRepository(
                 hasReplies = current.replyCount > 0,
             )
 
-            val updated = current.copy(
-                bodyHtml = detail.bodyHtml?.takeIf { it.isNotBlank() } ?: current.bodyHtml,
-                bodyPreview = detail.bodyPreview.takeIf { it.isNotBlank() } ?: current.bodyPreview,
-                attachmentsJson = if (detail.attachments.isNotEmpty()) {
-                    json.encodeToString(detail.attachments)
-                } else {
-                    current.attachmentsJson
-                },
-                repliesJson = if (detail.replies.isNotEmpty()) {
-                    json.encodeToString(detail.replies)
-                } else {
-                    current.repliesJson
-                },
-                lastSyncedAt = System.currentTimeMillis(),
-            )
-            announcementDao.upsert(updated)
-            updated
+            database.withTransaction {
+                val latest = announcementDao.getById(discussionId) ?: return@withTransaction null
+                if (latest.activityVersion != current.activityVersion ||
+                    latest.modifiedAtEpochMs != current.modifiedAtEpochMs ||
+                    latest.replyCount != current.replyCount
+                ) return@withTransaction latest
+                val updated = latest.copy(
+                    bodyHtml = detail.bodyHtml?.takeIf { it.isNotBlank() } ?: latest.bodyHtml,
+                    bodyPreview = detail.bodyPreview.takeIf { it.isNotBlank() } ?: latest.bodyPreview,
+                    attachmentsJson = if (detail.attachments.isNotEmpty()) {
+                        json.encodeToString(detail.attachments)
+                    } else latest.attachmentsJson,
+                    repliesJson = json.encodeToString(detail.replies),
+                    repliesStale = false,
+                    lastSyncedAt = System.currentTimeMillis(),
+                )
+                announcementDao.upsert(updated)
+                updated
+            }
         }
     }
 
-    suspend fun markAnnouncementRead(discussionId: Long) {
+    suspend fun openAnnouncement(discussionId: Long): AnnouncementEntity? = database.withTransaction {
+        val before = announcementDao.getById(discussionId)
         announcementDao.markRead(discussionId)
+        before
     }
 
     suspend fun markAllAnnouncementsReadForCourse(courseId: Long) {

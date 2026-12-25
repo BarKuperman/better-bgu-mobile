@@ -231,7 +231,7 @@ interface AnnouncementDao {
         """
         SELECT * FROM announcements
         WHERE courseId = :courseId
-        ORDER BY isPinned DESC, createdAtEpochMs DESC, discussionId DESC
+        ORDER BY MAX(latestReplyMs, createdAtEpochMs) DESC, discussionId DESC
         """,
     )
     fun observeForCourse(courseId: Long): Flow<List<AnnouncementEntity>>
@@ -239,7 +239,7 @@ interface AnnouncementDao {
     @Query("SELECT COUNT(*) FROM announcements WHERE courseId = :courseId AND isRead = 0")
     fun observeUnreadCountForCourse(courseId: Long): Flow<Int>
 
-    @Query("SELECT * FROM announcements ORDER BY createdAtEpochMs DESC, discussionId DESC")
+    @Query("SELECT * FROM announcements ORDER BY MAX(latestReplyMs, createdAtEpochMs) DESC, discussionId DESC")
     fun observeAll(): Flow<List<AnnouncementEntity>>
 
     @Query(
@@ -247,7 +247,7 @@ interface AnnouncementDao {
         SELECT a.* FROM announcements a
         INNER JOIN courses c ON c.id = a.courseId
         WHERE c.isFavourite = 1
-        ORDER BY a.createdAtEpochMs DESC, a.discussionId DESC
+        ORDER BY MAX(a.latestReplyMs, a.createdAtEpochMs) DESC, a.discussionId DESC
         """,
     )
     fun observeForStarredCourses(): Flow<List<AnnouncementEntity>>

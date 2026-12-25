@@ -97,4 +97,19 @@ class AnnouncementDiffTest {
         val result = AnnouncementDiffRules.merge(emptyList(), listOf(parsed(1, "First")), "", 1, true, false)
         assertEquals(1, result.newlyNotifiable.size)
     }
+
+    @Test fun firstUnreadSurvivesDeletedReply() {
+        val before = AnnouncementDiffRules.merge(
+            emptyList(), listOf(parsed(1, "News").copy(replyCount = 9)), "", 1, true,
+        ).mergedEntities.single()
+        val replies = (1..12).map {
+            com.betterbgu.app.core.network.AnnouncementReply(
+                postId = it.toLong(), subject = "", authorName = "", bodyHtml = "",
+                createdAtEpochMs = if (it <= 9) 1000 else 2000, isDeleted = it == 10,
+            )
+        }
+        assertEquals(10, AnnouncementDiffRules.firstUnreadIndex(before, replies))
+        assertEquals(9, AnnouncementDiffRules.firstUnreadIndex(before, replies.filterNot { it.isDeleted }))
+        assertEquals(null, AnnouncementDiffRules.firstUnreadIndex(before, emptyList()))
+    }
 }
