@@ -79,6 +79,7 @@ class AnnouncementSyncWorker(
 
         if (runAnnouncements) {
             val repository = appContainer.repository
+            val samples = java.util.concurrent.ConcurrentHashMap<Long, ForumSample>()
             var partial = false
             var posted = 0
             var blocked = false
@@ -88,6 +89,7 @@ class AnnouncementSyncWorker(
                     selectedIds = settings.selectedAnnouncementCourses.orEmpty(),
                     isBackgroundSync = true,
                     preFetchedAllForums = sharedBatchForums,
+                    onSample = { id, sample -> samples[id] = sample },
                     onProgress = { completed, total -> partial = completed in 1 until total },
                 ).exceptionOrNull()
             }
@@ -109,6 +111,7 @@ class AnnouncementSyncWorker(
             }
             appContainer.settingsRepository.recordCheck(
                 AnnouncementCheck(started, AnnouncementCheck.outcome(failure, partial, posted, blocked)),
+                samples = if (failure == null) samples else emptyMap(),
             )
         }
 

@@ -1,6 +1,7 @@
 package com.betterbgu.app.core.repository
 
 import androidx.room.withTransaction
+import com.betterbgu.app.core.notifications.ForumSample
 import com.betterbgu.app.core.database.AnnouncementEntity
 import com.betterbgu.app.core.database.AppDatabase
 import com.betterbgu.app.core.database.AssignmentEntity
@@ -609,6 +610,7 @@ class MoodleRepository(
         courseId: Long,
         isBackgroundSync: Boolean = false,
         forum: ParsedForumInfo? = null,
+        onSample: ((Long, ForumSample) -> Unit)? = null,
     ): Result<List<AnnouncementEntity>> = runCatching {
         newsLocks.getOrPut(courseId) { Mutex() }.withLock {
             val course = courseDao.getCourseById(courseId)
@@ -626,9 +628,11 @@ class MoodleRepository(
             val continuing = nextPage > 1
             var more = info != null && !result.usedHtmlFallback && result.hasMore &&
                 fetched.none { !it.isPinned && it.modifiedAtEpochMs < since }
+            var comparable = !result.usedHtmlFallback && !continuing
             var pages = 1
             while (more && pages < 3 && info != null) {
                 val page = apiClient.fetchForumDiscussionsPage(courseId, info.forumId, info.cmId, nextPage++)
+                comparable = comparable && !page.usedHtmlFallback
                 fetched.addAll(page.discussions)
                 more = page.hasMore && page.discussions.none { !it.isPinned && it.modifiedAtEpochMs < since }
                 pages++
@@ -651,6 +655,13 @@ class MoodleRepository(
                 }
                 recordSectionSynced(courseId, "announcementPage", if (more) nextPage.toLong() else 1L)
                 if (!more) recordSectionSynced(courseId, "announcements", nowMs)
+                if (forum != null && onSample != null && comparable && !more) {
+                    val counts = existing.associate { it.discussionId to it.replyCount } +
+                        merge.mergedEntities.associate { it.discussionId to it.replyCount }
+                    onSample(courseId, ForumSample(
+                        forum.forumId, forum.numDiscussions, forum.tracked, forum.unreadPosts, counts, pages,
+                    ))
+                }
                 merge.newlyNotifiable
             }
         }
@@ -662,6 +673,7 @@ class MoodleRepository(
         forceAll: Boolean = false,
         selectedIds: Set<Long> = emptySet(),
         preFetchedAllForums: Map<Long, List<ParsedForumInfo>>? = null,
+        onSample: ((Long, ForumSample) -> Unit)? = null,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): Result<List<AnnouncementEntity>> = runCatching {
         val courses = resolveCoursesForAnnouncementScope(scope, selectedIds)
@@ -694,7 +706,7 @@ class MoodleRepository(
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
                         if (rateLimited.get()) return@withPermit null
-                        val result = refreshCourseAnnouncements(course.id, isBackgroundSync, batchForums?.get(course.id))
+                        val result = refreshCourseAnnouncements(course.id, isBackgroundSync, batchForums?.get(course.id), onSample)
                         if ((result.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
                             rateLimited.set(true)
                         }

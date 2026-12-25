@@ -45,6 +45,8 @@ data class ParsedForumInfo(
     val timeModifiedSec: Long,
     val introHtml: String = "",
     val introPreview: String = "",
+    val tracked: Boolean? = null,
+    val unreadPosts: Int? = null,
 ) {
     val isNewsForum: Boolean get() = type.equals("news", ignoreCase = true)
 }
@@ -226,6 +228,8 @@ object MoodleAnnouncementParsers {
                 timeModifiedSec = timeModified,
                 introHtml = introHtml,
                 introPreview = introPreview,
+                tracked = obj["istracked"]?.jsonPrimitive?.booleanOrNull,
+                unreadPosts = obj["unreadpostscount"]?.jsonPrimitive?.intOrNull?.takeIf { it >= 0 },
             )
         }
     }

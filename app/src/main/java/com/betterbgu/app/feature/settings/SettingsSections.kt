@@ -805,6 +805,7 @@ internal fun NotificationsSettingsSection(
                 onPickCourses = { picking = true },
                 extra = {
                     RecentAnnouncementChecks(settings.recentChecks)
+                    AnnouncementAnalysisPanel(viewModel)
                 },
             )
 

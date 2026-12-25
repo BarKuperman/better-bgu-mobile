@@ -198,3 +198,7 @@ Expand Recent checks under Course Announcements to see the last five background 
 ## Courses bell
 
 Keep the bell touch target at least 48dp. Measure the unread badge outside the circular icon clip, hide it at zero and cap the visual count at 99+. Accessibility announces the full count.
+
+## Announcement sync analysis
+
+Under Course Announcements, compare metadata predictions with scheduled discussion checks. The first complete sample establishes a baseline. Keep per-course totals locally until reset or sign-out. A miss is a change the metadata strategy would have skipped on that check. Zero observed replies cannot establish reliability.

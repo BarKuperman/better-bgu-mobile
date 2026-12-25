@@ -2,6 +2,8 @@ package com.betterbgu.app.core.settings
 
 import android.content.Context
 import com.betterbgu.app.core.notifications.AnnouncementCheck
+import com.betterbgu.app.core.notifications.AnnouncementAnalysis
+import com.betterbgu.app.core.notifications.ForumSample
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -219,14 +221,26 @@ class SettingsRepository(
         }
     }
 
-    suspend fun recordCheck(check: AnnouncementCheck) {
-        context.settingsDataStore.edit { it[KEY_CHECKS] = AnnouncementCheck.append(it[KEY_CHECKS], check) }
+    val analysis = context.settingsDataStore.data.map { AnnouncementAnalysis.decode(it[KEY_ANALYSIS]) }
+
+    suspend fun resetAnalysis() {
+        context.settingsDataStore.edit { it.remove(KEY_ANALYSIS) }
+    }
+
+    suspend fun recordCheck(check: AnnouncementCheck, samples: Map<Long, ForumSample> = emptyMap()) {
+        context.settingsDataStore.edit {
+            it[KEY_CHECKS] = AnnouncementCheck.append(it[KEY_CHECKS], check)
+            if (samples.isNotEmpty()) {
+                it[KEY_ANALYSIS] = AnnouncementAnalysis.decode(it[KEY_ANALYSIS]).record(check.time, samples).encode()
+            }
+        }
     }
 
     suspend fun clearAnnouncementPreferences() {
         context.settingsDataStore.edit {
             it.remove(KEY_SELECTED_COURSES)
             it.remove(KEY_CHECKS)
+            it.remove(KEY_ANALYSIS)
             if (it[KEY_ANNOUNCEMENT_SCOPE] == AnnouncementNotificationScope.SELECTED.name) {
                 it.remove(KEY_ANNOUNCEMENT_SCOPE)
             }
@@ -290,6 +304,7 @@ class SettingsRepository(
         private val KEY_AUDIO_BOOST = intPreferencesKey("default_audio_boost_percent")
         private val KEY_ANNOUNCEMENT_NOTIFS_ENABLED = booleanPreferencesKey("announcement_notifs_enabled")
         private val KEY_ANNOUNCEMENT_INTERVAL_MIN = longPreferencesKey("announcement_interval_min")
+        private val KEY_ANALYSIS = stringPreferencesKey("announcement_analysis")
         private val KEY_CHECKS = stringPreferencesKey("recent_announcement_checks")
         private val KEY_SELECTED_COURSES = stringSetPreferencesKey("announcement_course_ids")
         private val KEY_ANNOUNCEMENT_SCOPE = stringPreferencesKey("announcement_scope")

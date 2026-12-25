@@ -508,3 +508,7 @@ Track reply activity, stale details, the read position and alert version per dis
 ## Background news checks
 
 Every scheduled check reads the latest discussion page for each scoped news forum even when metadata is unchanged. Pages are ordered by latest activity. Read at most three pages per forum per pass and resume long scans. Save data and sync markers together. Pending unread activities are delivered by discussion ID with version-specific acknowledgements, even after a previous fetch failed.
+
+## Metadata comparison
+
+Read optional istracked and unreadpostscount from the existing forum batch. Compare discussion totals and tracked unread counts to the previous sample without influencing actual alerts. Score successful REST checks, excluding failed runs, HTML fallback and incomplete pagination. Estimate saved discussion-page requests with one shared batch counted per comparable run. Changes are net visible count increases, so simultaneous deletion and addition can cancel out.
