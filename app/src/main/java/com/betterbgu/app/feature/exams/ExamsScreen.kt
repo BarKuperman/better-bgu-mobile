@@ -64,6 +64,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -104,7 +105,9 @@ import com.betterbgu.app.ui.theme.StudyCardShape
 import com.betterbgu.app.ui.theme.StudyTab
 import com.betterbgu.app.ui.theme.StudyTabs
 import com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets
+import com.betterbgu.app.ui.theme.formatLastUpdated
 import com.betterbgu.app.ui.theme.rememberCourseAccent
+import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
 
@@ -167,18 +170,33 @@ fun ExamsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showExportCalendarSheet by rememberSaveable { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
 
     LaunchedEffect(uiState.isInitialLoading, uiState.hasGezerId) {
-        if (!uiState.isInitialLoading && uiState.hasGezerId) {
-            viewModel.onScreenVisible()
+        if (!uiState.isInitialLoading) {
+            if (uiState.hasGezerId) {
+                viewModel.onScreenVisible()
+            } else {
+                viewModel.onGezerDisconnected()
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.lastSyncedAtMs) {
+        nowMs = System.currentTimeMillis()
+        if (uiState.lastSyncedAtMs <= 0L) return@LaunchedEffect
+        while (true) {
+            delay(60_000L)
+            nowMs = System.currentTimeMillis()
         }
     }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                nowMs = System.currentTimeMillis()
                 viewModel.refreshClock()
             }
         }
@@ -199,11 +217,24 @@ fun ExamsScreen(
                         .padding(start = 20.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Gezer",
-                        style = MaterialTheme.typography.headlineLarge,
+                    Column(
                         modifier = Modifier.weight(1f),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Gezer",
+                            style = MaterialTheme.typography.headlineLarge,
+                        )
+                        if (!uiState.isInitialLoading && uiState.hasGezerId && uiState.lastSyncedAtMs > 0L) {
+                            Text(
+                                text = "Updated ${formatLastUpdated(uiState.lastSyncedAtMs, nowMs)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     if (uiState.hasGezerId && uiState.upcomingMoedOptions.isNotEmpty()) {
                         IconButton(onClick = { showExportCalendarSheet = true }) {
                             Icon(

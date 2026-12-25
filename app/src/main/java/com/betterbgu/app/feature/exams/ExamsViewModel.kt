@@ -94,6 +94,7 @@ private data class ExamsLocalControls(
     val errorMessage: String? = null,
     val needsCredentialUpdate: Boolean = false,
     val todayEpochDay: Long = GezerExamRules.todayEpochDay(),
+    val lastSessionSyncedAtMs: Long = 0L,
 )
 
 class ExamsViewModel(
@@ -228,7 +229,11 @@ class ExamsViewModel(
             gradeCourseGroups = gradeCourseCards,
             semesterSummary = summary,
             todayEpochDay = ctrl.todayEpochDay,
-            lastSyncedAtMs = exams.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            lastSyncedAtMs = GezerExamRules.resolveLastSyncedAtMs(
+                hasGezerId = hasGezerId,
+                exams = exams,
+                sessionSyncedAtMs = ctrl.lastSessionSyncedAtMs,
+            ),
             errorMessage = ctrl.errorMessage,
             needsCredentialUpdate = ctrl.needsCredentialUpdate,
             snackbarEvent = snackbar,
@@ -251,6 +256,13 @@ class ExamsViewModel(
             if (isStale) {
                 refresh()
             }
+        }
+    }
+
+    fun onGezerDisconnected() {
+        hasAutoSyncedOnEnter = false
+        if (controls.value.lastSessionSyncedAtMs != 0L) {
+            controls.update { it.copy(lastSessionSyncedAtMs = 0L) }
         }
     }
 
@@ -322,7 +334,13 @@ class ExamsViewModel(
             result.fold(
                 onSuccess = { count ->
                     hasAutoSyncedOnEnter = true
-                    controls.update { it.copy(isConnectingId = false, idInputError = null) }
+                    controls.update {
+                        it.copy(
+                            isConnectingId = false,
+                            idInputError = null,
+                            lastSessionSyncedAtMs = System.currentTimeMillis(),
+                        )
+                    }
                     snackbarEvent.value = AppSnackbarEvent(
                         message = if (count > 0) "Loaded $count exam records" else "Connected to BGU Gezer",
                     )
@@ -348,7 +366,12 @@ class ExamsViewModel(
             result.fold(
                 onSuccess = {
                     hasAutoSyncedOnEnter = true
-                    controls.update { it.copy(isRefreshing = false) }
+                    controls.update {
+                        it.copy(
+                            isRefreshing = false,
+                            lastSessionSyncedAtMs = System.currentTimeMillis(),
+                        )
+                    }
                 },
                 onFailure = { error ->
                     val authErr = error as? GezerAuthException

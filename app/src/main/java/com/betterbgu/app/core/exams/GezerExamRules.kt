@@ -480,6 +480,16 @@ object GezerExamRules {
         return columns
     }
 
+    fun resolveLastSyncedAtMs(
+        hasGezerId: Boolean,
+        exams: List<ExamRecordEntity>,
+        sessionSyncedAtMs: Long,
+    ): Long {
+        if (!hasGezerId) return 0L
+        val persistedMax = exams.maxOfOrNull { it.lastSyncedAt } ?: 0L
+        return maxOf(persistedMax, sessionSyncedAtMs.coerceAtLeast(0L))
+    }
+
     private fun shortSha256Hex(input: String, length: Int): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         val sb = StringBuilder(length)

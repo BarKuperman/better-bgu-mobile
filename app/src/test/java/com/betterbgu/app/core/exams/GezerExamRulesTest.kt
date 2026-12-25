@@ -268,4 +268,16 @@ class GezerExamRulesTest {
         assertEquals(1, single.size)
         assertEquals(courses, single[0])
     }
+
+    @Test
+    fun `resolveLastSyncedAtMs combines persisted and session timestamps and resets when disconnected`() {
+        val older = sampleExam(id = "e1").copy(lastSyncedAt = 1_000L)
+        val newer = sampleExam(id = "e2").copy(lastSyncedAt = 5_000L)
+
+        assertEquals(0L, GezerExamRules.resolveLastSyncedAtMs(false, listOf(older, newer), 9_000L))
+        assertEquals(5_000L, GezerExamRules.resolveLastSyncedAtMs(true, listOf(older, newer), 0L))
+        assertEquals(9_000L, GezerExamRules.resolveLastSyncedAtMs(true, emptyList(), 9_000L))
+        assertEquals(9_000L, GezerExamRules.resolveLastSyncedAtMs(true, listOf(older, newer), 9_000L))
+        assertEquals(0L, GezerExamRules.resolveLastSyncedAtMs(true, emptyList(), -10L))
+    }
 }
