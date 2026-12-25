@@ -3,6 +3,7 @@ package com.betterbgu.app.core.exams
 import androidx.room.withTransaction
 import com.betterbgu.app.core.database.AppDatabase
 import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.error.runCatchingCancellable
 import com.betterbgu.app.core.network.gezer.GezerClient
 import com.betterbgu.app.core.network.gezer.ParsedGezerSemester
 import com.betterbgu.app.core.security.CredentialProvider
@@ -30,11 +31,11 @@ class GezerRepository(
         candidateId: String,
         includeHistory: Boolean = true,
     ): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val trimmedId = candidateId.trim()
             val recentSemesters = gezerClient.verifyIdAndFetchRecent(trimmedId)
             val historicalSemesters = if (includeHistory) {
-                runCatching {
+                runCatchingCancellable {
                     gezerClient.fetchHistoricalExams(baseSemesterOrder = recentSemesters.size)
                 }.getOrDefault(emptyList())
             } else {
@@ -49,7 +50,7 @@ class GezerRepository(
     }
 
     suspend fun syncExams(includeHistory: Boolean = true): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val semesters = gezerClient.fetchAllExams(includeHistory = includeHistory)
             persistSemestersTransactional(semesters)
         }

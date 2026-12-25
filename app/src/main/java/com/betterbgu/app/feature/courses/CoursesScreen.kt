@@ -46,6 +46,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import com.betterbgu.app.ui.theme.AppErrorBanner
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -194,23 +196,21 @@ internal fun CoursesContent(
                         UpdateCard(updates, updateState)
                     }
                 }
-                state.errorMessage?.let { message ->
-                    item("error", span = { GridItemSpan(maxLineSpan) }) {
-                        Surface(
-                            shape = StudyCardShape,
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.padding(bottom = 12.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                BidiText(
-                                    text = message,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f).padding(14.dp),
-                                )
-                                IconButton(onClick = onDismissError) {
-                                    Icon(Icons.Outlined.Clear, contentDescription = "Dismiss error")
-                                }
-                            }
+                val showFullEmptyError = !state.isInitialLoading &&
+                    !state.isRefreshing &&
+                    state.courses.isEmpty() &&
+                    state.searchQuery.isBlank() &&
+                    state.error != null
+
+                if (!showFullEmptyError) {
+                    state.error?.let { err ->
+                        item("error", span = { GridItemSpan(maxLineSpan) }) {
+                            AppErrorBanner(
+                                error = err,
+                                onRetry = refresh,
+                                onDismiss = onDismissError,
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
                         }
                     }
                 }
@@ -234,16 +234,23 @@ internal fun CoursesContent(
                 if (!state.isInitialLoading && !state.isRefreshing && state.courses.isEmpty()) {
                     item("empty", span = { GridItemSpan(maxLineSpan) }) {
                         val noMatch = state.searchQuery.isNotBlank()
-                        Column(
-                            Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                if (noMatch) "No matches in this tab" else "No courses in this tab",
-                                style = MaterialTheme.typography.titleMedium,
+                        if (showFullEmptyError) {
+                            AppErrorState(
+                                error = state.error!!,
+                                onRetry = refresh,
                             )
-                            TextButton(onClick = { if (noMatch) onSearch("") else refresh() }) {
-                                Text(if (noMatch) "Clear search" else "Refresh courses")
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    if (noMatch) "No matches in this tab" else "No courses in this tab",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                TextButton(onClick = { if (noMatch) onSearch("") else refresh() }) {
+                                    Text(if (noMatch) "Clear search" else "Refresh courses")
+                                }
                             }
                         }
                     }

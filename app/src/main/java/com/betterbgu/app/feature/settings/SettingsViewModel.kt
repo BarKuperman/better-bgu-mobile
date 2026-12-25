@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.ApiErrorLogEntity
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.download.DownloadCoordinator
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.exams.GezerRepository
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.MoodleAuthManager
@@ -361,8 +363,10 @@ class SettingsViewModel(
                     passwordUpdateState.update {
                         it.copy(
                             isUpdating = false,
-                            error = error.message?.takeIf { msg -> msg.isNotBlank() }
-                                ?: "Could not verify your new password with BGU Moodle.",
+                            error = AppErrorMapper.message(
+                                throwable = error,
+                                fallback = "Could not verify your new password with BGU Moodle.",
+                            ),
                         )
                     }
                 },
@@ -399,8 +403,11 @@ class SettingsViewModel(
                     gezerIdUpdateState.update {
                         it.copy(
                             isUpdating = false,
-                            error = error.message?.takeIf { msg -> msg.isNotBlank() }
-                                ?: "Could not verify your ID with Gezer.",
+                            error = AppErrorMapper.message(
+                                throwable = error,
+                                fallback = "Could not verify your ID with Gezer.",
+                                source = ErrorSource.GEZER,
+                            ),
                         )
                     }
                 },
@@ -417,8 +424,11 @@ class SettingsViewModel(
                 }
                 .onFailure { error ->
                     snackbarEvent.value = AppSnackbarEvent(
-                        message = error.message?.takeIf { it.isNotBlank() }
-                            ?: "Could not clear cached exam data.",
+                        message = AppErrorMapper.message(
+                            throwable = error,
+                            fallback = "Could not clear cached exam data.",
+                            source = ErrorSource.GEZER,
+                        ),
                     )
                 }
         }
@@ -433,8 +443,11 @@ class SettingsViewModel(
             val result = signOutCoordinator.signOut()
             result.onFailure { error ->
                 snackbarEvent.value = AppSnackbarEvent(
-                    message = error.message?.takeIf { it.isNotBlank() }
-                        ?: "Could not finish clearing offline data. Please try again.",
+                    message = AppErrorMapper.message(
+                        throwable = error,
+                        fallback = "Could not finish clearing offline data. Please try again.",
+                        source = ErrorSource.GENERIC,
+                    ),
                 )
             }
         }

@@ -23,7 +23,8 @@ class MoodleRestException(
     val responseSnippet: String? = null,
     val isWafOrRateLimit: Boolean = false,
     val isCooldownShortCircuit: Boolean = false,
-) : IOException(message)
+    cause: Throwable? = null,
+) : IOException(message, cause)
 
 /**
  * High-efficiency Moodle Mobile REST API client (`login/token.php` + `webservice/rest/server.php`).
@@ -154,6 +155,7 @@ class MoodleMobileClient(
                         httpStatus = null,
                         errorCode = "network_error",
                         message = e.message ?: "Network error requesting mobile token",
+                        cause = e,
                     )
                 }
             }
@@ -366,6 +368,7 @@ class MoodleMobileClient(
                     httpStatus = null,
                     errorCode = "network_error",
                     message = e.message ?: "Network error loading page content",
+                    cause = e,
                 )
             }
         }
@@ -796,6 +799,7 @@ class MoodleMobileClient(
                         httpStatus = null,
                         errorCode = "network_error",
                         message = e.message ?: "Network error calling $wsFunction",
+                        cause = e,
                     )
                 }
             }

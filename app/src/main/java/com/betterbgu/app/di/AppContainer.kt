@@ -89,6 +89,7 @@ class AppContainer(context: Context) {
             httpClient = gezerHttpClient,
             cookieJar = gezerCookieJar,
             credentialProvider = credentialStore,
+            errorSink = apiErrorLogger,
         )
     }
 
@@ -189,6 +190,7 @@ class AppContainer(context: Context) {
             httpClient = httpClient,
             authManager = authManager,
             mobileClient = mobileClient,
+            errorSink = apiErrorLogger,
         )
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import com.betterbgu.app.ui.theme.AppErrorBanner
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -199,29 +200,11 @@ fun CourseHubScreen(
                     ) {
                         if (!uiState.errorMessage.isNullOrBlank()) {
                             item(key = "error") {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = StudyCardShape,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        BidiText(
-                                            text = uiState.errorMessage.orEmpty(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextButton(onClick = viewModel::dismissError) {
-                                            Text("Dismiss")
-                                        }
-                                    }
-                                }
+                                AppErrorBanner(
+                                    message = uiState.errorMessage.orEmpty(),
+                                    onRetry = viewModel::refreshEverything,
+                                    onDismiss = viewModel::dismissError,
+                                )
                             }
                         }
 

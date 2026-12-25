@@ -101,6 +101,8 @@ import com.betterbgu.app.feature.coursehub.CourseSidebar
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.AnimatedDetailPane
 import com.betterbgu.app.ui.theme.AppMotion
+import com.betterbgu.app.ui.theme.AppErrorBanner
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
@@ -457,31 +459,24 @@ fun CourseVideosScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    if (!uiState.errorMessage.isNullOrBlank()) {
+                                    val showFullEmptyError = !uiState.isInitialLoading &&
+                                        !uiState.isRefreshing &&
+                                        uiState.lectures.isEmpty() &&
+                                        uiState.searchQuery.isBlank() &&
+                                        !uiState.errorMessage.isNullOrBlank()
+
+                                    if (!showFullEmptyError && !uiState.errorMessage.isNullOrBlank()) {
                                         item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                                shape = RoundedCornerShape(12.dp),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Text(
-                                                        text = uiState.errorMessage.orEmpty(),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    IconButton(
-                                                        onClick = videosVm::dismissError,
-                                                        modifier = Modifier.size(28.dp),
-                                                    ) {
-                                                        Icon(Icons.Outlined.Clear, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-                                                    }
-                                                }
-                                            }
+                                            AppErrorBanner(
+                                                message = uiState.errorMessage.orEmpty(),
+                                                tone = if (uiState.lectures.isNotEmpty()) {
+                                                    com.betterbgu.app.core.error.AppErrorTone.WARNING
+                                                } else {
+                                                    com.betterbgu.app.core.error.AppErrorTone.ERROR
+                                                },
+                                                onRetry = videosVm::refresh,
+                                                onDismiss = videosVm::dismissError,
+                                            )
                                         }
                                     }
 
@@ -498,7 +493,14 @@ fun CourseVideosScreen(
                                         )
                                     }
 
-                                    if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing && uiState.loadingMorePages == null) {
+                                    if (showFullEmptyError) {
+                                        item(key = "empty_error", span = { GridItemSpan(maxLineSpan) }) {
+                                            AppErrorState(
+                                                message = uiState.errorMessage.orEmpty(),
+                                                onRetry = videosVm::refresh,
+                                            )
+                                        }
+                                    } else if (!uiState.isInitialLoading && uiState.lectures.isEmpty() && !uiState.isRefreshing && uiState.loadingMorePages == null) {
                                         item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                                             Box(
                                                 modifier = Modifier
@@ -549,6 +551,9 @@ fun CourseVideosScreen(
                                                 onDownloadClick = { videosVm.requestDownloadSingle(row.lecture) },
                                                 onToggleWatched = { videosVm.toggleWatched(row) },
                                                 onToggleWatchlist = { videosVm.toggleWatchlist(row) },
+                                                onRetryDownload = {
+                                                    row.failedDownload?.let { videosVm.retryFailedDownload(it) }
+                                                },
                                                 onExportClick = {
                                                     row.completedPrimary?.let { videosVm.exportCompletedDownload(it) }
                                                 },
@@ -1310,6 +1315,7 @@ private fun LectureVideoCard(
     onDownloadClick: () -> Unit,
     onToggleWatched: () -> Unit,
     onToggleWatchlist: () -> Unit,
+    onRetryDownload: () -> Unit,
     onExportClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1520,6 +1526,30 @@ private fun LectureVideoCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                } ?: row.failedDownload?.let { failed ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        BidiText(
+                            text = failed.errorMessage?.takeIf { it.isNotBlank() } ?: "Download failed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onRetryDownload,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = "Retry",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }

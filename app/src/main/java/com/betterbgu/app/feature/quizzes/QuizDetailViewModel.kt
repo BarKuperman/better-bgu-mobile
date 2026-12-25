@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.calendar.CalendarExportHelper
 import com.betterbgu.app.core.database.QuizEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.notifications.AttachmentOpener
 import com.betterbgu.app.core.repository.MoodleRepository
@@ -22,7 +25,7 @@ data class QuizDetailUiState(
     val quiz: QuizEntity? = null,
     val cachedAttemptIds: Set<Long> = emptySet(),
     val isRefreshing: Boolean = false,
-    val loadError: String? = null,
+    val loadError: AppError? = null,
     val openingAttachmentUrl: String? = null,
     val snackbarEvent: AppSnackbarEvent? = null,
 )
@@ -36,7 +39,7 @@ class QuizDetailViewModel(
 
     private data class MutableUi(
         val isRefreshing: Boolean = false,
-        val loadError: String? = null,
+        val loadError: AppError? = null,
         val openingAttachmentUrl: String? = null,
         val snackbarEvent: AppSnackbarEvent? = null,
     )
@@ -75,12 +78,17 @@ class QuizDetailViewModel(
                     _ui.update { it.copy(isRefreshing = false, loadError = null) }
                 }
                 .onFailure { err ->
-                    val msg = err.message ?: "Failed to refresh quiz status"
+                    val hasCached = uiState.value.quiz != null
+                    val mapped = AppErrorMapper.from(
+                        throwable = err,
+                        fallback = "Could not refresh quiz status.",
+                        hasCachedData = hasCached,
+                    )
                     _ui.update {
                         it.copy(
                             isRefreshing = false,
-                            loadError = if (uiState.value.quiz == null) msg else null,
-                            snackbarEvent = if (uiState.value.quiz != null) AppSnackbarEvent(msg) else null,
+                            loadError = if (hasCached) null else mapped,
+                            snackbarEvent = if (hasCached) AppSnackbarEvent(mapped.message) else null,
                         )
                     }
                 }
@@ -96,7 +104,15 @@ class QuizDetailViewModel(
                 attachment = attachment,
             ).onFailure { err ->
                 _ui.update {
-                    it.copy(snackbarEvent = AppSnackbarEvent(err.message ?: "Failed to open attachment"))
+                    it.copy(
+                        snackbarEvent = AppSnackbarEvent(
+                            AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not open attachment.",
+                                source = ErrorSource.FILE,
+                            ),
+                        ),
+                    )
                 }
             }
             _ui.update { it.copy(openingAttachmentUrl = null) }
@@ -132,7 +148,15 @@ class QuizDetailViewModel(
             quiz = current,
         ).onFailure { err ->
             _ui.update {
-                it.copy(snackbarEvent = AppSnackbarEvent(err.message ?: "Could not open calendar app"))
+                it.copy(
+                    snackbarEvent = AppSnackbarEvent(
+                        AppErrorMapper.message(
+                            throwable = err,
+                            fallback = "Could not open calendar app.",
+                            source = ErrorSource.CALENDAR,
+                        ),
+                    ),
+                )
             }
         }
     }

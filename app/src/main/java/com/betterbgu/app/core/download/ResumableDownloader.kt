@@ -114,14 +114,14 @@ class ResumableDownloader(
                     }
 
                     if (code != 200 && code != 206) {
-                        throw IOException("Download failed with HTTP $code for $url")
+                        throw IOException("Download failed (HTTP $code)")
                     }
 
                     detectInvalidContentTypeReason(response.header("Content-Type"))?.let { reason ->
                         throw InvalidVideoPayloadException(reason)
                     }
 
-                    val body = response.body ?: throw IOException("Empty response body for $url")
+                    val body = response.body ?: throw IOException("Server returned an empty response")
                     val contentLength = body.contentLength()
 
                     val appendMode: Boolean
@@ -285,7 +285,7 @@ class ResumableDownloader(
                 throw ce
             }
         }
-        outcome ?: throw IOException("Download did not complete for $url")
+        outcome ?: throw IOException("Download did not complete")
     }
 
     fun cleanupFiles(vararg files: File) {

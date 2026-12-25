@@ -1433,12 +1433,12 @@ internal fun StorageSettingsSection(
                     SettingsNeutralIconBadge(icon = Icons.Outlined.BugReport)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "REST API Error Logs",
+                            text = "Error Logs",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
-                            text = "Inspect failed Moodle API requests",
+                            text = "Inspect sanitized Moodle, Gezer & playback errors",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

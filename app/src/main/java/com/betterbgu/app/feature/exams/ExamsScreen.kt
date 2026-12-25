@@ -94,11 +94,13 @@ import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.exams.ExamMoedOption
 import com.betterbgu.app.core.exams.GezerExamRules
 import com.betterbgu.app.core.exams.SemesterGradeSummary
+import com.betterbgu.app.ui.theme.AppErrorBanner
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.GezerIcons
+import com.betterbgu.app.ui.theme.InlineFormError
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.StudyCardShape
@@ -452,20 +454,7 @@ private fun GezerIdOnboardingContent(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    BidiText(
-                        text = errorMessage.orEmpty(),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
+            InlineFormError(message = errorMessage)
 
             Button(
                 onClick = {
@@ -540,38 +529,16 @@ private fun ExamsRtlTabListContent(
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (!uiState.errorMessage.isNullOrBlank()) {
+        uiState.error?.let { err ->
             item(key = "gezer_error") {
-                Surface(
-                    shape = StudyCardShape,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            BidiText(
-                                text = uiState.errorMessage,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(onClick = onDismissError) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Clear,
-                                    contentDescription = "סגור שגיאה",
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                            }
-                        }
-                        if (uiState.needsCredentialUpdate) {
-                            OutlinedButton(onClick = onOpenSettings) {
-                                Text("עדכון ת.ז. או סיסמה")
-                            }
-                        }
-                    }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    AppErrorBanner(
+                        error = err,
+                        onRetry = onRefresh,
+                        actionLabel = if (uiState.needsCredentialUpdate) "Update credentials" else null,
+                        onAction = if (uiState.needsCredentialUpdate) onOpenSettings else null,
+                        onDismiss = onDismissError,
+                    )
                 }
             }
         }

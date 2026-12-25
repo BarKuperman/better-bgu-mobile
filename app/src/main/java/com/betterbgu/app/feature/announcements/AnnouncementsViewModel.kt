@@ -102,7 +102,11 @@ class AnnouncementsViewModel(
             isRefreshing.value = true
             errorMessage.value = null
             repository.refreshCourseAnnouncements(courseId, isBackgroundSync = false).onFailure { err ->
-                errorMessage.value = err.message ?: "Offline — showing cached announcements"
+                errorMessage.value = com.betterbgu.app.core.error.AppErrorMapper.message(
+                    throwable = err,
+                    fallback = "Could not refresh announcements.",
+                    hasCachedData = uiState.value.announcements.isNotEmpty(),
+                )
             }
             isRefreshing.value = false
         }

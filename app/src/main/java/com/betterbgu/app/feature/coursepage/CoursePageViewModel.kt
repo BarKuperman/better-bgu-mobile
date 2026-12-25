@@ -380,7 +380,11 @@ class CoursePageViewModel(
                         it.copy(
                             isRefreshing = false,
                             hasAttemptedSyncInSession = true,
-                            errorMessage = err.message ?: "Failed to load course page",
+                            errorMessage = com.betterbgu.app.core.error.AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not load course page.",
+                                hasCachedData = uiState.value.sections.isNotEmpty(),
+                            ),
                         )
                     }
                 },
@@ -457,7 +461,13 @@ class CoursePageViewModel(
                     onSuccess = { it },
                     onFailure = { err ->
                         interaction.update {
-                            it.copy(snackbarMessage = err.message ?: "Failed to download ${file.filename}")
+                            it.copy(
+                                snackbarMessage = com.betterbgu.app.core.error.AppErrorMapper.message(
+                                    throwable = err,
+                                    fallback = "Could not download ${file.filename}.",
+                                    source = com.betterbgu.app.core.error.ErrorSource.FILE,
+                                ),
+                            )
                         }
                         return@launch
                     },
@@ -466,7 +476,13 @@ class CoursePageViewModel(
 
             courseFileManager.openLocalFile(activityContext, readyFile).onFailure { err ->
                 interaction.update {
-                    it.copy(snackbarMessage = err.message ?: "Could not open ${readyFile.filename}")
+                    it.copy(
+                        snackbarMessage = com.betterbgu.app.core.error.AppErrorMapper.message(
+                            throwable = err,
+                            fallback = "Could not open ${readyFile.filename}.",
+                            source = com.betterbgu.app.core.error.ErrorSource.FILE,
+                        ),
+                    )
                 }
             }
         }

@@ -279,9 +279,14 @@ private fun AuthenticatedNavHost(
             if (!syncingCourses.add(id)) return@handler true
             try {
                 Toast.makeText(context, "Checking course files…", Toast.LENGTH_SHORT).show()
-                if (appContainer.repository.refreshCourseFiles(id).isFailure) {
+                val syncResult = appContainer.repository.refreshCourseFiles(id)
+                if (syncResult.isFailure) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    Toast.makeText(context, "Could not sync course files. Try again.", Toast.LENGTH_SHORT).show()
+                    val msg = com.betterbgu.app.core.error.AppErrorMapper.message(
+                        throwable = syncResult.exceptionOrNull(),
+                        fallback = "Could not sync course files. Try again.",
+                    )
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     return@handler true
                 }
             } finally {
@@ -327,14 +332,24 @@ private suspend fun CourseFileManager.openResource(
         file
     } else {
         Toast.makeText(context, "Downloading file…", Toast.LENGTH_SHORT).show()
-        downloadFile(file).getOrElse {
-            Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
+        downloadFile(file).getOrElse { err ->
+            val msg = com.betterbgu.app.core.error.AppErrorMapper.message(
+                throwable = err,
+                fallback = "Could not download file.",
+                source = com.betterbgu.app.core.error.ErrorSource.FILE,
+            )
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             return
         }
     }
     if (stillOnSource()) {
-        openLocalFile(context, ready).onFailure {
-            Toast.makeText(context, "Saved offline, but could not open file", Toast.LENGTH_LONG).show()
+        openLocalFile(context, ready).onFailure { err ->
+            val msg = com.betterbgu.app.core.error.AppErrorMapper.message(
+                throwable = err,
+                fallback = "Saved offline, but could not open file.",
+                source = com.betterbgu.app.core.error.ErrorSource.FILE,
+            )
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
         }
     }
 }

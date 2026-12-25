@@ -8,6 +8,8 @@ import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.database.DownloadEntity
 import com.betterbgu.app.core.download.DownloadCoordinator
 import com.betterbgu.app.core.download.MediaStoreExporter
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.files.CourseFileManager
 import com.betterbgu.app.core.repository.MoodleRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,7 +152,11 @@ class DownloadsViewModel(
                     snackbarMessage.value = "Exported to ${exported.displayPath}"
                 },
                 onFailure = { err ->
-                    snackbarMessage.value = "Export failed: ${err.message}"
+                    snackbarMessage.value = AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not export video.",
+                        source = ErrorSource.FILE,
+                    )
                 },
             )
         }
@@ -168,7 +174,11 @@ class DownloadsViewModel(
         activeFileSheetId.value = null
         viewModelScope.launch {
             courseFileManager.openLocalFile(activityContext, file).onFailure { err ->
-                snackbarMessage.value = err.message ?: "Could not open file"
+                snackbarMessage.value = AppErrorMapper.message(
+                    throwable = err,
+                    fallback = "Could not open file.",
+                    source = ErrorSource.FILE,
+                )
             }
         }
     }
@@ -177,7 +187,11 @@ class DownloadsViewModel(
         activeFileSheetId.value = null
         viewModelScope.launch {
             courseFileManager.shareLocalFile(activityContext, file).onFailure { err ->
-                snackbarMessage.value = err.message ?: "Could not share file"
+                snackbarMessage.value = AppErrorMapper.message(
+                    throwable = err,
+                    fallback = "Could not share file.",
+                    source = ErrorSource.FILE,
+                )
             }
         }
     }
@@ -187,7 +201,13 @@ class DownloadsViewModel(
         viewModelScope.launch {
             courseFileManager.exportToDownloads(file).fold(
                 onSuccess = { exported -> snackbarMessage.value = "Saved to ${exported.displayPath}" },
-                onFailure = { err -> snackbarMessage.value = "Save failed: ${err.message}" },
+                onFailure = { err ->
+                    snackbarMessage.value = AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not save file to Downloads.",
+                        source = ErrorSource.FILE,
+                    )
+                },
             )
         }
     }

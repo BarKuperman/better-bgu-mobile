@@ -7,6 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.calendar.CalendarExportHelper
 import com.betterbgu.app.core.database.AssignmentEntity
 import com.betterbgu.app.core.database.QuizEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorKind
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.AppErrorTone
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
@@ -68,7 +73,7 @@ data class AcademicOverviewUiState(
     val onlyActiveCourses: Boolean = false,
     val deadlinesLastSyncedMs: Long = 0L,
     val isRefreshingDeadlines: Boolean = false,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val snackbarEvent: AppSnackbarEvent? = null,
 ) {
     val totalDeadlinesCount: Int get() = overdue.size + dueSoon.size + upcoming.size + completed.size
@@ -90,7 +95,7 @@ class AcademicOverviewViewModel(
         val selectedDate: LocalDate? = null,
         val weekOffset: Int = 0,
         val isRefreshingDeadlines: Boolean = false,
-        val errorMessage: String? = null,
+        val error: AppError? = null,
         val snackbarEvent: AppSnackbarEvent? = null,
     )
 
@@ -312,7 +317,7 @@ class AcademicOverviewViewModel(
             onlyActiveCourses = ui.onlyActiveCourses,
             deadlinesLastSyncedMs = lastSynced,
             isRefreshingDeadlines = ui.isRefreshingDeadlines,
-            errorMessage = ui.errorMessage,
+            error = ui.error,
             snackbarEvent = ui.snackbarEvent,
         )
     }.stateIn(
@@ -397,10 +402,23 @@ class AcademicOverviewViewModel(
     fun refreshDeadlines() {
         if (_ui.value.isRefreshingDeadlines) return
         viewModelScope.launch {
-            _ui.update { it.copy(isRefreshingDeadlines = true, errorMessage = null) }
+            _ui.update { it.copy(isRefreshingDeadlines = true, error = null) }
             var allCourses = repository.observeCourses(CourseClassification.ALL).first()
             if (allCourses.isEmpty()) {
-                repository.refreshCourses(CourseClassification.IN_PROGRESS)
+                val courseRefresh = repository.refreshCourses(CourseClassification.IN_PROGRESS)
+                if (courseRefresh.isFailure) {
+                    _ui.update {
+                        it.copy(
+                            isRefreshingDeadlines = false,
+                            error = AppErrorMapper.from(
+                                throwable = courseRefresh.exceptionOrNull(),
+                                fallback = "Could not load your courses to check deadlines.",
+                                hasCachedData = uiState.value.totalDeadlinesCount > 0,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
                 allCourses = repository.observeCourses(CourseClassification.ALL).first()
             }
             val activeIds = allCourses
@@ -411,7 +429,11 @@ class AcademicOverviewViewModel(
                 _ui.update {
                     it.copy(
                         isRefreshingDeadlines = false,
-                        errorMessage = "No courses found to check for deadlines.",
+                        error = AppError(
+                            kind = AppErrorKind.UNKNOWN,
+                            message = "No courses found to check for deadlines.",
+                            tone = AppErrorTone.WARNING,
+                        ),
                     )
                 }
                 return@launch
@@ -426,7 +448,11 @@ class AcademicOverviewViewModel(
                 _ui.update {
                     it.copy(
                         isRefreshingDeadlines = false,
-                        errorMessage = err?.message ?: "Failed to refresh deadlines",
+                        error = AppErrorMapper.from(
+                            throwable = err,
+                            fallback = "Could not refresh deadlines.",
+                            hasCachedData = uiState.value.totalDeadlinesCount > 0,
+                        ),
                     )
                 }
                 return@launch
@@ -440,7 +466,11 @@ class AcademicOverviewViewModel(
                 _ui.update {
                     it.copy(
                         isRefreshingDeadlines = false,
-                        errorMessage = "Some deadlines could not be refreshed. Cached items were kept.",
+                        error = AppError(
+                            kind = AppErrorKind.INCOMPLETE_DATA,
+                            message = "Some deadlines could not be refreshed. Cached items were kept.",
+                            tone = AppErrorTone.WARNING,
+                        ),
                     )
                 }
                 return@launch
@@ -485,7 +515,13 @@ class AcademicOverviewViewModel(
                 onFailure = { err ->
                     _ui.update {
                         it.copy(
-                            snackbarEvent = AppSnackbarEvent(err.message ?: "Failed to export deadlines"),
+                            snackbarEvent = AppSnackbarEvent(
+                                AppErrorMapper.message(
+                                    throwable = err,
+                                    fallback = "Could not export deadlines to calendar.",
+                                    source = ErrorSource.CALENDAR,
+                                ),
+                            ),
                         )
                     }
                 },
@@ -498,7 +534,7 @@ class AcademicOverviewViewModel(
     }
 
     fun dismissError() {
-        _ui.update { it.copy(errorMessage = null) }
+        _ui.update { it.copy(error = null) }
     }
 
     class Factory(

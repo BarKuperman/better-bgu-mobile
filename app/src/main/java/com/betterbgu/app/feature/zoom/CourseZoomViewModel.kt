@@ -316,11 +316,16 @@ class CourseZoomViewModel(
                     }
                 },
                 onFailure = { err ->
+                    val hasCached = uiState.value.scheduledGroups.isNotEmpty() || uiState.value.directLinks.isNotEmpty()
                     localUi.update {
                         it.copy(
                             isRefreshing = false,
                             hasAttemptedSyncInSession = true,
-                            errorMessage = err.message ?: "Failed to load Zoom links",
+                            errorMessage = com.betterbgu.app.core.error.AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not load Zoom links.",
+                                hasCachedData = hasCached,
+                            ),
                         )
                     }
                 },

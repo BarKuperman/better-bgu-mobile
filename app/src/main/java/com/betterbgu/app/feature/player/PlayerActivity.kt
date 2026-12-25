@@ -35,11 +35,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -60,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -74,7 +81,11 @@ import com.betterbgu.app.BetterBguApplication
 import com.betterbgu.app.R
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
 import com.betterbgu.app.ui.theme.BetterBguTheme
+import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.defaultErrorTitle
+import com.betterbgu.app.ui.theme.errorIconFor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -130,6 +141,17 @@ class PlayerActivity : ComponentActivity() {
             scope = lifecycleScope,
             onProgressTickForPersistence = { positionMs, durationMs ->
                 viewModel.saveWatchProgress(positionMs, durationMs)
+            },
+            onPlaybackError = { playbackErr ->
+                lifecycleScope.launch {
+                    appContainer.apiErrorLogger.record(
+                        endpoint = "player/exoplayer",
+                        httpStatus = null,
+                        errorCode = playbackErr.errorCodeName,
+                        errorMessage = playbackErr.message ?: playbackErr.errorCodeName,
+                        requestSummary = "lectureId=${intent.getLongExtra(EXTRA_LECTURE_ID, -1L)}",
+                    )
+                }
             },
         )
 
@@ -188,7 +210,11 @@ class PlayerActivity : ComponentActivity() {
                         keyboardOsdToken = keyboardOsdToken,
                         onClearKeyboardOsd = { keyboardOsdText = null },
                         dualStreamController = dualStreamController,
-                        onRetry = viewModel::retry,
+                        onRetry = {
+                            preparedMediaKey = null
+                            dualStreamController.clearPlaybackError()
+                            viewModel.retry()
+                        },
                         onBack = { finish() },
                         onRestartFromZero = {
                             dualStreamController.seekTo(0L)
@@ -548,6 +574,8 @@ private fun PlayerScreenContent(
     ) {
         val totalWidthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
 
+        val activeError = uiState.error ?: snapshot.playbackError
+
         when {
             uiState.isLoading -> {
                 Column(
@@ -564,21 +592,63 @@ private fun PlayerScreenContent(
                 }
             }
 
-            !uiState.errorMessage.isNullOrBlank() -> {
+            activeError != null -> {
                 Column(
                     modifier = Modifier
                         .align(Alignment.Center)
+                        .widthIn(max = 380.dp)
                         .padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.12f),
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = errorIconFor(activeError.kind),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = uiState.errorMessage,
+                        text = defaultErrorTitle(activeError.kind),
                         color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
                     )
-                    Button(onClick = onRetry) {
-                        Text("Retry")
+                    BidiText(
+                        text = activeError.message,
+                        color = Color.White.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        OutlinedButton(onClick = onBack) {
+                            Text("Go Back", color = Color.White)
+                        }
+                        if (activeError.isRetryable) {
+                            Button(onClick = onRetry) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Retry",
+                                    modifier = Modifier.padding(start = 6.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

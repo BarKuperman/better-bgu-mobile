@@ -157,7 +157,11 @@ class AllAnnouncementsViewModel(
             if (selectedTab.value == NotificationsHubTab.WATCHED_FORUMS) {
                 repository.refreshWatchedForumsAndThreads(isBackgroundSync = true)
                     .onFailure { err ->
-                        errorMessage.value = err.message ?: "Offline — showing cached watched forum updates"
+                        errorMessage.value = com.betterbgu.app.core.error.AppErrorMapper.message(
+                            throwable = err,
+                            fallback = "Could not refresh watched forum updates.",
+                            hasCachedData = uiState.value.watchedForumItems.isNotEmpty(),
+                        )
                     }
             } else {
                 repository.refreshMultipleCoursesAnnouncements(
@@ -165,7 +169,11 @@ class AllAnnouncementsViewModel(
                     isBackgroundSync = false,
                     forceAll = forceAll,
                 ).onFailure { err ->
-                    errorMessage.value = err.message ?: "Offline — showing cached announcements"
+                    errorMessage.value = com.betterbgu.app.core.error.AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not refresh announcements.",
+                        hasCachedData = uiState.value.announcements.isNotEmpty(),
+                    )
                 }
             }
             isRefreshing.value = false

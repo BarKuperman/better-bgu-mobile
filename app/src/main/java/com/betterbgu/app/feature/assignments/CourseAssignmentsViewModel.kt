@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.AssignmentEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
@@ -44,7 +46,7 @@ data class CourseAssignmentsUiState(
     val filter: AssignmentFilter = AssignmentFilter.ALL,
     val isRefreshing: Boolean = false,
     val lastSyncedAtMs: Long = 0L,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val snackbarEvent: AppSnackbarEvent? = null,
 )
 
@@ -58,7 +60,7 @@ class CourseAssignmentsViewModel(
     private data class MutableUi(
         val filter: AssignmentFilter = AssignmentFilter.ALL,
         val isRefreshing: Boolean = false,
-        val errorMessage: String? = null,
+        val error: AppError? = null,
         val snackbarEvent: AppSnackbarEvent? = null,
     )
 
@@ -138,7 +140,7 @@ class CourseAssignmentsViewModel(
             filter = ui.filter,
             isRefreshing = ui.isRefreshing,
             lastSyncedAtMs = maxOf(entities.maxOfOrNull { it.lastSyncedAt } ?: 0L, sectionSyncedAt),
-            errorMessage = ui.errorMessage,
+            error = ui.error,
             snackbarEvent = ui.snackbarEvent,
         )
     }.stateIn(
@@ -195,7 +197,7 @@ class CourseAssignmentsViewModel(
     private fun performRefresh(silent: Boolean) {
         if (_ui.value.isRefreshing) return
         viewModelScope.launch {
-            _ui.update { it.copy(isRefreshing = true, errorMessage = null) }
+            _ui.update { it.copy(isRefreshing = true, error = null) }
             val result = repository.refreshCourseAssignments(
                 courseId = courseId,
                 refreshStatuses = true,
@@ -217,10 +219,16 @@ class CourseAssignmentsViewModel(
                     )
                 }
             }.onFailure { err ->
+                val hasCached = (uiState.value.counts[AssignmentFilter.ALL] ?: 0) > 0 ||
+                    (uiState.value.counts[AssignmentFilter.MUTED] ?: 0) > 0
                 _ui.update {
                     it.copy(
                         isRefreshing = false,
-                        errorMessage = err.message ?: "Failed to refresh assignments",
+                        error = AppErrorMapper.from(
+                            throwable = err,
+                            fallback = "Could not refresh assignments.",
+                            hasCachedData = hasCached,
+                        ),
                     )
                 }
             }
@@ -232,7 +240,7 @@ class CourseAssignmentsViewModel(
     }
 
     fun dismissError() {
-        _ui.update { it.copy(errorMessage = null) }
+        _ui.update { it.copy(error = null) }
     }
 
     class Factory(

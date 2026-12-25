@@ -23,6 +23,7 @@ import com.betterbgu.app.core.database.WatchProgressEntity
 import com.betterbgu.app.core.database.WatchlistEntity
 import com.betterbgu.app.core.database.WatchlistVideoItem
 import com.betterbgu.app.core.database.ZoomMeetingEntity
+import com.betterbgu.app.core.error.runCatchingCancellable
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.AnnouncementReply
 import com.betterbgu.app.core.network.CourseClassification
@@ -178,13 +179,13 @@ object AnnouncementDiffRules {
 
     fun parseAttachments(rawJson: String?): List<AnnouncementAttachment> {
         if (rawJson.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<AnnouncementAttachment>>(rawJson) }
+        return runCatchingCancellable { json.decodeFromString<List<AnnouncementAttachment>>(rawJson) }
             .getOrDefault(emptyList())
     }
 
     fun parseReplies(rawJson: String?): List<AnnouncementReply> {
         if (rawJson.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<AnnouncementReply>>(rawJson) }
+        return runCatchingCancellable { json.decodeFromString<List<AnnouncementReply>>(rawJson) }
             .getOrDefault(emptyList())
     }
 }
@@ -400,7 +401,7 @@ class MoodleRepository(
         announcementDao.observeById(discussionId)
 
     suspend fun refreshCourses(classification: CourseClassification): Result<List<CourseEntity>> {
-        return runCatching {
+        return runCatchingCancellable {
             val remote = apiClient.fetchCourses(classification)
             val existingById = courseDao.getAllCoursesOnce().associateBy { it.id }
             val now = System.currentTimeMillis()
@@ -484,7 +485,7 @@ class MoodleRepository(
         incrementalIfCached: Boolean = false,
         onPageProgress: (loadedPages: Int, totalPages: Int) -> Unit = { _, _ -> },
     ): Result<List<LectureEntity>> {
-        return runCatching {
+        return runCatchingCancellable {
             val now = System.currentTimeMillis()
             val existing = lectureDao.getLecturesForCourseOnce(courseId)
             val cachedIds = existing.map { it.id }.toSet()
@@ -521,7 +522,7 @@ class MoodleRepository(
                 )
 
                 val finalSyncedAt = System.currentTimeMillis()
-                return@runCatching if (result.isCompleteCatalog) {
+                return@runCatchingCancellable if (result.isCompleteCatalog) {
                     val entities = result.lectures.mapIndexed { index, lecture ->
                         lecture.toLectureEntity(
                             courseId = courseId,
@@ -611,7 +612,7 @@ class MoodleRepository(
         isBackgroundSync: Boolean = false,
         forum: ParsedForumInfo? = null,
         onSample: ((Long, ForumSample) -> Unit)? = null,
-    ): Result<List<AnnouncementEntity>> = runCatching {
+    ): Result<List<AnnouncementEntity>> = runCatchingCancellable {
         newsLocks.getOrPut(courseId) { Mutex() }.withLock {
             val course = courseDao.getCourseById(courseId)
             val since = getSectionLastSyncedAt(courseId, "announcements")
@@ -675,9 +676,9 @@ class MoodleRepository(
         preFetchedAllForums: Map<Long, List<ParsedForumInfo>>? = null,
         onSample: ((Long, ForumSample) -> Unit)? = null,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
-    ): Result<List<AnnouncementEntity>> = runCatching {
+    ): Result<List<AnnouncementEntity>> = runCatchingCancellable {
         val courses = resolveCoursesForAnnouncementScope(scope, selectedIds)
-        if (courses.isEmpty()) return@runCatching emptyList()
+        if (courses.isEmpty()) return@runCatchingCancellable emptyList()
 
         val courseIds = courses.map { it.id }
         val batchForums: Map<Long, ParsedForumInfo>? = if (preFetchedAllForums != null) {
@@ -740,12 +741,12 @@ class MoodleRepository(
     }
 
     suspend fun loadAnnouncementDetailIfNeeded(discussionId: Long): Result<AnnouncementEntity?> {
-        return runCatching {
-            val current = announcementDao.getById(discussionId) ?: return@runCatching null
+        return runCatchingCancellable {
+            val current = announcementDao.getById(discussionId) ?: return@runCatchingCancellable null
             val needsBody = current.bodyHtml.isNullOrBlank()
             val needsReplies = current.replyCount > 0 && (current.repliesStale || current.repliesJson.isNullOrBlank())
             if (!needsBody && !needsReplies) {
-                return@runCatching current
+                return@runCatchingCancellable current
             }
 
             val detail = apiClient.fetchAnnouncementDetail(
@@ -805,7 +806,7 @@ class MoodleRepository(
         isDual: Boolean,
         customViewUrl: String? = null,
     ): Result<ResolvedVideoSources> {
-        return runCatching {
+        return runCatchingCancellable {
             apiClient.resolveVideoSources(
                 videoId = lectureId,
                 courseId = courseId,
@@ -892,7 +893,7 @@ class MoodleRepository(
      * AND the Course Files index (`course_files`) with zero duplicate network requests.
      */
     suspend fun refreshCoursePageAndFiles(courseId: Long): Result<CoursePageAndFilesRefreshSummary> {
-        return runCatching {
+        return runCatchingCancellable {
             val courseName = courseDao.getCourseById(courseId)?.fullname.orEmpty()
             val fetchResult = apiClient.fetchCoursePageAndFiles(courseId)
             val nowMs = System.currentTimeMillis()
@@ -959,10 +960,10 @@ class MoodleRepository(
         courseId: Long,
         cmId: Long,
         forceRefresh: Boolean = false,
-    ): Result<CoursePageModuleEntity?> = runCatching {
-        val current = coursePageDao.getModuleByCmIdOnce(courseId, cmId) ?: return@runCatching null
+    ): Result<CoursePageModuleEntity?> = runCatchingCancellable {
+        val current = coursePageDao.getModuleByCmIdOnce(courseId, cmId) ?: return@runCatchingCancellable null
         if (!forceRefresh && !current.pageContentHtml.isNullOrBlank()) {
-            return@runCatching current
+            return@runCatchingCancellable current
         }
         val html = apiClient.fetchModPageContent(
             courseId = courseId,
@@ -1021,7 +1022,7 @@ class MoodleRepository(
      * When a course has exactly 1 forum, also fetches its first page of discussions so the inline view is ready immediately.
      */
     suspend fun refreshCourseForums(courseId: Long): Result<CourseForumsRefreshSummary> {
-        return runCatching {
+        return runCatchingCancellable {
             val courseName = courseDao.getCourseById(courseId)?.fullname.orEmpty()
             val fetchResult = apiClient.fetchCourseForums(courseId)
             val existing = courseForumDao.getByCourseOnce(courseId)
@@ -1069,7 +1070,7 @@ class MoodleRepository(
         isSeedOnly: Boolean = false,
         syncChangedReplies: Boolean = false,
     ): Result<ForumDiscussionsRefreshSummary> {
-        return runCatching {
+        return runCatchingCancellable {
             val forum = courseForumDao.getById(forumId)
                 ?: throw IllegalStateException("Forum not found locally; refresh course forums first")
             val result = apiClient.fetchForumDiscussionsPage(
@@ -1143,15 +1144,15 @@ class MoodleRepository(
         forceRefresh: Boolean = false,
         markAsRead: Boolean = true,
     ): Result<ForumDiscussionEntity?> {
-        return runCatching {
-            val current = forumDiscussionDao.getById(discussionId) ?: return@runCatching null
+        return runCatchingCancellable {
+            val current = forumDiscussionDao.getById(discussionId) ?: return@runCatchingCancellable null
             val needsBody = forceRefresh || current.bodyHtml.isNullOrBlank()
             val needsReplies = forceRefresh || (current.replyCount > 0 && current.repliesJson.isNullOrBlank())
             if (!needsBody && !needsReplies) {
                 if (markAsRead && current.hasUnreadActivity) {
                     forumDiscussionDao.markActivityRead(discussionId)
                 }
-                return@runCatching if (markAsRead) current.copy(hasUnreadActivity = false) else current
+                return@runCatchingCancellable if (markAsRead) current.copy(hasUnreadActivity = false) else current
             }
 
             val detail = apiClient.fetchAnnouncementDetail(
@@ -1191,7 +1192,7 @@ class MoodleRepository(
             // Seed existing discussions silently so turning on notifications never floods old posts
             val existing = forumDiscussionDao.getByForumOnce(forumId)
             if (existing.isEmpty()) {
-                runCatching {
+                runCatchingCancellable {
                     refreshForumDiscussions(
                         forumId = forumId,
                         page = 0,
@@ -1232,10 +1233,10 @@ class MoodleRepository(
     suspend fun refreshWatchedForumsAndThreads(
         preFetchedAllForums: Map<Long, List<ParsedForumInfo>>? = null,
         isBackgroundSync: Boolean = true,
-    ): Result<List<ForumNotificationEvent>> = runCatching {
+    ): Result<List<ForumNotificationEvent>> = runCatchingCancellable {
         val watchedForums = courseForumDao.getWatchedForumsOnce()
         val watchedThreads = forumDiscussionDao.getWatchedThreadsOnce()
-        if (watchedForums.isEmpty() && watchedThreads.isEmpty()) return@runCatching emptyList()
+        if (watchedForums.isEmpty() && watchedThreads.isEmpty()) return@runCatchingCancellable emptyList()
 
         val events = mutableListOf<ForumNotificationEvent>()
         val syncedReplyForumIds = mutableSetOf<Long>()
@@ -1315,7 +1316,7 @@ class MoodleRepository(
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             if (rateLimited.get()) return@withPermit null
-                            val res = runCatching {
+                            val res = runCatchingCancellable {
                                 val detail = apiClient.fetchAnnouncementDetail(
                                     discussionId = thread.discussionId,
                                     needsBodyHtml = thread.bodyHtml.isNullOrBlank(),
@@ -1363,7 +1364,7 @@ class MoodleRepository(
         courseId: Long,
         refreshStatuses: Boolean = true,
         forceAllStatuses: Boolean = false,
-    ): Result<CourseAssignmentsRefreshSummary> = runCatching {
+    ): Result<CourseAssignmentsRefreshSummary> = runCatchingCancellable {
         val course = courseDao.getCourseById(courseId)
         val courseName = course?.fullname.orEmpty()
         val fetched = apiClient.fetchCourseAssignments(courseId = courseId, courseName = courseName)
@@ -1396,7 +1397,7 @@ class MoodleRepository(
     /**
      * Refreshes submission status, extensions, submitted files, grade, and TA feedback for one assignment.
      */
-    suspend fun refreshAssignmentDetail(assignId: Long): Result<AssignmentEntity> = runCatching {
+    suspend fun refreshAssignmentDetail(assignId: Long): Result<AssignmentEntity> = runCatchingCancellable {
         val current = assignmentDao.getById(assignId)
             ?: throw IllegalStateException("Assignment #$assignId not found in cache")
         val status = apiClient.fetchAssignmentSubmissionStatus(
@@ -1415,8 +1416,8 @@ class MoodleRepository(
     suspend fun refreshAllAssignmentsBatch(
         courseIds: List<Long>,
         refreshOpenStatuses: Boolean = true,
-    ): Result<DeadlineBatchSummary> = runCatching {
-        if (courseIds.isEmpty()) return@runCatching DeadlineBatchSummary(0, 0)
+    ): Result<DeadlineBatchSummary> = runCatchingCancellable {
+        if (courseIds.isEmpty()) return@runCatchingCancellable DeadlineBatchSummary(0, 0)
         val coursesById = courseDao.getAllCoursesOnce().associateBy { it.id }
         val batch = apiClient.fetchAssignmentsBatch(courseIds)
             ?: throw IllegalStateException("Failed to fetch assignments from Moodle Mobile API")
@@ -1483,7 +1484,7 @@ class MoodleRepository(
             async(Dispatchers.IO) {
                 sem.withPermit {
                     if (rateLimited.get()) return@withPermit null
-                    val res = runCatching {
+                    val res = runCatchingCancellable {
                         val status = apiClient.fetchAssignmentSubmissionStatus(
                             assignId = item.assignId,
                             cmId = item.cmId,
@@ -1507,7 +1508,7 @@ class MoodleRepository(
      * and updates its `CourseGradeSummaryEntity` from the `itemtype == "course"` row.
      * Also computes any newly published/updated grades or new feedback compared to cached Room state.
      */
-    suspend fun refreshCourseGrades(courseId: Long): Result<CourseGradesRefreshSummary> = runCatching {
+    suspend fun refreshCourseGrades(courseId: Long): Result<CourseGradesRefreshSummary> = runCatchingCancellable {
         val course = courseDao.getCourseById(courseId)
         val courseName = course?.fullname.orEmpty()
         val fetched = apiClient.fetchCourseGrades(courseId = courseId, courseName = courseName)
@@ -1555,9 +1556,9 @@ class MoodleRepository(
      */
     suspend fun refreshMultipleCoursesGradesForNotifications(
         scope: AnnouncementNotificationScope? = null,
-    ): Result<List<GradeNotificationEvent>> = runCatching {
+    ): Result<List<GradeNotificationEvent>> = runCatchingCancellable {
         val courses = resolveCoursesForAnnouncementScope(scope)
-        if (courses.isEmpty()) return@runCatching emptyList()
+        if (courses.isEmpty()) return@runCatchingCancellable emptyList()
 
         val semaphore = Semaphore(permits = 2)
         val rateLimited = AtomicBoolean(false)
@@ -1581,7 +1582,7 @@ class MoodleRepository(
     /**
      * Fetches final course grades across all enrolled courses in 1 batch Mobile REST call.
      */
-    suspend fun refreshOverviewGrades(): Result<Int> = runCatching {
+    suspend fun refreshOverviewGrades(): Result<Int> = runCatchingCancellable {
         val overview = apiClient.fetchOverviewCourseGrades()
         val coursesById = courseDao.getAllCoursesOnce().associateBy { it.id }
         val now = System.currentTimeMillis()
@@ -1693,7 +1694,7 @@ class MoodleRepository(
 
     private fun decodeAttachments(raw: String?): List<AnnouncementAttachment> {
         if (raw.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<AnnouncementAttachment>>(raw) }.getOrDefault(emptyList())
+        return runCatchingCancellable { json.decodeFromString<List<AnnouncementAttachment>>(raw) }.getOrDefault(emptyList())
     }
 
     /**
@@ -1704,7 +1705,7 @@ class MoodleRepository(
         courseId: Long,
         refreshStatuses: Boolean = true,
         forceAllStatuses: Boolean = false,
-    ): Result<CourseQuizzesRefreshSummary> = runCatching {
+    ): Result<CourseQuizzesRefreshSummary> = runCatchingCancellable {
         val course = courseDao.getCourseById(courseId)
         val courseName = course?.fullname.orEmpty()
         val fetched = apiClient.fetchCourseQuizzes(courseId = courseId, courseName = courseName)
@@ -1743,8 +1744,8 @@ class MoodleRepository(
     suspend fun refreshAllQuizzesBatch(
         courseIds: List<Long>,
         refreshOpenStatuses: Boolean = true,
-    ): Result<DeadlineBatchSummary> = runCatching {
-        if (courseIds.isEmpty()) return@runCatching DeadlineBatchSummary(0, 0)
+    ): Result<DeadlineBatchSummary> = runCatchingCancellable {
+        if (courseIds.isEmpty()) return@runCatchingCancellable DeadlineBatchSummary(0, 0)
         val coursesById = courseDao.getAllCoursesOnce().associateBy { it.id }
         val courseNamesById = coursesById.mapValues { it.value.fullname }
         val batch = apiClient.fetchQuizzesBatch(courseIds, courseNamesById)
@@ -1812,7 +1813,7 @@ class MoodleRepository(
     suspend fun refreshQuizDetail(
         quizId: Long,
         courseIdHint: Long = -1L,
-    ): Result<QuizEntity> = runCatching {
+    ): Result<QuizEntity> = runCatchingCancellable {
         var current = quizDao.getById(quizId) ?: quizDao.getByCmId(quizId)
         if (current == null && courseIdHint > 0L) {
             refreshCourseQuizzes(courseId = courseIdHint, refreshStatuses = false).getOrThrow()
@@ -1841,10 +1842,10 @@ class MoodleRepository(
         attemptId: Long,
         isReview: Boolean,
         forceRefresh: Boolean = false,
-    ): Result<QuizAttemptDetailEntity> = runCatching {
+    ): Result<QuizAttemptDetailEntity> = runCatchingCancellable {
         val cached = quizDao.getAttemptDetail(attemptId)
         if (!forceRefresh && cached != null && cached.isReview && isReview && cached.questionsJson.isNotBlank()) {
-            return@runCatching cached
+            return@runCatchingCancellable cached
         }
         val quiz = quizDao.getById(quizId)
         val payload = apiClient.fetchQuizAttemptQuestions(
@@ -1878,7 +1879,7 @@ class MoodleRepository(
             async(Dispatchers.IO) {
                 sem.withPermit {
                     if (rateLimited.get()) return@withPermit null
-                    val res = runCatching {
+                    val res = runCatchingCancellable {
                         val status = apiClient.fetchQuizStatus(
                             quizId = item.quizId,
                             cmId = item.cmId,
@@ -1991,7 +1992,7 @@ class MoodleRepository(
     suspend fun refreshCourseZoomLinks(
         courseId: Long,
         forceRefreshCoursePage: Boolean = false,
-    ): Result<CourseZoomRefreshSummary> = runCatching {
+    ): Result<CourseZoomRefreshSummary> = runCatchingCancellable {
         val now = System.currentTimeMillis()
         val pageSyncedAt = getSectionLastSyncedAt(courseId, "course_page")
         var pageModules = coursePageDao.getModulesByCourseOnce(courseId)
@@ -2020,7 +2021,7 @@ class MoodleRepository(
         if (zoomActivities.isEmpty()) {
             zoomMeetingDao.deleteAllForCourse(courseId)
             recordSectionSynced(courseId, "zoom", now)
-            return@runCatching CourseZoomRefreshSummary(
+            return@runCatchingCancellable CourseZoomRefreshSummary(
                 zoomActivitiesCount = 0,
                 meetingsCount = 0,
                 directLinksCount = directZoomCount,
@@ -2032,7 +2033,7 @@ class MoodleRepository(
             zoomActivities.map { mod ->
                 async(Dispatchers.IO) {
                     sem.withPermit {
-                        runCatching {
+                        runCatchingCancellable {
                             apiClient.fetchZoomActivityMeetings(
                                 courseId = courseId,
                                 cmId = mod.cmId,
@@ -2093,7 +2094,7 @@ class MoodleRepository(
      * recordings, file index (+ course page & Zoom links), announcements, forums/discussions,
      * assignments, quizzes, and grades.
      */
-    suspend fun refreshEverythingForCourse(courseId: Long): Result<CourseFullRefreshSummary> = runCatching {
+    suspend fun refreshEverythingForCourse(courseId: Long): Result<CourseFullRefreshSummary> = runCatchingCancellable {
         coroutineScope {
             val sectionSem = Semaphore(permits = 2)
             val lecturesDeferred = async(Dispatchers.IO) {

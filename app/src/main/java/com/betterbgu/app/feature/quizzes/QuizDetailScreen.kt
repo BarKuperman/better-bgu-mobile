@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -203,34 +204,24 @@ fun QuizDetailScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(24.dp),
+                    .padding(innerPadding),
                 contentAlignment = Alignment.Center,
             ) {
                 if (uiState.isRefreshing) {
                     CircularProgressIndicator()
                 } else {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Quiz,
-                            contentDescription = null,
-                            modifier = Modifier.size(44.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    val err = uiState.loadError
+                    if (err != null) {
+                        AppErrorState(
+                            error = err,
+                            onRetry = viewModel::refresh,
                         )
-                        Text(
-                            text = uiState.loadError ?: "Quiz details not cached yet",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
+                    } else {
+                        AppErrorState(
+                            message = "Quiz details aren't cached yet.",
+                            title = "Quiz unavailable",
+                            onRetry = viewModel::refresh,
                         )
-                        Button(onClick = viewModel::refresh) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retry")
-                        }
                     }
                 }
             }

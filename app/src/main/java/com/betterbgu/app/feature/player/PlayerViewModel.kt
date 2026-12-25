@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.StreamRole
 import com.betterbgu.app.core.download.DownloadCoordinator
 import com.betterbgu.app.core.download.LectureDownloadWorker
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +40,7 @@ data class PlayerMediaSource(
 
 data class PlayerUiState(
     val isLoading: Boolean = true,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val mediaSource: PlayerMediaSource? = null,
     val initialSeekPositionMs: Long = 0L,
     val resumedBannerMs: Long? = null,
@@ -72,7 +75,7 @@ class PlayerViewModel(
 
     private fun loadPlaybackData() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, error = null) }
 
             val settings = settingsRepository.currentSettings()
             val savedProgress = repository.getWatchProgress(lectureId)
@@ -93,16 +96,17 @@ class PlayerViewModel(
             val localDualFile = offlineDual?.localFilePath?.let { File(it) }?.takeIf { it.exists() }
 
             val needsRemote = localPrimaryFile == null || (isDualHint && localDualFile == null)
-            val remoteResolved = if (needsRemote) {
+            val remoteResult = if (needsRemote) {
                 repository.resolveVideoSources(
                     lectureId = lectureId,
                     courseId = courseId,
                     isDual = isDualHint,
                     customViewUrl = viewUrl,
-                ).getOrNull()
+                )
             } else {
                 null
             }
+            val remoteResolved = remoteResult?.getOrNull()
 
             val primaryUri: Uri? = when {
                 localPrimaryFile != null -> Uri.fromFile(localPrimaryFile)
@@ -115,7 +119,11 @@ class PlayerViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = "Unable to load lecture video. Check your internet connection or download it for offline playback.",
+                        error = AppErrorMapper.from(
+                            throwable = remoteResult?.exceptionOrNull(),
+                            fallback = "Unable to load lecture video. Check your internet connection or download it for offline playback.",
+                            source = ErrorSource.PLAYER,
+                        ),
                     )
                 }
                 return@launch
@@ -167,7 +175,7 @@ class PlayerViewModel(
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    errorMessage = null,
+                    error = null,
                     mediaSource = PlayerMediaSource(
                         title = remoteResolved?.title?.takeIf { t -> t.isNotBlank() } ?: resolvedTitle,
                         courseName = remoteResolved?.courseName?.takeIf { c -> c.isNotBlank() } ?: resolvedCourseName,

@@ -168,7 +168,11 @@ class CourseForumsViewModel(
                         it.copy(
                             isRefreshing = false,
                             hasAttemptedSyncInSession = true,
-                            errorMessage = err.message ?: "Failed to load course forums",
+                            errorMessage = com.betterbgu.app.core.error.AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not load course forums.",
+                                hasCachedData = uiState.value.forums.isNotEmpty(),
+                            ),
                         )
                     }
                 },
@@ -200,7 +204,10 @@ class CourseForumsViewModel(
                     interaction.update {
                         it.copy(
                             isLoadingMore = false,
-                            snackbarMessage = err.message ?: "Failed to load more discussions",
+                            snackbarMessage = com.betterbgu.app.core.error.AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not load more discussions.",
+                            ),
                         )
                     }
                 },

@@ -46,6 +46,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import com.betterbgu.app.ui.theme.AppErrorBanner
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -163,44 +165,34 @@ fun QuizAttemptQuestionsScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(24.dp),
+                                .verticalScroll(rememberScrollState()),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (uiState.reviewRestricted) Icons.Outlined.Lock else Icons.Outlined.Info,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            val err = uiState.error
+                            if (err != null) {
+                                AppErrorState(
+                                    error = err,
+                                    title = if (uiState.reviewRestricted) "Review restricted" else "Couldn't load questions",
+                                    onRetry = if (!uiState.reviewRestricted) viewModel::refresh else null,
+                                    secondaryActionLabel = if (moodleTargetUrl.isNotBlank()) "Open in Moodle" else null,
+                                    onSecondaryAction = if (moodleTargetUrl.isNotBlank()) {
+                                        { openExternal(moodleTargetUrl) }
+                                    } else {
+                                        null
+                                    },
                                 )
-                                Text(
-                                    text = uiState.errorMessage ?: "No questions available to display.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
+                            } else {
+                                AppErrorState(
+                                    message = "No questions available to display.",
+                                    title = "No questions available",
+                                    onRetry = viewModel::refresh,
+                                    secondaryActionLabel = if (moodleTargetUrl.isNotBlank()) "Open in Moodle" else null,
+                                    onSecondaryAction = if (moodleTargetUrl.isNotBlank()) {
+                                        { openExternal(moodleTargetUrl) }
+                                    } else {
+                                        null
+                                    },
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (!uiState.reviewRestricted) {
-                                        OutlinedButton(onClick = viewModel::refresh) {
-                                            Text("Retry")
-                                        }
-                                    }
-                                    if (moodleTargetUrl.isNotBlank()) {
-                                        Button(onClick = { openExternal(moodleTargetUrl) }) {
-                                            Icon(
-                                                Icons.AutoMirrored.Outlined.OpenInNew,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Open in Moodle")
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -218,7 +210,7 @@ fun QuizAttemptQuestionsScreen(
                             }
                         }
                         // Index offset for question jump strip
-                        val questionStartIndex = 2 + (if (overallFeedbackBlocks.isNotEmpty()) 1 else 0) + (if (uiState.errorMessage != null) 1 else 0)
+                        val questionStartIndex = 2 + (if (overallFeedbackBlocks.isNotEmpty()) 1 else 0) + (if (uiState.error != null) 1 else 0)
 
                         LazyColumn(
                             state = listState,
@@ -226,20 +218,13 @@ fun QuizAttemptQuestionsScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (!uiState.errorMessage.isNullOrBlank()) {
+                            uiState.error?.let { err ->
                                 item(key = "error_banner") {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.errorContainer,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            text = uiState.errorMessage.orEmpty(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        )
-                                    }
+                                    AppErrorBanner(
+                                        error = err,
+                                        onRetry = viewModel::refresh,
+                                        onDismiss = viewModel::dismissError,
+                                    )
                                 }
                             }
 

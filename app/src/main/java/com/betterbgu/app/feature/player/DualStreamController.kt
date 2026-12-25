@@ -9,15 +9,21 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorKind
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,6 +59,7 @@ data class PlaybackSnapshot(
     val splitRatio: Float = DEFAULT_SPLIT_RATIO,
     val selectedSubtitleLanguage: String? = null,
     val videoAspectRatio: Rational = Rational(16, 9),
+    val playbackError: AppError? = null,
 ) {
     companion object {
         const val DEFAULT_SPLIT_RATIO = 0.68f
@@ -72,6 +79,7 @@ class DualStreamController(
     private val httpClient: OkHttpClient,
     private val scope: CoroutineScope,
     private val onProgressTickForPersistence: (positionMs: Long, durationMs: Long) -> Unit,
+    private val onPlaybackError: ((PlaybackException) -> Unit)? = null,
 ) {
     private val mediaSourceFactory: DefaultMediaSourceFactory by lazy {
         val okHttpFactory = OkHttpDataSource.Factory(httpClient)
@@ -154,6 +162,76 @@ class DualStreamController(
                 }
             }
         }
+
+        override fun onPlayerError(error: PlaybackException) {
+            persistProgressNow()
+            _secondaryPlayer?.pause()
+            onPlaybackError?.invoke(error)
+            _state.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    playbackError = mapPlaybackError(error),
+                )
+            }
+        }
+    }
+
+    fun clearPlaybackError() {
+        _state.update { it.copy(playbackError = null) }
+    }
+
+    private fun mapPlaybackError(error: PlaybackException): AppError {
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> AppError(
+                kind = AppErrorKind.OFFLINE,
+                message = "Lost connection while streaming the lecture. Check your network and try again.",
+            )
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> AppError(
+                kind = AppErrorKind.TIMEOUT,
+                message = "Video stream timed out. Tap Retry to reload.",
+            )
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                val code = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                when {
+                    code == 401 || code == 403 -> AppError(
+                        kind = AppErrorKind.AUTH_EXPIRED,
+                        message = "The video stream link expired or access was denied. Tap Retry to reload.",
+                    )
+                    code == 404 || code == 410 -> AppError(
+                        kind = AppErrorKind.SERVER_ERROR,
+                        message = "This lecture video could not be found on the server.",
+                    )
+                    code != null && code in 500..599 -> AppError(
+                        kind = AppErrorKind.SERVER_ERROR,
+                        message = "The video server is having trouble right now (HTTP $code). Try again shortly.",
+                    )
+                    else -> AppError(
+                        kind = AppErrorKind.SERVER_ERROR,
+                        message = "Video stream failed to load. Tap Retry to reload.",
+                    )
+                }
+            }
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> AppError(
+                kind = AppErrorKind.STORAGE_ERROR,
+                message = "The offline video file could not be found on this device.",
+                isRetryable = false,
+            )
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+            -> AppError(
+                kind = AppErrorKind.MEDIA_UNSUPPORTED,
+                message = "Could not play this lecture video format. Tap Retry to reload.",
+            )
+            else -> AppErrorMapper.from(
+                throwable = error.cause ?: error,
+                fallback = "Playback was interrupted. Tap Retry to reload.",
+                source = ErrorSource.PLAYER,
+            )
+        }
     }
 
     init {
@@ -227,6 +305,7 @@ class DualStreamController(
                 isMiniOverlayVisible = false,
                 selectedSubtitleLanguage = defaultSubLang,
                 audioBoostPercent = audioBoostPercent,
+                playbackError = null,
             )
         }
         if (initialLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE) {

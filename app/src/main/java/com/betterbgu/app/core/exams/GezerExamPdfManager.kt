@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.betterbgu.app.core.database.ExamDao
 import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.error.runCatchingCancellable
 import com.betterbgu.app.core.network.gezer.GezerClient
 import com.betterbgu.app.core.network.gezer.GezerExamsParsers
 import com.betterbgu.app.core.security.DirectoryCleaner
@@ -30,7 +31,7 @@ class GezerExamPdfManager(
         activityContext: Context,
         exam: ExamRecordEntity,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val scanInputName = exam.scanInputName?.takeIf { it.isNotBlank() }
                 ?: throw IOException("No scanned exam notebook is available for this exam yet")
             val scanInputValue = exam.scanInputValue?.takeIf { it.isNotBlank() } ?: "קובץ המחברת"
