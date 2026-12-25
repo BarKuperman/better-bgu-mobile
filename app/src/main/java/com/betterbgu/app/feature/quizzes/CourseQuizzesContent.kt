@@ -36,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.betterbgu.app.ui.theme.AppErrorBanner
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,30 +76,17 @@ fun CourseQuizzesContent(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (!uiState.errorMessage.isNullOrBlank()) {
-                    item(key = "error") {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = uiState.errorMessage.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = viewModel::dismissError) {
-                                    Text("Dismiss")
-                                }
-                            }
+                val totalAll = (uiState.counts[QuizFilter.ALL] ?: 0) + (uiState.counts[QuizFilter.MUTED] ?: 0)
+                val showFullEmptyError = totalAll == 0 && !uiState.isRefreshing && uiState.error != null
+
+                if (!showFullEmptyError) {
+                    uiState.error?.let { err ->
+                        item(key = "error") {
+                            AppErrorBanner(
+                                error = err,
+                                onRetry = viewModel::refresh,
+                                onDismiss = viewModel::dismissError,
+                            )
                         }
                     }
                 }
@@ -128,8 +117,14 @@ fun CourseQuizzesContent(
                     }
                 }
 
-                val totalAll = (uiState.counts[QuizFilter.ALL] ?: 0) + (uiState.counts[QuizFilter.MUTED] ?: 0)
-                if (totalAll > 0) {
+                if (showFullEmptyError) {
+                    item(key = "error_empty") {
+                        AppErrorState(
+                            error = uiState.error!!,
+                            onRetry = viewModel::refresh,
+                        )
+                    }
+                } else if (totalAll > 0) {
                     item(key = "filters") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val visibleFilters = QuizFilter.entries.filter { f ->

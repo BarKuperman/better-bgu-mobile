@@ -76,7 +76,7 @@ fun ApiErrorLogsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("REST API Error Logs", fontWeight = FontWeight.Bold)
+                        Text("Error Logs", fontWeight = FontWeight.Bold)
                         Text(
                             text = "${logs.size} recorded (tokens & passwords redacted)",
                             style = MaterialTheme.typography.labelSmall,
@@ -100,7 +100,12 @@ fun ApiErrorLogsScreen(
                         ) {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy all logs")
                         }
-                        IconButton(onClick = onClearAll) {
+                        IconButton(
+                            onClick = {
+                                onClearAll()
+                                scope.launch { snackbarHostState.showReplacingSnackbar("Cleared error logs") }
+                            },
+                        ) {
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Clear all logs")
                         }
                     }
@@ -127,12 +132,12 @@ fun ApiErrorLogsScreen(
                         modifier = Modifier.size(48.dp),
                     )
                     Text(
-                        text = "No failed REST API calls",
+                        text = "No recorded errors",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "If a Moodle Mobile REST endpoint fails or falls back to HTML, sanitized details will appear here.",
+                        text = "Sanitized details for failed Moodle, Gezer, or video playback requests will appear here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -212,11 +217,11 @@ private fun ApiErrorLogCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onCopy, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onCopy) {
                     Icon(
                         imageVector = Icons.Outlined.ContentCopy,
                         contentDescription = "Copy entry",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -272,7 +277,7 @@ private fun ApiErrorLogCard(
                 }
             }
 
-            Text(
+            com.betterbgu.app.ui.theme.BidiText(
                 text = log.errorMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,

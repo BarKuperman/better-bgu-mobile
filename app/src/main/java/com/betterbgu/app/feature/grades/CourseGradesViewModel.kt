@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.CourseGradeItemEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
 import com.betterbgu.app.core.repository.MoodleRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +43,7 @@ data class CourseGradesUiState(
     val hasAnyData: Boolean = false,
     val isRefreshing: Boolean = false,
     val lastSyncedAtMs: Long = 0L,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val snackbarMessage: String? = null,
 )
 
@@ -54,7 +56,7 @@ class CourseGradesViewModel(
         val collapsedCategoryKeys: Set<String> = emptySet(),
         val expandedFeedbackIds: Set<String> = emptySet(),
         val isRefreshing: Boolean = false,
-        val errorMessage: String? = null,
+        val error: AppError? = null,
         val snackbarMessage: String? = null,
     )
 
@@ -194,7 +196,7 @@ class CourseGradesViewModel(
             hasAnyData = hero != null || categories.isNotEmpty(),
             isRefreshing = ui.isRefreshing,
             lastSyncedAtMs = lastSynced,
-            errorMessage = ui.errorMessage,
+            error = ui.error,
             snackbarMessage = ui.snackbarMessage,
         )
     }.stateIn(
@@ -246,7 +248,7 @@ class CourseGradesViewModel(
     private fun performRefresh(silent: Boolean) {
         if (_ui.value.isRefreshing) return
         viewModelScope.launch {
-            _ui.update { it.copy(isRefreshing = true, errorMessage = null) }
+            _ui.update { it.copy(isRefreshing = true, error = null) }
             repository.refreshCourseGrades(courseId)
                 .onSuccess { summary ->
                     val suffix = if (summary.usedHtmlFallback) " (HTML fallback)" else ""
@@ -261,7 +263,11 @@ class CourseGradesViewModel(
                     _ui.update {
                         it.copy(
                             isRefreshing = false,
-                            errorMessage = err.message ?: "Failed to refresh grades",
+                            error = AppErrorMapper.from(
+                                throwable = err,
+                                fallback = "Could not refresh grades.",
+                                hasCachedData = uiState.value.hasAnyData,
+                            ),
                         )
                     }
                 }
@@ -273,7 +279,7 @@ class CourseGradesViewModel(
     }
 
     fun dismissError() {
-        _ui.update { it.copy(errorMessage = null) }
+        _ui.update { it.copy(error = null) }
     }
 
     class Factory(

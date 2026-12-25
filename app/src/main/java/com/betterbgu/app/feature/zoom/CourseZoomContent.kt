@@ -46,6 +46,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.betterbgu.app.ui.theme.AppErrorBanner
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -96,13 +98,36 @@ fun CourseZoomContent(
                     uiState.searchQuery.isBlank()
 
                 if (hasNoContentAtAll && !uiState.isRefreshing) {
-                    ZoomEmptyState(
-                        hasZoomActivityModule = uiState.hasZoomActivityModule,
-                        primaryZoomActivityUrl = uiState.primaryZoomActivityUrl,
-                        errorMessage = uiState.errorMessage,
-                        onRefresh = onRefresh,
-                        onOpenInMoodle = { url -> openMoodleCustomTab(context, url) },
-                    )
+                    if (!uiState.errorMessage.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AppErrorState(
+                                message = uiState.errorMessage.orEmpty(),
+                                onRetry = onRefresh,
+                                secondaryActionLabel = if (uiState.hasZoomActivityModule && !uiState.primaryZoomActivityUrl.isNullOrBlank()) {
+                                    "Open in Moodle"
+                                } else {
+                                    null
+                                },
+                                onSecondaryAction = if (uiState.hasZoomActivityModule && !uiState.primaryZoomActivityUrl.isNullOrBlank()) {
+                                    { openMoodleCustomTab(context, uiState.primaryZoomActivityUrl) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    } else {
+                        ZoomEmptyState(
+                            hasZoomActivityModule = uiState.hasZoomActivityModule,
+                            primaryZoomActivityUrl = uiState.primaryZoomActivityUrl,
+                            onRefresh = onRefresh,
+                            onOpenInMoodle = { url -> openMoodleCustomTab(context, url) },
+                        )
+                    }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -111,29 +136,11 @@ fun CourseZoomContent(
                     ) {
                         if (!uiState.errorMessage.isNullOrBlank()) {
                             item(key = "zoom_error") {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = uiState.errorMessage.orEmpty(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextButton(onClick = onDismissError) {
-                                            Text("Dismiss")
-                                        }
-                                    }
-                                }
+                                AppErrorBanner(
+                                    message = uiState.errorMessage.orEmpty(),
+                                    onRetry = onRefresh,
+                                    onDismiss = onDismissError,
+                                )
                             }
                         }
 
@@ -276,7 +283,13 @@ fun CourseZoomContent(
                                                 meeting = row.entity,
                                                 courseName = uiState.courseName,
                                             ).onFailure { err ->
-                                                onShowSnackbar(err.message ?: "Could not open calendar")
+                                                onShowSnackbar(
+                                                    com.betterbgu.app.core.error.AppErrorMapper.message(
+                                                        throwable = err,
+                                                        fallback = "Could not open calendar app.",
+                                                        source = com.betterbgu.app.core.error.ErrorSource.CALENDAR,
+                                                    ),
+                                                )
                                             }
                                         },
                                     )
@@ -779,7 +792,6 @@ private fun DirectZoomLinkCard(
 private fun ZoomEmptyState(
     hasZoomActivityModule: Boolean,
     primaryZoomActivityUrl: String?,
-    errorMessage: String?,
     onRefresh: () -> Unit,
     onOpenInMoodle: (String) -> Unit,
 ) {
@@ -806,7 +818,7 @@ private fun ZoomEmptyState(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = errorMessage ?: if (hasZoomActivityModule) {
+                text = if (hasZoomActivityModule) {
                     "There are no upcoming meetings listed on this course's Zoom page right now."
                 } else {
                     "This course doesn't have a Zoom activity or direct Zoom links posted on Moodle."

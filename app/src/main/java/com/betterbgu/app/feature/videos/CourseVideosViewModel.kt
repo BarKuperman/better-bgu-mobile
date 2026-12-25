@@ -11,6 +11,8 @@ import com.betterbgu.app.core.database.WatchProgressEntity
 import com.betterbgu.app.core.download.DownloadCoordinator
 import com.betterbgu.app.core.download.DualStreamDownloadChoice
 import com.betterbgu.app.core.download.MediaStoreExporter
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.repository.MoodleRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,8 @@ data class LectureRowItem(
                 it.status == DownloadStatus.QUEUED ||
                 it.status == DownloadStatus.PAUSED
         }
+    val failedDownload: DownloadEntity?
+        get() = downloads.firstOrNull { it.status == DownloadStatus.FAILED }
     val completedPrimary: DownloadEntity?
         get() = downloads.firstOrNull { it.status == DownloadStatus.COMPLETED }
 }
@@ -456,6 +460,13 @@ class CourseVideosViewModel(
         pendingPrompt.value = null
     }
 
+    fun retryFailedDownload(download: DownloadEntity) {
+        viewModelScope.launch {
+            downloadCoordinator.resumeDownload(download.downloadKey)
+            snackbarMessage.value = "Retrying download…"
+        }
+    }
+
     fun exportCompletedDownload(download: DownloadEntity) {
         viewModelScope.launch {
             mediaStoreExporter.exportToPublicMovies(download).fold(
@@ -463,7 +474,11 @@ class CourseVideosViewModel(
                     snackbarMessage.value = "Exported to ${exported.displayPath}"
                 },
                 onFailure = { err ->
-                    snackbarMessage.value = "Export failed: ${err.message}"
+                    snackbarMessage.value = AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not export video.",
+                        source = ErrorSource.FILE,
+                    )
                 },
             )
         }
@@ -610,14 +625,21 @@ internal class VideoRefreshCoordinator(
                 result.onFailure { err ->
                     if (err is CancellationException) throw err
                     if (activeGeneration == generation) {
-                        errorMessage.value = err.message ?: "Offline — showing cached lectures"
+                        errorMessage.value = AppErrorMapper.message(
+                            throwable = err,
+                            fallback = "Could not refresh lectures.",
+                            hasCachedData = hasCached,
+                        )
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 if (activeGeneration == generation) {
-                    errorMessage.value = e.message ?: "Offline — showing cached lectures"
+                    errorMessage.value = AppErrorMapper.message(
+                        throwable = e,
+                        fallback = "Could not refresh lectures.",
+                    )
                 }
             } finally {
                 if (activeGeneration == generation) {

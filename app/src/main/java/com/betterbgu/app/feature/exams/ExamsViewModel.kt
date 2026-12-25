@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.calendar.CalendarExportHelper
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.exams.ExamMoedOption
 import com.betterbgu.app.core.exams.GezerExamPdfManager
 import com.betterbgu.app.core.exams.GezerExamRules
@@ -76,7 +79,7 @@ data class ExamsUiState(
     val semesterSummary: SemesterGradeSummary? = null,
     val todayEpochDay: Long = GezerExamRules.todayEpochDay(),
     val lastSyncedAtMs: Long = 0L,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val needsCredentialUpdate: Boolean = false,
     val snackbarEvent: AppSnackbarEvent? = null,
 )
@@ -91,7 +94,7 @@ private data class ExamsLocalControls(
     val isConnectingId: Boolean = false,
     val idInputError: String? = null,
     val downloadingExamIds: Set<String> = emptySet(),
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val needsCredentialUpdate: Boolean = false,
     val todayEpochDay: Long = GezerExamRules.todayEpochDay(),
     val lastSessionSyncedAtMs: Long = 0L,
@@ -234,7 +237,7 @@ class ExamsViewModel(
                 exams = exams,
                 sessionSyncedAtMs = ctrl.lastSessionSyncedAtMs,
             ),
-            errorMessage = ctrl.errorMessage,
+            error = ctrl.error,
             needsCredentialUpdate = ctrl.needsCredentialUpdate,
             snackbarEvent = snackbar,
         )
@@ -307,7 +310,7 @@ class ExamsViewModel(
     }
 
     fun dismissError() {
-        controls.update { it.copy(errorMessage = null, needsCredentialUpdate = false) }
+        controls.update { it.copy(error = null, needsCredentialUpdate = false) }
     }
 
     fun consumeSnackbar() {
@@ -318,7 +321,7 @@ class ExamsViewModel(
         if (controls.value.isConnectingId) return
         val trimmed = idNumber.trim()
         if (trimmed.isEmpty()) {
-            controls.update { it.copy(idInputError = "Please enter your BGU ID or passport number.") }
+            controls.update { it.copy(idInputError = "Please enter your ID or passport number.") }
             return
         }
         viewModelScope.launch {
@@ -326,7 +329,7 @@ class ExamsViewModel(
                 it.copy(
                     isConnectingId = true,
                     idInputError = null,
-                    errorMessage = null,
+                    error = null,
                     needsCredentialUpdate = false,
                 )
             }
@@ -349,8 +352,11 @@ class ExamsViewModel(
                     controls.update {
                         it.copy(
                             isConnectingId = false,
-                            idInputError = error.message?.takeIf { msg -> msg.isNotBlank() }
-                                ?: "Could not sign in to BGU Gezer. Check your ID and BGU password.",
+                            idInputError = AppErrorMapper.message(
+                                throwable = error,
+                                fallback = "Could not sign in to BGU Gezer. Check your ID and password.",
+                                source = ErrorSource.GEZER,
+                            ),
                         )
                     }
                 },
@@ -361,7 +367,7 @@ class ExamsViewModel(
     fun refresh() {
         if (controls.value.isRefreshing || controls.value.isConnectingId) return
         viewModelScope.launch {
-            controls.update { it.copy(isRefreshing = true, errorMessage = null, needsCredentialUpdate = false) }
+            controls.update { it.copy(isRefreshing = true, error = null, needsCredentialUpdate = false) }
             val result = gezerRepository.syncExams(includeHistory = true)
             result.fold(
                 onSuccess = {
@@ -373,14 +379,20 @@ class ExamsViewModel(
                         )
                     }
                 },
-                onFailure = { error ->
-                    val authErr = error as? GezerAuthException
+                onFailure = { err ->
+                    val hasCached = uiState.value.lastSyncedAtMs > 0L
+                    val mapped = AppErrorMapper.from(
+                        throwable = err,
+                        fallback = "Could not refresh exams from BGU Gezer.",
+                        source = ErrorSource.GEZER,
+                        hasCachedData = hasCached,
+                    )
                     controls.update {
                         it.copy(
                             isRefreshing = false,
-                            errorMessage = error.message?.takeIf { msg -> msg.isNotBlank() }
-                                ?: "Could not refresh exams from BGU Gezer.",
-                            needsCredentialUpdate = authErr?.isInvalidCredentials == true,
+                            error = mapped,
+                            needsCredentialUpdate = mapped.needsCredentialUpdate ||
+                                (err as? GezerAuthException)?.isInvalidCredentials == true,
                         )
                     }
                 },
@@ -396,18 +408,20 @@ class ExamsViewModel(
             controls.update { it.copy(downloadingExamIds = it.downloadingExamIds - exam.id) }
             result.onFailure { error ->
                 val authErr = error as? GezerAuthException
-                if (authErr?.isInvalidCredentials == true) {
+                val mapped = AppErrorMapper.from(
+                    throwable = error,
+                    fallback = "Could not open exam scan PDF.",
+                    source = ErrorSource.GEZER,
+                )
+                if (authErr?.isInvalidCredentials == true || mapped.needsCredentialUpdate) {
                     controls.update {
                         it.copy(
-                            errorMessage = authErr.message,
+                            error = mapped,
                             needsCredentialUpdate = true,
                         )
                     }
                 } else {
-                    snackbarEvent.value = AppSnackbarEvent(
-                        message = error.message?.takeIf { msg -> msg.isNotBlank() }
-                            ?: "Could not open exam scan PDF.",
-                    )
+                    snackbarEvent.value = AppSnackbarEvent(message = mapped.message)
                 }
             }
         }
@@ -417,8 +431,11 @@ class ExamsViewModel(
         CalendarExportHelper.openInsertExamEventIntent(activityContext, exam)
             .onFailure { error ->
                 snackbarEvent.value = AppSnackbarEvent(
-                    message = error.message?.takeIf { msg -> msg.isNotBlank() }
-                        ?: "Could not open calendar app.",
+                    message = AppErrorMapper.message(
+                        throwable = error,
+                        fallback = "Could not open calendar app.",
+                        source = ErrorSource.CALENDAR,
+                    ),
                 )
             }
     }
@@ -442,8 +459,11 @@ class ExamsViewModel(
                 }
                 .onFailure { error ->
                     snackbarEvent.value = AppSnackbarEvent(
-                        message = error.message?.takeIf { msg -> msg.isNotBlank() }
-                            ?: "Could not export exams to calendar.",
+                        message = AppErrorMapper.message(
+                            throwable = error,
+                            fallback = "Could not export exams to calendar.",
+                            source = ErrorSource.CALENDAR,
+                        ),
                     )
                 }
         }

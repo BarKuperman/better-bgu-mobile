@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.download.DownloadCoordinator
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.files.CourseFileManager
 import com.betterbgu.app.core.network.CourseFileCategory
 import com.betterbgu.app.core.network.CourseFileDownloadStatus
@@ -229,7 +231,11 @@ class CourseFilesViewModel(
                         it.copy(
                             isRefreshing = false,
                             hasAttemptedSyncInSession = true,
-                            errorMessage = err.message ?: "Failed to load course files",
+                            errorMessage = AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not load course files.",
+                                hasCachedData = uiState.value.sections.isNotEmpty(),
+                            ),
                         )
                     }
                 },
@@ -340,17 +346,34 @@ class CourseFilesViewModel(
             val localExists = courseFileManager.resolveExistingLocalFile(file) != null
             if (localExists && !file.hasRemoteUpdate) {
                 courseFileManager.openLocalFile(activityContext, file).onFailure { err ->
-                    showSnackbar(err.message ?: "Could not open file")
+                    showSnackbar(
+                        AppErrorMapper.message(
+                            throwable = err,
+                            fallback = "Could not open file.",
+                            source = ErrorSource.FILE,
+                        ),
+                    )
                 }
             } else {
                 courseFileManager.downloadFile(file).fold(
                     onSuccess = { downloaded ->
                         courseFileManager.openLocalFile(activityContext, downloaded).onFailure { err ->
-                            showSnackbar("Saved offline, but could not open: ${err.message}")
+                            val reason = AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not open file.",
+                                source = ErrorSource.FILE,
+                            )
+                            showSnackbar("Saved offline, but $reason")
                         }
                     },
                     onFailure = { err ->
-                        showSnackbar(err.message ?: "Download failed")
+                        showSnackbar(
+                            AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not download file.",
+                                source = ErrorSource.FILE,
+                            ),
+                        )
                     },
                 )
             }
@@ -364,7 +387,15 @@ class CourseFilesViewModel(
         viewModelScope.launch {
             courseFileManager.downloadFile(file).fold(
                 onSuccess = { showSnackbar("Saved offline: ${file.filename}") },
-                onFailure = { err -> showSnackbar(err.message ?: "Download failed") },
+                onFailure = { err ->
+                    showSnackbar(
+                        AppErrorMapper.message(
+                            throwable = err,
+                            fallback = "Could not download file.",
+                            source = ErrorSource.FILE,
+                        ),
+                    )
+                },
             )
         }
     }
@@ -470,7 +501,13 @@ class CourseFilesViewModel(
         viewModelScope.launch {
             val ready = ensureDownloadedForAction(file) ?: return@launch
             courseFileManager.shareLocalFile(activityContext, ready).onFailure { err ->
-                showSnackbar(err.message ?: "Could not share file")
+                showSnackbar(
+                    AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not share file.",
+                        source = ErrorSource.FILE,
+                    ),
+                )
             }
         }
     }
@@ -481,7 +518,15 @@ class CourseFilesViewModel(
             val ready = ensureDownloadedForAction(file) ?: return@launch
             courseFileManager.exportToDownloads(ready).fold(
                 onSuccess = { exported -> showSnackbar("Saved to ${exported.displayPath}") },
-                onFailure = { err -> showSnackbar("Save failed: ${err.message}") },
+                onFailure = { err ->
+                    showSnackbar(
+                        AppErrorMapper.message(
+                            throwable = err,
+                            fallback = "Could not save file to Downloads.",
+                            source = ErrorSource.FILE,
+                        ),
+                    )
+                },
             )
         }
     }
@@ -507,7 +552,13 @@ class CourseFilesViewModel(
         return courseFileManager.downloadFile(file).fold(
             onSuccess = { it },
             onFailure = { err ->
-                showSnackbar(err.message ?: "Download failed")
+                showSnackbar(
+                    AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not download file.",
+                        source = ErrorSource.FILE,
+                    ),
+                )
                 null
             },
         )

@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
@@ -28,7 +30,7 @@ data class CoursesUiState(
     val totalUnreadAnnouncements: Int = 0,
     val syncingCourseIds: Set<Long> = emptySet(),
     val isRefreshing: Boolean = false,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val snackbarMessage: String? = null,
 )
 
@@ -41,7 +43,7 @@ class CoursesViewModel(
     private val selectedFilter = MutableStateFlow(CourseClassification.FAVOURITES)
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
-    private val errorMessage = MutableStateFlow<String?>(null)
+    private val error = MutableStateFlow<AppError?>(null)
     private val syncingCourseIds = MutableStateFlow<Set<Long>>(emptySet())
     private val snackbarMessage = MutableStateFlow<String?>(null)
     private var userOverrodeFilter = false
@@ -53,7 +55,7 @@ class CoursesViewModel(
     private data class CoursesMeta(
         val unreadAnnouncements: Int,
         val isRefreshing: Boolean,
-        val errorMessage: String?,
+        val error: AppError?,
         val syncingCourseIds: Set<Long>,
         val snackbarMessage: String?,
     )
@@ -68,7 +70,7 @@ class CoursesViewModel(
     private val metaFlow = combine(
         unreadUpdatesFlow,
         isRefreshing,
-        errorMessage,
+        error,
         syncingCourseIds,
         snackbarMessage,
     ) { unread, refreshing, err, syncing, snack ->
@@ -115,7 +117,7 @@ class CoursesViewModel(
             totalUnreadAnnouncements = meta.unreadAnnouncements,
             syncingCourseIds = meta.syncingCourseIds,
             isRefreshing = meta.isRefreshing,
-            errorMessage = meta.errorMessage,
+            error = meta.error,
             snackbarMessage = meta.snackbarMessage,
         )
     }.stateIn(
@@ -158,13 +160,17 @@ class CoursesViewModel(
         if (isRefreshing.value && !force) return
         viewModelScope.launch {
             isRefreshing.value = true
-            errorMessage.value = null
+            error.value = null
             repository.refreshCourses(filter).fold(
                 onSuccess = {
                     syncedClassifications.add(filter)
                 },
                 onFailure = { err ->
-                    errorMessage.value = err.message ?: "Offline — showing cached courses"
+                    error.value = AppErrorMapper.from(
+                        throwable = err,
+                        fallback = "Could not refresh courses.",
+                        hasCachedData = uiState.value.courses.isNotEmpty(),
+                    )
                 },
             )
             isRefreshing.value = false
@@ -195,7 +201,10 @@ class CoursesViewModel(
                     snackbarMessage.value = "Synced $label: $parts$warn"
                 },
                 onFailure = { err ->
-                    snackbarMessage.value = err.message ?: "Failed to sync ${course.fullname}"
+                    snackbarMessage.value = AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not sync ${course.fullname}.",
+                    )
                 },
             )
             syncingCourseIds.value = syncingCourseIds.value - course.id
@@ -213,7 +222,7 @@ class CoursesViewModel(
     }
 
     fun dismissError() {
-        errorMessage.value = null
+        error.value = null
     }
 
     fun consumeSnackbar() {

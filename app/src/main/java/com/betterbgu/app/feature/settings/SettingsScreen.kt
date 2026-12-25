@@ -74,6 +74,7 @@ import com.betterbgu.app.ui.theme.AppMotion
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
 import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.InlineFormError
 import com.betterbgu.app.ui.theme.ListDetailPane
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
@@ -708,20 +709,7 @@ private fun UpdateIdDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                 )
-                AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        BidiText(
-                            text = errorMessage.orEmpty(),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-                }
+                InlineFormError(message = errorMessage)
             }
         },
         confirmButton = {
@@ -823,20 +811,7 @@ private fun UpdatePasswordDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                 )
-                AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-                }
+                InlineFormError(message = errorMessage)
             }
         },
         confirmButton = {

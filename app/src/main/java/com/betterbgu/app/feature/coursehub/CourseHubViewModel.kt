@@ -7,6 +7,7 @@ import com.betterbgu.app.core.database.AssignmentEntity
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.QuizEntity
 import com.betterbgu.app.core.database.ZoomMeetingEntity
+import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
 import com.betterbgu.app.core.network.MoodleQuizParsers
@@ -440,7 +441,11 @@ class CourseHubViewModel(
                     _ui.update {
                         it.copy(
                             isRefreshingAll = false,
-                            errorMessage = err.message ?: "Failed to refresh course",
+                            errorMessage = AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not refresh course.",
+                                hasCachedData = uiState.value.lastSyncedAtMs > 0L,
+                            ),
                         )
                     }
                 },

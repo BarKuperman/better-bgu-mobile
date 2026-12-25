@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.QuizEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
 import com.betterbgu.app.core.network.MoodleQuizParsers
 import com.betterbgu.app.core.network.QuizDisplayState
@@ -46,7 +48,7 @@ data class CourseQuizzesUiState(
     val counts: Map<QuizFilter, Int> = emptyMap(),
     val lastSyncedAtMs: Long = 0L,
     val isRefreshing: Boolean = false,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val snackbarEvent: AppSnackbarEvent? = null,
 )
 
@@ -60,7 +62,7 @@ class CourseQuizzesViewModel(
     private data class MutableUi(
         val filter: QuizFilter = QuizFilter.ALL,
         val isRefreshing: Boolean = false,
-        val errorMessage: String? = null,
+        val error: AppError? = null,
         val snackbarEvent: AppSnackbarEvent? = null,
     )
 
@@ -153,7 +155,7 @@ class CourseQuizzesViewModel(
             counts = counts,
             lastSyncedAtMs = maxOf(sectionSyncedAt, quizzes.maxOfOrNull { it.lastSyncedAt } ?: 0L),
             isRefreshing = ui.isRefreshing,
-            errorMessage = ui.errorMessage,
+            error = ui.error,
             snackbarEvent = ui.snackbarEvent,
         )
     }.stateIn(
@@ -200,7 +202,7 @@ class CourseQuizzesViewModel(
     fun refresh() {
         if (_ui.value.isRefreshing) return
         viewModelScope.launch {
-            _ui.update { it.copy(isRefreshing = true, errorMessage = null) }
+            _ui.update { it.copy(isRefreshing = true, error = null) }
             repository.refreshCourseQuizzes(courseId = courseId, refreshStatuses = true)
                 .onSuccess { summary ->
                     if (settingsRepository.currentSettings().assignmentRemindersEnabled) {
@@ -220,10 +222,16 @@ class CourseQuizzesViewModel(
                     }
                 }
                 .onFailure { err ->
+                    val hasCached = (uiState.value.counts[QuizFilter.ALL] ?: 0) > 0 ||
+                        (uiState.value.counts[QuizFilter.MUTED] ?: 0) > 0
                     _ui.update {
                         it.copy(
                             isRefreshing = false,
-                            errorMessage = err.message ?: "Failed to refresh quizzes",
+                            error = AppErrorMapper.from(
+                                throwable = err,
+                                fallback = "Could not refresh quizzes.",
+                                hasCachedData = hasCached,
+                            ),
                         )
                     }
                 }
@@ -231,7 +239,7 @@ class CourseQuizzesViewModel(
     }
 
     fun dismissError() {
-        _ui.update { it.copy(errorMessage = null) }
+        _ui.update { it.copy(error = null) }
     }
 
     fun consumeSnackbar() {

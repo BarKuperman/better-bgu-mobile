@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.download.DownloadCoordinator
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
+import com.betterbgu.app.core.error.runCatchingCancellable
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.storage.AppStorageManager
@@ -89,21 +92,34 @@ class StorageManagerViewModel(
                 CourseDeleteScope.VIDEOS_ONLY -> course.videoBytes
                 CourseDeleteScope.FILES_ONLY -> course.fileBytes
             }
-            when (scope) {
-                CourseDeleteScope.ALL -> storageManager.deleteCourseAll(course.courseId)
-                CourseDeleteScope.VIDEOS_ONLY -> storageManager.deleteCourseVideos(course.courseId)
-                CourseDeleteScope.FILES_ONLY -> storageManager.deleteCourseFiles(course.courseId)
+            val result = runCatchingCancellable {
+                when (scope) {
+                    CourseDeleteScope.ALL -> storageManager.deleteCourseAll(course.courseId)
+                    CourseDeleteScope.VIDEOS_ONLY -> storageManager.deleteCourseVideos(course.courseId)
+                    CourseDeleteScope.FILES_ONLY -> storageManager.deleteCourseFiles(course.courseId)
+                }
             }
-            val label = when (scope) {
-                CourseDeleteScope.ALL -> "Cleared ${formatStorageBytes(freedEstimate)} from ${course.courseName}"
-                CourseDeleteScope.VIDEOS_ONLY -> "Deleted videos (${formatStorageBytes(freedEstimate)}) from ${course.courseName}"
-                CourseDeleteScope.FILES_ONLY -> "Deleted offline files (${formatStorageBytes(freedEstimate)}) from ${course.courseName}"
-            }
+            val msg = result.fold(
+                onSuccess = {
+                    when (scope) {
+                        CourseDeleteScope.ALL -> "Cleared ${formatStorageBytes(freedEstimate)} from ${course.courseName}"
+                        CourseDeleteScope.VIDEOS_ONLY -> "Deleted videos (${formatStorageBytes(freedEstimate)}) from ${course.courseName}"
+                        CourseDeleteScope.FILES_ONLY -> "Deleted offline files (${formatStorageBytes(freedEstimate)}) from ${course.courseName}"
+                    }
+                },
+                onFailure = { err ->
+                    AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not delete offline storage for ${course.courseName}.",
+                        source = ErrorSource.GENERIC,
+                    )
+                },
+            )
             _ui.update {
                 it.copy(
                     isCleaning = false,
                     refreshTick = it.refreshTick + 1,
-                    snackbarEvent = AppSnackbarEvent(label),
+                    snackbarEvent = AppSnackbarEvent(msg),
                 )
             }
         }
@@ -114,12 +130,23 @@ class StorageManagerViewModel(
         val bytesToFree = uiState.value.overview.watchedVideoBytes
         viewModelScope.launch {
             _ui.update { it.copy(isCleaning = true) }
-            val removed = storageManager.deleteWatchedVideos(latestWatchedIds)
-            val msg = if (removed > 0) {
-                "Deleted $removed watched video(s) · Freed ${formatStorageBytes(bytesToFree)}"
-            } else {
-                "No watched offline videos found"
-            }
+            val result = runCatchingCancellable { storageManager.deleteWatchedVideos(latestWatchedIds) }
+            val msg = result.fold(
+                onSuccess = { removed ->
+                    if (removed > 0) {
+                        "Deleted $removed watched video(s) · Freed ${formatStorageBytes(bytesToFree)}"
+                    } else {
+                        "No watched offline videos found"
+                    }
+                },
+                onFailure = { err ->
+                    AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not delete watched videos.",
+                        source = ErrorSource.GENERIC,
+                    )
+                },
+            )
             _ui.update {
                 it.copy(
                     isCleaning = false,
@@ -135,10 +162,16 @@ class StorageManagerViewModel(
         val bytesToFree = uiState.value.overview.totalOfflineBytes
         viewModelScope.launch {
             _ui.update { it.copy(isCleaning = true) }
-            val result = runCatching { storageManager.deleteAllOfflineDownloads() }
+            val result = runCatchingCancellable { storageManager.deleteAllOfflineDownloads() }
             val msg = result.fold(
                 onSuccess = { "Deleted all offline downloads · Freed ${formatStorageBytes(bytesToFree)}" },
-                onFailure = { err -> err.message ?: "Could not delete all offline downloads" },
+                onFailure = { err ->
+                    AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not delete all offline downloads.",
+                        source = ErrorSource.GENERIC,
+                    )
+                },
             )
             _ui.update {
                 it.copy(
@@ -154,12 +187,23 @@ class StorageManagerViewModel(
         if (_ui.value.isCleaning) return
         viewModelScope.launch {
             _ui.update { it.copy(isCleaning = true) }
-            val freed = storageManager.clearTemporaryCache()
-            val msg = if (freed > 0L) {
-                "Cleared temporary cache · Freed ${formatStorageBytes(freed)}"
-            } else {
-                "Temporary cache is already empty"
-            }
+            val result = runCatchingCancellable { storageManager.clearTemporaryCache() }
+            val msg = result.fold(
+                onSuccess = { freed ->
+                    if (freed > 0L) {
+                        "Cleared temporary cache · Freed ${formatStorageBytes(freed)}"
+                    } else {
+                        "Temporary cache is already empty"
+                    }
+                },
+                onFailure = { err ->
+                    AppErrorMapper.message(
+                        throwable = err,
+                        fallback = "Could not clear temporary cache.",
+                        source = ErrorSource.GENERIC,
+                    )
+                },
+            )
             _ui.update {
                 it.copy(
                     isCleaning = false,

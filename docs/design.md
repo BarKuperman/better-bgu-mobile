@@ -84,6 +84,13 @@ Single source of truth for visual design tokens, Hebrew/English Bidi rules, inte
    - All refreshable screens use `AppRefreshBox`: physical swipe-down triggers the elastic circular pull-to-refresh spinner, while automatic stale refreshes and button-triggered refreshes display a zero-layout-shift **`2dp` top `LinearProgressIndicator`** (upgrading to determinate progress during multi-page Course Videos streaming).
    - Course Videos stream pages into Room as each page arrives on cold cache, use warm-cache incremental crawling (`fetchCourseVideosIncremental`, stopping early once cached lectures are reached) on automatic stale checks, and enforce single-flight refresh coordination (`VideoRefreshCoordinator`, where manual pull-to-refresh supersedes an active background incremental check).
 
+5. **Unified Error Handling & Presentation ([`AppError.kt`](../app/src/main/java/com/betterbgu/app/core/error/AppError.kt), [`AppErrorMapper.kt`](../app/src/main/java/com/betterbgu/app/core/error/AppErrorMapper.kt), [`AppErrorComponents.kt`](../app/src/main/java/com/betterbgu/app/ui/theme/AppErrorComponents.kt)):**
+   - All network, protocol, auth, playback, download, file, and calendar exceptions map through `AppErrorMapper` (pure JVM, redacted via `LogRedactor`, never leaking raw OkHttp/JVM host strings, URLs, `"null"`, REST function names, or `"BGU ID"`). Coroutine cancellation is rethrown via `runCatchingCancellable`.
+   - **`AppErrorBanner`** (`StudyCardShape`, leading icon, `BidiText`, high-contrast Retry + 48dp Dismiss) renders above cached content when a refresh fails—using calm `surfaceContainerHigh` (`WARNING`) for transient offline/timeout/rate-limit notices and `errorContainer` (`ERROR`) for hard failures.
+   - **`AppErrorState`** renders when a list or detail screen has no cached content and failed to load (eliminating double "banner + empty state" layouts and infinite spinners).
+   - **`InlineFormError`** renders animated `BidiText` errors inside authentication forms, Gezer onboarding, Settings credential dialogs, and the Updates sheet.
+   - **Settings → Storage & Diagnostics → Error Logs** records sanitized failures across Moodle REST/AJAX, Gezer, and ExoPlayer playback.
+
 ---
 
 ## 4. Adaptive Breakpoints (`WindowSizeClass`)

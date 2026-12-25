@@ -3,6 +3,7 @@ package com.betterbgu.app.feature.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.network.MoodleAuthManager
 import com.betterbgu.app.core.security.AccountSwitchRules
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,7 +83,10 @@ class LoginViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = error.message ?: "Unable to sign in to BGU Moodle. Please try again.",
+                            errorMessage = AppErrorMapper.message(
+                                throwable = error,
+                                fallback = "Unable to sign in to BGU Moodle. Please try again.",
+                            ),
                         )
                     }
                 },

@@ -69,6 +69,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.betterbgu.app.ui.theme.AppErrorBanner
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -175,10 +177,23 @@ fun CoursePageContent(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (!uiState.hasSyncedBefore && uiState.sections.isEmpty() && !uiState.isRefreshing) {
-                    CoursePageEmptyState(
-                        errorMessage = uiState.errorMessage,
-                        onRefresh = onRefresh,
-                    )
+                    if (!uiState.errorMessage.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AppErrorState(
+                                message = uiState.errorMessage.orEmpty(),
+                                onRetry = onRefresh,
+                            )
+                        }
+                    } else {
+                        CoursePageEmptyState(
+                            onRefresh = onRefresh,
+                        )
+                    }
                 } else {
                     LazyColumn(
                         state = listState,
@@ -188,37 +203,11 @@ fun CoursePageContent(
                     ) {
                         if (!uiState.errorMessage.isNullOrBlank()) {
                             item(key = "course_page_error") {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = uiState.errorMessage.orEmpty(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        IconButton(
-                                            onClick = onDismissError,
-                                            modifier = Modifier.size(28.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Clear,
-                                                contentDescription = "Dismiss",
-                                                modifier = Modifier.size(16.dp),
-                                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                            )
-                                        }
-                                    }
-                                }
+                                AppErrorBanner(
+                                    message = uiState.errorMessage.orEmpty(),
+                                    onRetry = onRefresh,
+                                    onDismiss = onDismissError,
+                                )
                             }
                         }
 
@@ -835,7 +824,6 @@ private fun moduleVisualStyle(item: CoursePageModuleUi): ModuleVisualStyle {
 
 @Composable
 private fun CoursePageEmptyState(
-    errorMessage: String?,
     onRefresh: () -> Unit,
 ) {
     Box(
@@ -861,7 +849,7 @@ private fun CoursePageEmptyState(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = errorMessage ?: "Sync sections, syllabus notes, links, and Moodle activities for this course.",
+                text = "Sync sections, syllabus notes, links, and Moodle activities for this course.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

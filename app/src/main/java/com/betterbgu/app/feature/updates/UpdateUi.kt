@@ -135,7 +135,15 @@ internal fun UpdateSettings() {
                     ).format(Date(prefs.lastCheck))
                 }
                 Text("Last checked · $checked", style = MaterialTheme.typography.bodySmall)
-                state.checkResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                state.checkResult?.let { resultText ->
+                    val isFailure = resultText.startsWith("Could not", ignoreCase = true) ||
+                        resultText.contains("failed", ignoreCase = true)
+                    if (isFailure) {
+                        com.betterbgu.app.ui.theme.InlineFormError(message = resultText)
+                    } else {
+                        Text(resultText, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
                 prefs.release?.let {
                     Progress(state, it)
                     FilledTonalButton(onClick = { manager.showSheet(true) }) { Text("View update · ${it.tag}") }
@@ -201,7 +209,7 @@ internal fun UpdateSheet() {
             }
             HorizontalDivider()
             Progress(state, release)
-            state.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            com.betterbgu.app.ui.theme.InlineFormError(message = state.problem)
             if (!state.busy) {
                 Button(onClick = manager::install, enabled = !state.checking, modifier = Modifier.fillMaxWidth()) {
                     Text(when {
