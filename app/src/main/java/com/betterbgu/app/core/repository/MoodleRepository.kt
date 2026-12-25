@@ -79,7 +79,7 @@ data class AnnouncementMergeOutput(
 /**
  * Pure Kotlin announcement merge & anti-spam notification diff engine:
  * - First sync for a course seeds existing announcements with `hasNotified = true` (zero notification flood).
- * - Preserves local `isRead`, `hasNotified`, and already-fetched `bodyHtml`/`attachmentsJson`/`repliesJson`.
+ * - New replies reopen a discussion. Preserve the prior read position until the user opens it.
  * - Subsequent syncs mark brand-new `discussionId`s as unread (`isRead = false`) and return them for notification.
  */
 object AnnouncementDiffRules {
@@ -91,9 +91,9 @@ object AnnouncementDiffRules {
         courseName: String,
         nowMs: Long,
         isBackgroundSync: Boolean,
+        isInitialSeed: Boolean = existing.isEmpty(),
     ): AnnouncementMergeOutput {
         val existingById = existing.associateBy { it.discussionId }
-        val isInitialSeed = existing.isEmpty()
         val merged = mutableListOf<AnnouncementEntity>()
         val newlyNotifiable = mutableListOf<AnnouncementEntity>()
 
@@ -106,23 +106,16 @@ object AnnouncementDiffRules {
             } else {
                 prev?.attachmentsJson
             }
-            val repliesJson = if (prev != null && prev.replyCount == item.replyCount) {
-                prev.repliesJson
-            } else {
-                prev?.repliesJson
+            val grew = prev != null && item.replyCount > prev.replyCount
+            val changed = prev != null && (prev.replyCount != item.replyCount ||
+                (item.replyCount > 0 && item.modifiedAtEpochMs > prev.modifiedAtEpochMs))
+            val latest = when {
+                item.replyCount == 0 -> 0L
+                prev == null || item.replyCount != prev.replyCount -> item.modifiedAtEpochMs
+                else -> prev.latestReplyMs
             }
-
-            val isRead = when {
-                prev != null -> prev.isRead
-                isInitialSeed && isBackgroundSync -> true
-                else -> false
-            }
-
-            val hasNotified = when {
-                prev != null -> prev.hasNotified
-                isInitialSeed -> true
-                else -> false
-            }
+            val isRead = !grew && (prev?.isRead ?: (isInitialSeed && isBackgroundSync))
+            val hasNotified = !grew && (prev?.hasNotified ?: isInitialSeed)
 
             val entity = AnnouncementEntity(
                 discussionId = item.discussionId,
@@ -143,7 +136,13 @@ object AnnouncementDiffRules {
                 bodyHtml = bodyHtml,
                 bodyPreview = bodyPreview,
                 attachmentsJson = attachmentsJson,
-                repliesJson = repliesJson,
+                repliesJson = if (item.replyCount == 0) null else prev?.repliesJson,
+                repliesStale = item.replyCount > 0 && (changed || prev?.repliesStale == true),
+                latestReplyMs = latest,
+                readReplyCount = minOf(item.replyCount, prev?.readReplyCount ?: item.replyCount),
+                readReplyMs = prev?.readReplyMs ?: latest,
+                activityVersion = (prev?.activityVersion ?: 0L) + if (grew) 1L else 0L,
+                replyAlert = grew || (prev?.replyAlert == true && !isRead && item.replyCount > prev.readReplyCount),
                 isRead = isRead,
                 hasNotified = hasNotified,
                 lastSyncedAt = nowMs,
@@ -618,6 +617,7 @@ class MoodleRepository(
                 courseName = course?.fullname ?: "Course #$courseId",
                 nowMs = nowMs,
                 isBackgroundSync = isBackgroundSync,
+                isInitialSeed = existing.isEmpty() && getSectionLastSyncedAt(courseId, "announcements") == 0L,
             )
             if (mergeOutput.mergedEntities.isNotEmpty()) {
                 announcementDao.upsertAll(mergeOutput.mergedEntities)

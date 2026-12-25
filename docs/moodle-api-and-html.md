@@ -500,3 +500,7 @@ For `mod/resource/view.php?id=`, look up the latest synced standalone file (`ite
 ## Announcement course selection
 
 Resolve the background scope from cached courses before batching news forums. An empty explicit selection makes no announcement requests. The picker refreshes through the existing All courses listing.
+
+## Announcement activity in Room 12
+
+Track reply activity, stale details, the read position and alert version per discussion. Migration seeds existing counts without replaying old alerts. A section sync timestamp distinguishes a successful empty sync from first use.

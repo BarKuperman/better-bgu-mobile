@@ -270,13 +270,13 @@ interface AnnouncementDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(announcement: AnnouncementEntity)
 
-    @Query("UPDATE announcements SET isRead = 1 WHERE discussionId = :discussionId")
+    @Query("UPDATE announcements SET isRead = 1, hasNotified = 1, readReplyCount = replyCount, readReplyMs = latestReplyMs, replyAlert = 0 WHERE discussionId = :discussionId")
     suspend fun markRead(discussionId: Long)
 
-    @Query("UPDATE announcements SET isRead = 1 WHERE courseId = :courseId")
+    @Query("UPDATE announcements SET isRead = 1, hasNotified = 1, readReplyCount = replyCount, readReplyMs = latestReplyMs, replyAlert = 0 WHERE courseId = :courseId")
     suspend fun markAllReadForCourse(courseId: Long)
 
-    @Query("UPDATE announcements SET isRead = 1")
+    @Query("UPDATE announcements SET isRead = 1, hasNotified = 1, readReplyCount = replyCount, readReplyMs = latestReplyMs, replyAlert = 0")
     suspend fun markAllRead()
 
     @Query("UPDATE announcements SET hasNotified = 1 WHERE discussionId IN (:discussionIds)")
