@@ -142,6 +142,25 @@ class AppErrorMapperTest {
 
         val blankMsg = AppErrorMapper.message(AuthenticationException("   ", isInvalidCredentials = true), fallback = "Sign in failed")
         assertEquals("Invalid BGU username or password.", blankMsg)
+
+        val internalCases = listOf(
+            "Moodle REST error while downloading file",
+            "Missing course module ID for assignment HTML fallback",
+            "Mobile REST client unavailable",
+            "Failed to fetch quizzes from Moodle Mobile API",
+            "Failed to create Downloads entry",
+            "Received more bytes (500) than advertised (400)",
+            "Failed to rename video.mp4.part to video.mp4",
+            "Unexpected Gezer exam file type: text/plain",
+            "Failed to fetch course videos page 2 (HTTP 400)",
+        )
+        for (raw in internalCases) {
+            assertEquals(
+                "Expected fallback for internal message: $raw",
+                "Could not complete request.",
+                AppErrorMapper.message(IOException(raw), fallback = "Could not complete request."),
+            )
+        }
     }
 
     @Test

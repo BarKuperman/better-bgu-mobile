@@ -42,11 +42,14 @@ object AppErrorMapper {
     private val BGU_ID_REGEX = Regex("""\bBGU\s+ID\b""", RegexOption.IGNORE_CASE)
     private val TECHNICAL_TOKEN_REGEX = Regex(
         """(https?://|mod_[a-z_]+|core_[a-z_]+|gradereport_[a-z_]+|block_[a-z_]+|login/token\.php|""" +
-            """Malformed AJAX|Content-Range|MediaStore|sesskey|login token|CSRF|userid|usergrades|gradeitems|""" +
+            """Malformed AJAX|Content-Range|MediaStore|Downloads entry|sesskey|login token|CSRF|userid|""" +
+            """usergrades|gradeitems|HTML fallback|Mobile REST|Moodle REST|Mobile API|course module ID|""" +
             """JsonDecoding|SerializationException|NullPointerException|IllegalStateException|IllegalArgumentException|""" +
             """AtomicMove|FileSystemException|No address associated|Unable to resolve host|Failed to connect to|""" +
             """Chain validation failed|CLEARTEXT|unexpected end of stream|ECONN|EHOSTUNREACH|ENETUNREACH|""" +
-            """output stream|scan token|base URL configuration|form action URL|untrusted origin|in cache|not found locally)""",
+            """output stream|scan token|base URL configuration|form action URL|untrusted origin|untrusted URL|""" +
+            """in cache|not found locally|advertised|Failed to rename|Unexpected Gezer exam file type|""" +
+            """verification failed on disk|for attempt #|\bHTTP\s+\d{3}\b)""",
         RegexOption.IGNORE_CASE,
     )
 
