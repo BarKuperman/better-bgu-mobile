@@ -1,6 +1,7 @@
 package com.betterbgu.app.core.settings
 
 import android.content.Context
+import com.betterbgu.app.core.notifications.AnnouncementCheck
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -66,6 +67,7 @@ data class AppSettings(
     val defaultAudioBoostPercent: Int = 100,
     val announcementNotificationsEnabled: Boolean = false,
     val announcementCheckIntervalMinutes: Long = 60L,
+    val recentChecks: List<AnnouncementCheck> = emptyList(),
     val selectedAnnouncementCourses: Set<Long>? = null,
     val announcementNotificationScope: AnnouncementNotificationScope = AnnouncementNotificationScope.STARRED,
     val forumNotificationsEnabled: Boolean = true,
@@ -115,6 +117,7 @@ class SettingsRepository(
             announcementCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
                 prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L,
             ),
+            recentChecks = AnnouncementCheck.history(prefs[KEY_CHECKS]),
             selectedAnnouncementCourses = prefs[KEY_SELECTED_COURSES]?.mapNotNull { it.toLongOrNull() }?.toSet(),
             announcementNotificationScope = if (prefs[KEY_ANNOUNCEMENT_SCOPE] == AnnouncementNotificationScope.SELECTED.name) {
                 AnnouncementNotificationScope.SELECTED
@@ -216,9 +219,14 @@ class SettingsRepository(
         }
     }
 
+    suspend fun recordCheck(check: AnnouncementCheck) {
+        context.settingsDataStore.edit { it[KEY_CHECKS] = AnnouncementCheck.append(it[KEY_CHECKS], check) }
+    }
+
     suspend fun clearAnnouncementPreferences() {
         context.settingsDataStore.edit {
             it.remove(KEY_SELECTED_COURSES)
+            it.remove(KEY_CHECKS)
             if (it[KEY_ANNOUNCEMENT_SCOPE] == AnnouncementNotificationScope.SELECTED.name) {
                 it.remove(KEY_ANNOUNCEMENT_SCOPE)
             }
@@ -282,6 +290,7 @@ class SettingsRepository(
         private val KEY_AUDIO_BOOST = intPreferencesKey("default_audio_boost_percent")
         private val KEY_ANNOUNCEMENT_NOTIFS_ENABLED = booleanPreferencesKey("announcement_notifs_enabled")
         private val KEY_ANNOUNCEMENT_INTERVAL_MIN = longPreferencesKey("announcement_interval_min")
+        private val KEY_CHECKS = stringPreferencesKey("recent_announcement_checks")
         private val KEY_SELECTED_COURSES = stringSetPreferencesKey("announcement_course_ids")
         private val KEY_ANNOUNCEMENT_SCOPE = stringPreferencesKey("announcement_scope")
         private val KEY_FORUM_NOTIFS_ENABLED = booleanPreferencesKey("forum_notifs_enabled")

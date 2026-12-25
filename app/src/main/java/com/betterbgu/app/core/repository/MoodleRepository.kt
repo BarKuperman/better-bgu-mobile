@@ -662,6 +662,7 @@ class MoodleRepository(
         forceAll: Boolean = false,
         selectedIds: Set<Long> = emptySet(),
         preFetchedAllForums: Map<Long, List<ParsedForumInfo>>? = null,
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): Result<List<AnnouncementEntity>> = runCatching {
         val courses = resolveCoursesForAnnouncementScope(scope, selectedIds)
         if (courses.isEmpty()) return@runCatching emptyList()
@@ -702,6 +703,7 @@ class MoodleRepository(
                 }
             }.awaitAll().filterNotNull()
         }
+        onProgress(outcomes.count { it.isSuccess }, targets.size)
         val errors = outcomes.mapNotNull { it.exceptionOrNull() }
         if (errors.isNotEmpty()) {
             throw errors.firstOrNull { (it as? MoodleRestException)?.isWafOrRateLimit == true } ?: errors.first()

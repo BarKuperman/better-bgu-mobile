@@ -33,14 +33,18 @@ class AnnouncementSyncWorker(
         }
 
         val settings = appContainer.settingsRepository.currentSettings()
+        val syncKind = inputData.getString(KEY_SYNC_KIND) ?: KIND_BOTH
+        val started = System.currentTimeMillis()
         if (settings.quietHoursEnabled &&
             BackgroundSyncScheduleRules.isWithinQuietHours(java.time.LocalTime.now().hour)
         ) {
+            if (syncKind != KIND_FORUMS && syncKind != KIND_GRADES && settings.announcementNotificationsEnabled) {
+                appContainer.settingsRepository.recordCheck(AnnouncementCheck(started, "Quiet hours"))
+            }
             // Skip Moodle checks completely during Mute at Night (00:00-06:00); next run after 06:00 catches up.
             return Result.success()
         }
 
-        val syncKind = inputData.getString(KEY_SYNC_KIND) ?: KIND_BOTH
         val runAnnouncements = (syncKind == KIND_ANNOUNCEMENTS || syncKind == KIND_BOTH) &&
             settings.announcementNotificationsEnabled
         val hasWatchedForums = if (syncKind == KIND_FORUMS || syncKind == KIND_BOTH) {
@@ -75,12 +79,16 @@ class AnnouncementSyncWorker(
 
         if (runAnnouncements) {
             val repository = appContainer.repository
+            var partial = false
+            var posted = 0
+            var blocked = false
             if (failure == null) {
                 failure = repository.refreshMultipleCoursesAnnouncements(
                     scope = settings.announcementNotificationScope,
                     selectedIds = settings.selectedAnnouncementCourses.orEmpty(),
                     isBackgroundSync = true,
                     preFetchedAllForums = sharedBatchForums,
+                    onProgress = { completed, total -> partial = completed in 1 until total },
                 ).exceptionOrNull()
             }
 
@@ -91,10 +99,17 @@ class AnnouncementSyncWorker(
                     current.announcementNotificationScope, current.selectedAnnouncementCourses.orEmpty(),
                 )
                 for (item in pending) {
-                    if (!postAnnouncement(item)) break
+                    if (!postAnnouncement(item)) {
+                        blocked = true
+                        break
+                    }
+                    posted++
                     repository.markAnnouncementNotified(item)
                 }
             }
+            appContainer.settingsRepository.recordCheck(
+                AnnouncementCheck(started, AnnouncementCheck.outcome(failure, partial, posted, blocked)),
+            )
         }
 
         if (failure != null) return if (runAttemptCount < 2) Result.retry() else Result.failure()

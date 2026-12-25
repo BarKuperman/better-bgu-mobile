@@ -803,6 +803,9 @@ internal fun NotificationsSettingsSection(
                 scope = settings.announcementNotificationScope,
                 onSelectScope = viewModel::setAnnouncementNotificationScope,
                 onPickCourses = { picking = true },
+                extra = {
+                    RecentAnnouncementChecks(settings.recentChecks)
+                },
             )
 
             NotificationChannelCard(
@@ -956,6 +959,7 @@ private fun NotificationChannelCard(
     scope: AnnouncementNotificationScope? = null,
     onSelectScope: ((AnnouncementNotificationScope) -> Unit)? = null,
     onPickCourses: (() -> Unit)? = null,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val presets = listOf(15L to "15m", 30L to "30m", 60L to "1h", 180L to "3h")
     val isCustom = presets.none { it.first == currentMinutes }
@@ -1063,6 +1067,7 @@ private fun NotificationChannelCard(
                     }
                 }
             }
+            extra?.invoke()
         }
     }
 }

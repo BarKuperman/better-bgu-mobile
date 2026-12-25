@@ -190,3 +190,7 @@ Course Announcements offers Starred, In Progress and Selected courses. The searc
 ## Announcement activity
 
 Sort announcement lists by latest activity. Label reply dates and keep the original date in detail. Opening clears the unread count immediately. Capture the previous read position first, then reveal the New replies divider once fresh content loads. A missing target falls back to the replies section.
+
+## Recent announcement checks
+
+Expand Recent checks under Course Announcements to see the last five background attempts. Only start times and fixed outcome labels are saved, and sign-out clears them. A gap alone cannot identify why Android delayed a check.
