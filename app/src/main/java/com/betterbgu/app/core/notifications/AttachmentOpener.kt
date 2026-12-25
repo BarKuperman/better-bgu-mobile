@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.betterbgu.app.core.download.FilenameSanitizer
 import com.betterbgu.app.core.download.OfflineFilePaths
+import com.betterbgu.app.core.error.runCatchingCancellable
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.network.MoodleAuthManager
 import com.betterbgu.app.core.network.MoodleMobileClient
@@ -33,7 +34,7 @@ class AttachmentOpener(
         discussionId: Long,
         attachment: AnnouncementAttachment,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val dir = File(context.cacheDir, "announcement_attachments").apply { mkdirs() }
             val safeName = FilenameSanitizer.sanitize(attachment.filename, maxLength = 100, fallback = "attachment")
             val legacy = File(dir, "${discussionId}_$safeName")
@@ -90,7 +91,11 @@ class AttachmentOpener(
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    activityContext.startActivity(Intent.createChooser(fallback, "Open attachment"))
+                    try {
+                        activityContext.startActivity(Intent.createChooser(fallback, "Open attachment"))
+                    } catch (_: ActivityNotFoundException) {
+                        throw IllegalStateException("No app found on this device to open this attachment.")
+                    }
                 }
             }
             targetFile
@@ -117,23 +122,23 @@ class AttachmentOpener(
             }
 
             val cookieUrl = mobileClient.toCookiePluginFileUrl(rawUrl)
-            authManager.ensureSession()
-            if (runCatching { streamValidated(cookieUrl, partFile, isHtmlAttachment) }.isSuccess) {
+            authManager.ensureSession().getOrThrow()
+            if (runCatchingCancellable { streamValidated(cookieUrl, partFile, isHtmlAttachment) }.isSuccess) {
                 return
             }
             authManager.invalidateCachedSesskey()
-            authManager.ensureSession()
+            authManager.ensureSession().getOrThrow()
             streamValidated(cookieUrl, partFile, isHtmlAttachment)
             return
         }
 
         // Non-pluginfile Moodle or external URL
-        authManager.ensureSession()
-        if (runCatching { streamValidated(rawUrl, partFile, isHtmlAttachment) }.isSuccess) {
+        authManager.ensureSession().getOrThrow()
+        if (runCatchingCancellable { streamValidated(rawUrl, partFile, isHtmlAttachment) }.isSuccess) {
             return
         }
         authManager.invalidateCachedSesskey()
-        authManager.ensureSession()
+        authManager.ensureSession().getOrThrow()
         streamValidated(rawUrl, partFile, isHtmlAttachment)
     }
 

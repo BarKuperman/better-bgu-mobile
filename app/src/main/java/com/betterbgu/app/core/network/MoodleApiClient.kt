@@ -49,6 +49,7 @@ class MoodleApiClient(
     private val authManager: MoodleAuthManager,
     private val mobileClient: MoodleMobileClient? = null,
     val baseUrl: String = MoodleHttpClient.BASE_URL,
+    private val errorSink: ApiErrorSink? = null,
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -132,10 +133,40 @@ class MoodleApiClient(
             val finalUrl = response.request.url.toString()
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
+                if (MoodleMobileClient.isWafOrRateLimitResponse(response.code, body)) {
+                    val wafErr = MoodleRestException(
+                        endpoint = methodName,
+                        httpStatus = response.code,
+                        errorCode = "http_${response.code}",
+                        message = "$methodName temporarily blocked by Moodle/Akamai rate limit (HTTP ${response.code}). Wait a few seconds and try again.",
+                        responseSnippet = body,
+                        isWafOrRateLimit = true,
+                    )
+                    errorSink?.record(
+                        endpoint = methodName,
+                        httpStatus = response.code,
+                        errorCode = wafErr.errorCode,
+                        errorMessage = wafErr.message,
+                        requestSummary = "classification=$classification",
+                        responseSnippet = body,
+                        usedFallback = false,
+                    )
+                    throw wafErr
+                }
                 if (response.code == 401 || response.code == 403) {
                     return@use AuthCallOutcome.SessionExpired
                 }
-                throw IOException("Course AJAX failed (HTTP ${response.code})")
+                val errMsg = "Course AJAX failed (HTTP ${response.code})"
+                errorSink?.record(
+                    endpoint = methodName,
+                    httpStatus = response.code,
+                    errorCode = "http_${response.code}",
+                    errorMessage = errMsg,
+                    requestSummary = "classification=$classification",
+                    responseSnippet = body,
+                    usedFallback = false,
+                )
+                throw IOException(errMsg)
             }
             val trimmed = body.trimStart()
             if (trimmed.startsWith("<") && MoodleParsers.isGuestOrLoginPage(finalUrl, body)) {
@@ -1064,10 +1095,7 @@ class MoodleApiClient(
                 requestSummary = "batch courseIds=${courseIds.take(15)}",
                 usedFallback = false,
             )
-            if (err is MoodleRestException && err.isWafOrRateLimit) {
-                throw err
-            }
-            null
+            throw err
         }
     }
 
@@ -1358,10 +1386,7 @@ class MoodleApiClient(
                 requestSummary = "batch courseIds=${courseIds.size}",
                 usedFallback = false,
             )
-            if (restError is MoodleRestException && restError.isWafOrRateLimit) {
-                throw restError
-            }
-            null
+            throw restError
         }
     }
 

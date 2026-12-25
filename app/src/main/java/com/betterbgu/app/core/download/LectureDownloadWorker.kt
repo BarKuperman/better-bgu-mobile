@@ -12,6 +12,10 @@ import com.betterbgu.app.BetterBguApplication
 import com.betterbgu.app.R
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.database.StreamRole
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
+import com.betterbgu.app.core.error.runCatchingCancellable
+import com.betterbgu.app.core.network.LogRedactor
 import com.betterbgu.app.core.network.SubtitleTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
@@ -75,21 +79,23 @@ class LectureDownloadWorker(
 
             // Resolve fresh stream URL + subtitle tracks from Moodle viewvideo.php
             val lecture = appContainer.database.lectureDao().getLectureById(existing.lectureId)
-            val resolved = runCatching {
+            val resolvedResult = runCatchingCancellable {
                 appContainer.apiClient.resolveVideoSources(
                     videoId = existing.lectureId,
                     courseId = existing.courseId,
                     isDual = (lecture?.isDualStream == true) || existing.streamRole == StreamRole.DUAL,
                     customViewUrl = lecture?.viewUrl,
                 )
-            }.getOrNull()
+            }
+            val resolved = resolvedResult.getOrNull()
 
             val targetUrl = when (existing.streamRole) {
                 StreamRole.DUAL -> resolved?.dualUrl ?: existing.sourceUrl
                 else -> resolved?.primaryUrl ?: existing.sourceUrl
             }
             if (targetUrl.isBlank()) {
-                throw IOException("Could not resolve playable MP4 URL for lecture")
+                resolvedResult.exceptionOrNull()?.let { throw it }
+                throw IOException("Could not find a downloadable video for this lecture.")
             }
             if (resolved?.isStreamHls(existing.streamRole) == true ||
                 ResumableDownloader.isHlsPlaylistUrl(targetUrl)
@@ -197,10 +203,18 @@ class LectureDownloadWorker(
             }
             throw ce
         } catch (e: Exception) {
+            val friendlyMessage = LogRedactor.redact(
+                AppErrorMapper.message(
+                    throwable = e,
+                    fallback = "Download failed. Tap Retry to try again.",
+                    source = ErrorSource.DOWNLOAD,
+                ),
+                maxLength = 200,
+            )
             downloadDao.updateStatus(
                 downloadKey = downloadKey,
                 status = DownloadStatus.FAILED,
-                errorMessage = e.message ?: "Download failed",
+                errorMessage = friendlyMessage,
                 updatedAt = System.currentTimeMillis(),
             )
             Result.failure()

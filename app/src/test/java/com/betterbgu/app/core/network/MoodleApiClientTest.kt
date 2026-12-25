@@ -435,4 +435,40 @@ class MoodleApiClientTest {
         assertEquals("Systems Lecture G1", page.meetings[0].topic)
         assertEquals("https://us02web.zoom.us/j/86289037181?pwd=xyz", page.meetings[0].joinUrl)
     }
+
+    @Test
+    fun `fetchCourses treats Akamai 403 on AJAX as rate-limit without triggering re-login`() = runTest {
+        val loginPosts = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/moodle/my/" -> MockResponse().setBody(
+                        """<script>M.cfg={"sesskey":"SK_WAF_1"};</script><a href="/moodle/login/logout.php?sesskey=SK_WAF_1">Out</a>""",
+                    )
+
+                    path.startsWith("/moodle/login/index.php") -> {
+                        if (request.method == "POST") loginPosts.incrementAndGet()
+                        MockResponse().setBody("""<input name="logintoken" value="TOK_WAF" />""")
+                    }
+
+                    path.startsWith("/moodle/lib/ajax/service.php") -> {
+                        MockResponse()
+                            .setResponseCode(403)
+                            .setBody("<html><head><title>Access Denied</title></head><body>Reference #18.abc.edgesuite.net</body></html>")
+                    }
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val (apiClient, _) = createClient()
+        val failure = runCatching { apiClient.fetchCourses(CourseClassification.ALL) }.exceptionOrNull()
+
+        assertTrue("Expected MoodleRestException, got $failure", failure is MoodleRestException)
+        assertTrue((failure as MoodleRestException).isWafOrRateLimit)
+        assertEquals(0, loginPosts.get())
+    }
 }

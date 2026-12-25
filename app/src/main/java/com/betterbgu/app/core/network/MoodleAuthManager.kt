@@ -1,5 +1,6 @@
 package com.betterbgu.app.core.network
 
+import com.betterbgu.app.core.error.runCatchingCancellable
 import com.betterbgu.app.core.security.AccountSwitchRules
 import com.betterbgu.app.core.security.CredentialProvider
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +66,7 @@ class MoodleAuthManager(
         saveCredentials: Boolean = true,
     ): Result<AuthSession> = withContext(Dispatchers.IO) {
         reloginMutex.withLock {
-            runCatching {
+            runCatchingCancellable {
                 val trimmedUsername = username.trim()
                 val (session, verifiedCookieJar) = performLoginWithIsolatedJarLocked(
                     username = trimmedUsername,
@@ -109,7 +110,7 @@ class MoodleAuthManager(
      */
     suspend fun updatePassword(newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
         reloginMutex.withLock {
-            runCatching {
+            runCatchingCancellable {
                 if (newPassword.isBlank()) {
                     throw AuthenticationException(
                         message = "Please enter your new BGU password.",
@@ -170,17 +171,17 @@ class MoodleAuthManager(
             if (!rechecked.isNullOrBlank()) {
                 return@withLock Result.success(rechecked)
             }
-            runCatching {
+            runCatchingCancellable {
                 // First try reusing existing persisted MoodleSession cookie on /my/
                 val probeSesskey = probeExistingSessionLocked()
                 if (!probeSesskey.isNullOrBlank()) {
                     cachedSesskey = probeSesskey
                     sessionGeneration.incrementAndGet()
-                    return@runCatching probeSesskey
+                    return@runCatchingCancellable probeSesskey
                 }
                 // Otherwise perform silent re-login with stored credentials
                 if (sessionGeneration.get() != genBefore && !cachedSesskey.isNullOrBlank()) {
-                    return@runCatching cachedSesskey!!
+                    return@runCatchingCancellable cachedSesskey!!
                 }
                 val session = silentReloginLocked()
                 cachedSesskey = session.sesskey

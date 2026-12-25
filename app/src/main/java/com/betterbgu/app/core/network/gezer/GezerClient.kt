@@ -1,5 +1,6 @@
 package com.betterbgu.app.core.network.gezer
 
+import com.betterbgu.app.core.network.ApiErrorSink
 import com.betterbgu.app.core.network.MoodleCookieJar
 import com.betterbgu.app.core.security.CredentialProvider
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ class GezerClient(
     private val cookieJar: MoodleCookieJar,
     private val credentialProvider: CredentialProvider,
     val baseUrl: String = DEFAULT_BASE_URL,
+    private val errorSink: ApiErrorSink? = null,
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
     private val authMutex = Mutex()
@@ -46,13 +48,13 @@ class GezerClient(
             val trimmedId = candidateId.trim()
             if (trimmedId.isEmpty()) {
                 throw GezerAuthException(
-                    message = "Please enter your BGU ID or passport number.",
+                    message = "Please enter your ID or passport number.",
                     isMissingId = true,
                 )
             }
             val creds = credentialProvider.getCredentials()
                 ?: throw GezerAuthException(
-                    message = "No saved BGU credentials found. Please sign in again.",
+                    message = "No saved credentials found. Please sign in again.",
                     isInvalidCredentials = true,
                 )
 
@@ -165,7 +167,15 @@ class GezerClient(
 
             httpClient.newCall(examRequest).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw IOException("Gezer exam PDF download failed (HTTP ${response.code})")
+                    val errMsg = "Gezer exam PDF download failed (HTTP ${response.code})"
+                    errorSink?.record(
+                        endpoint = "gezer/exam.php",
+                        httpStatus = response.code,
+                        errorCode = "http_${response.code}",
+                        errorMessage = errMsg,
+                        requestSummary = "pdf download",
+                    )
+                    throw IOException(errMsg)
                 }
                 val contentType = response.header("Content-Type").orEmpty()
                 val body = response.body ?: throw IOException("Empty PDF response from Gezer")
@@ -281,7 +291,7 @@ class GezerClient(
         loginAndFetchMainHtml()
 
         return block() ?: throw GezerAuthException(
-            message = "Gezer session expired. Please verify your BGU ID and password.",
+            message = "Gezer session expired. Please verify your ID and password.",
             isInvalidCredentials = false,
         )
     }
@@ -289,20 +299,20 @@ class GezerClient(
     private suspend fun resolveRequiredCredentials(): Triple<String, String, String> {
         val creds = credentialProvider.getCredentials()
             ?: throw GezerAuthException(
-                message = "No saved BGU credentials found. Please sign in again.",
+                message = "No saved credentials found. Please sign in again.",
                 isInvalidCredentials = true,
             )
         val idNumber = credentialProvider.getGezerId()?.trim().orEmpty()
         if (idNumber.isEmpty()) {
             throw GezerAuthException(
-                message = "Enter your BGU ID / passport number to load Exam Grades.",
+                message = "Enter your ID or passport number to load exam grades.",
                 isMissingId = true,
             )
         }
         return Triple(creds.username, creds.password, idNumber)
     }
 
-    private fun postMainLoginLocked(
+    private suspend fun postMainLoginLocked(
         client: OkHttpClient,
         username: String,
         password: String,
@@ -327,26 +337,34 @@ class GezerClient(
             GezerAuthPageState.Authenticated -> return html
             is GezerAuthPageState.InvalidCredentials -> {
                 throw GezerAuthException(
-                    message = state.message.ifBlank { "Invalid BGU ID, username, or password" },
+                    message = state.message.ifBlank { "Invalid ID, username, or password" },
                     isInvalidCredentials = true,
                 )
             }
             GezerAuthPageState.SessionExpired -> {
                 throw GezerAuthException(
-                    message = "Could not sign in to BGU Gezer. Please check your BGU ID and password.",
+                    message = "Could not sign in to BGU Gezer. Please check your ID and password.",
                     isInvalidCredentials = true,
                 )
             }
         }
     }
 
-    private fun executeHtmlRequest(
+    private suspend fun executeHtmlRequest(
         client: OkHttpClient,
         request: Request,
     ): String {
         return client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IOException("BGU Gezer returned HTTP ${response.code}")
+                val errMsg = "BGU Gezer returned HTTP ${response.code}"
+                errorSink?.record(
+                    endpoint = "gezer/${request.url.encodedPath.substringAfterLast('/')}",
+                    httpStatus = response.code,
+                    errorCode = "http_${response.code}",
+                    errorMessage = errMsg,
+                    requestSummary = request.method,
+                )
+                throw IOException(errMsg)
             }
             val body = response.body ?: return@use ""
             val bytes = body.bytes()

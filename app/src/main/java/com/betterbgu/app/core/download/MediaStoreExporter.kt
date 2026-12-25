@@ -7,6 +7,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.betterbgu.app.core.database.DownloadEntity
 import com.betterbgu.app.core.database.StreamRole
+import com.betterbgu.app.core.error.runCatchingCancellable
 import com.betterbgu.app.core.settings.ExportFolderMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,7 +29,7 @@ class MediaStoreExporter(
     private val exportFolderModeProvider: suspend () -> ExportFolderMode = { ExportFolderMode.APP_FOLDER },
 ) {
     suspend fun exportToPublicMovies(download: DownloadEntity): Result<ExportResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val sourcePath = download.localFilePath
                 ?: throw IOException("Downloaded file path is missing")
             val sourceFile = File(sourcePath)
@@ -112,7 +113,7 @@ class MediaStoreExporter(
         mimeType: String,
         sourceFile: File,
     ): Result<ExportResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             if (!sourceFile.exists() || !sourceFile.isFile) {
                 throw IOException("Downloaded file not found on device")
             }

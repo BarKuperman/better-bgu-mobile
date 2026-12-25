@@ -9,6 +9,7 @@ import com.betterbgu.app.core.database.CourseFileEntity
 import com.betterbgu.app.core.download.ExportResult
 import com.betterbgu.app.core.download.OfflineFilePaths
 import com.betterbgu.app.core.download.MediaStoreExporter
+import com.betterbgu.app.core.error.runCatchingCancellable
 import com.betterbgu.app.core.network.CourseFileDownloadStatus
 import com.betterbgu.app.core.network.CourseFileItemType
 import com.betterbgu.app.core.network.MoodleAuthManager
@@ -108,10 +109,17 @@ class CourseFileManager(
                     },
                 )
 
-                Files.move(
-                    partFile.toPath(), targetFile.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
-                )
+                try {
+                    Files.move(
+                        partFile.toPath(), targetFile.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(
+                        partFile.toPath(), targetFile.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                }
 
                 val syncedModified = entity.remoteModifiedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
                 val finalSize = downloadedBytes.takeIf { it > 0L } ?: targetFile.length()
@@ -180,7 +188,7 @@ class CourseFileManager(
     suspend fun openLocalFile(
         activityContext: Context,
         entity: CourseFileEntity,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = runCatchingCancellable {
         val file = fileForAccess(entity)
             ?: throw IOException("Offline file not found on device")
 
@@ -204,7 +212,11 @@ class CourseFileManager(
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                activityContext.startActivity(Intent.createChooser(fallback, "Open ${entity.filename}"))
+                try {
+                    activityContext.startActivity(Intent.createChooser(fallback, "Open ${entity.filename}"))
+                } catch (_: ActivityNotFoundException) {
+                    throw IllegalStateException("No app found on this device to open this file.")
+                }
             }
         }
     }
@@ -212,7 +224,7 @@ class CourseFileManager(
     suspend fun shareLocalFile(
         activityContext: Context,
         entity: CourseFileEntity,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = runCatchingCancellable {
         val file = fileForAccess(entity)
             ?: throw IOException("Download the file first to share it")
 
@@ -232,7 +244,11 @@ class CourseFileManager(
             val chooser = Intent.createChooser(sendIntent, "Share ${entity.filename}").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            activityContext.startActivity(chooser)
+            try {
+                activityContext.startActivity(chooser)
+            } catch (_: ActivityNotFoundException) {
+                throw IllegalStateException("No app found on this device to share this file.")
+            }
         }
     }
 
@@ -338,19 +354,19 @@ class CourseFileManager(
 
             // Fallback to cookie-authenticated pluginfile.php
             val cookieUrl = mobileClient.toCookiePluginFileUrl(remoteUrl)
-            authManager.ensureSession()
+            authManager.ensureSession().getOrThrow()
             return streamToFile(cookieUrl, expectedBytes, partFile, onProgress)
         }
 
         // Standard Moodle URL (HTML fallback `/mod/resource/view.php?id=...&redirect=1`)
-        authManager.ensureSession()
-        val firstAttempt = runCatching {
+        authManager.ensureSession().getOrThrow()
+        val firstAttempt = runCatchingCancellable {
             streamToFile(remoteUrl, expectedBytes, partFile, onProgress)
         }
         if (firstAttempt.isSuccess) return firstAttempt.getOrThrow()
 
         authManager.invalidateCachedSesskey()
-        authManager.ensureSession()
+        authManager.ensureSession().getOrThrow()
         return streamToFile(remoteUrl, expectedBytes, partFile, onProgress)
     }
 
