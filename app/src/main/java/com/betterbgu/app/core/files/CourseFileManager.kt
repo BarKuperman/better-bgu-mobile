@@ -240,7 +240,6 @@ class CourseFileManager(
         val file = fileForAccess(entity)
             ?: return Result.failure(IOException("Download the file first before saving a copy"))
         return mediaStoreExporter.exportToPublicDownloads(
-            courseName = entity.courseName.ifBlank { "Course_${entity.courseId}" },
             filename = entity.filename,
             mimeType = entity.mimeType,
             sourceFile = file,

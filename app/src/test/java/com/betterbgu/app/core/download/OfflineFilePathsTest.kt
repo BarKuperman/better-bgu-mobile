@@ -1,5 +1,7 @@
 package com.betterbgu.app.core.download
 
+import com.betterbgu.app.core.settings.ExportFolderMode
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -73,5 +75,24 @@ class OfflineFilePathsTest {
         assertEquals(listOf("copy 0", "copy 1", "copy 2"), copies.map { it.readText() })
         assertEquals("Notes (1)", ExportNames.available("Notes") { it == "Notes" })
         assertEquals("Lecture.v2 (1).pdf", ExportNames.available(names.first()) { it in names - names[1] })
+    }
+
+    @Test fun exportPathsRespectAppFolderAndDirectModesWithoutCourseSubfolders() {
+        assertEquals("Download/BetterBGU", ExportPaths.relativePath("Download", ExportFolderMode.APP_FOLDER))
+        assertEquals("Download", ExportPaths.relativePath("Download", ExportFolderMode.DIRECT))
+        assertEquals("Movies/BetterBGU", ExportPaths.relativePath("Movies/", ExportFolderMode.APP_FOLDER))
+        assertEquals("Movies", ExportPaths.relativePath("Movies/", ExportFolderMode.DIRECT))
+
+        assertEquals("Download/BetterBGU/", ExportPaths.queryRelativePath("Download/BetterBGU"))
+        assertEquals("Download/", ExportPaths.queryRelativePath("Download"))
+
+        val root = File(temp.root, "Download")
+        assertEquals(File(root, "BetterBGU"), ExportPaths.legacyDirectory(root, ExportFolderMode.APP_FOLDER))
+        assertEquals(root, ExportPaths.legacyDirectory(root, ExportFolderMode.DIRECT))
+
+        assertEquals(ExportFolderMode.APP_FOLDER, ExportFolderMode.fromStoredName(null))
+        assertEquals(ExportFolderMode.APP_FOLDER, ExportFolderMode.fromStoredName("UNKNOWN"))
+        assertEquals(ExportFolderMode.APP_FOLDER, ExportFolderMode.fromStoredName("APP_FOLDER"))
+        assertEquals(ExportFolderMode.DIRECT, ExportFolderMode.fromStoredName("DIRECT"))
     }
 }

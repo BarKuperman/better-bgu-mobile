@@ -7,6 +7,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.betterbgu.app.core.database.DownloadEntity
 import com.betterbgu.app.core.database.StreamRole
+import com.betterbgu.app.core.settings.ExportFolderMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -18,11 +19,13 @@ data class ExportResult(
 )
 
 /**
- * 1-tap export of a downloaded lecture MP4 from app-private storage into
- * public `Movies/BetterBGU/<SanitizedCourseName>/<SanitizedTitle>.mp4` via MediaStore.
+ * 1-tap export of downloaded lecture MP4s into public `Movies/` (or `Movies/BetterBGU/`)
+ * and course files into public `Downloads/` (or `Downloads/BetterBGU/`) via MediaStore,
+ * according to the user's configured [ExportFolderMode].
  */
 class MediaStoreExporter(
     private val context: Context,
+    private val exportFolderModeProvider: suspend () -> ExportFolderMode = { ExportFolderMode.APP_FOLDER },
 ) {
     suspend fun exportToPublicMovies(download: DownloadEntity): Result<ExportResult> = withContext(Dispatchers.IO) {
         runCatching {
@@ -33,22 +36,34 @@ class MediaStoreExporter(
                 throw IOException("Downloaded video file not found on device")
             }
 
-            val safeCourse = FilenameSanitizer.sanitize(download.courseName, maxLength = 60, fallback = "Course")
             val roleSuffix = if (download.streamRole == StreamRole.DUAL) " (Cam 2)" else ""
             val safeTitle = FilenameSanitizer.sanitize("${download.title}$roleSuffix", maxLength = 100, fallback = "Lecture_${download.lectureId}")
             val displayName = "$safeTitle.mp4"
-            val relativeSubPath = "${Environment.DIRECTORY_MOVIES}/BetterBGU/$safeCourse"
+            val exportMode = exportFolderModeProvider()
+            val relativeSubPath = ExportPaths.relativePath(Environment.DIRECTORY_MOVIES, exportMode)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
+                val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                val column = MediaStore.Video.Media.DISPLAY_NAME
+                val existing = resolver.query(
+                    collection,
+                    arrayOf(column),
+                    "${MediaStore.Video.Media.RELATIVE_PATH} = ?",
+                    arrayOf(ExportPaths.queryRelativePath(relativeSubPath)),
+                    null,
+                )?.use { cursor ->
+                    buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                }.orEmpty()
+                val name = ExportNames.available(displayName, existing::contains)
                 val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+                    put(column, name)
                     put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                     put(MediaStore.Video.Media.RELATIVE_PATH, relativeSubPath)
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
 
-                val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                val uri = resolver.insert(collection, values)
                     ?: throw IOException("Failed to create MediaStore entry")
 
                 try {
@@ -67,30 +82,32 @@ class MediaStoreExporter(
                     throw e
                 }
 
+                val savedName = resolver.query(uri, arrayOf(column), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                } ?: name
                 ExportResult(
-                    displayPath = "$relativeSubPath/$displayName",
-                    fileName = displayName,
+                    displayPath = "$relativeSubPath/$savedName",
+                    fileName = savedName,
                 )
             } else {
                 @Suppress("DEPRECATION")
                 val moviesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-                val targetDir = File(moviesDir, "BetterBGU/$safeCourse").apply { mkdirs() }
-                val targetFile = File(targetDir, displayName)
-                sourceFile.copyTo(targetFile, overwrite = true)
+                val targetDir = ExportPaths.legacyDirectory(moviesDir, exportMode)
+                val target = ExportNames.copyToDownloads(sourceFile, targetDir, displayName)
 
                 ExportResult(
-                    displayPath = "$relativeSubPath/$displayName",
-                    fileName = displayName,
+                    displayPath = "$relativeSubPath/${target.name}",
+                    fileName = target.name,
                 )
             }
         }
     }
 
     /**
-     * Copies a downloaded course file into public `Downloads/BetterBGU/<SanitizedCourseName>/<SanitizedFilename>`.
+     * Copies a downloaded course file into public `Downloads/BetterBGU/<SanitizedFilename>`
+     * or directly into `Downloads/<SanitizedFilename>` based on [ExportFolderMode].
      */
     suspend fun exportToPublicDownloads(
-        courseName: String,
         filename: String,
         mimeType: String,
         sourceFile: File,
@@ -100,9 +117,9 @@ class MediaStoreExporter(
                 throw IOException("Downloaded file not found on device")
             }
 
-            val safeCourse = FilenameSanitizer.sanitize(courseName, maxLength = 60, fallback = "Course")
             val safeFilename = sanitizePreservingExtension(filename)
-            val relativeSubPath = "${Environment.DIRECTORY_DOWNLOADS}/BetterBGU/$safeCourse"
+            val exportMode = exportFolderModeProvider()
+            val relativeSubPath = ExportPaths.relativePath(Environment.DIRECTORY_DOWNLOADS, exportMode)
             val effectiveMime = mimeType.ifBlank { "application/octet-stream" }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -111,7 +128,7 @@ class MediaStoreExporter(
                 val column = MediaStore.Downloads.DISPLAY_NAME
                 val existing = resolver.query(
                     collection, arrayOf(column), "${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                    arrayOf("$relativeSubPath/"), null,
+                    arrayOf(ExportPaths.queryRelativePath(relativeSubPath)), null,
                 )?.use { cursor ->
                     buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
                 }.orEmpty()
@@ -150,7 +167,7 @@ class MediaStoreExporter(
             } else {
                 @Suppress("DEPRECATION")
                 val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val targetDir = File(downloadsDir, "BetterBGU/$safeCourse")
+                val targetDir = ExportPaths.legacyDirectory(downloadsDir, exportMode)
                 val target = ExportNames.copyToDownloads(sourceFile, targetDir, safeFilename)
                 ExportResult(displayPath = "$relativeSubPath/${target.name}", fileName = target.name)
             }

@@ -18,6 +18,7 @@ import com.betterbgu.app.core.security.SignOutCoordinator
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.AppAccentColor
 import com.betterbgu.app.core.settings.AppSettings
+import com.betterbgu.app.core.settings.ExportFolderMode
 import com.betterbgu.app.core.settings.SettingsRepository
 import com.betterbgu.app.core.settings.ThemeMode
 import com.betterbgu.app.core.storage.AppStorageManager
@@ -203,6 +204,10 @@ class SettingsViewModel(
 
     fun setWifiOnlyDownloads(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setWifiOnlyDownloads(enabled) }
+    }
+
+    fun setExportFolderMode(mode: ExportFolderMode) {
+        viewModelScope.launch { settingsRepository.setExportFolderMode(mode) }
     }
 
     fun setAnnouncementNotificationsEnabled(enabled: Boolean) {

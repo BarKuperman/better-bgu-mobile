@@ -54,6 +54,17 @@ enum class AnnouncementNotificationScope {
     }
 }
 
+enum class ExportFolderMode(val displayName: String) {
+    APP_FOLDER("BetterBGU folder"),
+    DIRECT("Downloads"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): ExportFolderMode =
+            raw?.let { name -> entries.firstOrNull { it.name == name } } ?: APP_FOLDER
+    }
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledDark: Boolean = false,
@@ -64,6 +75,7 @@ data class AppSettings(
     val continueWatchingDismissedAtMs: Long = 0L,
     val defaultPlaybackSpeed: Float = 1.0f,
     val wifiOnlyDownloads: Boolean = true,
+    val exportFolderMode: ExportFolderMode = ExportFolderMode.APP_FOLDER,
     val captionsDefault: Boolean = true,
     val hideSpeakerNames: Boolean = true,
     val defaultAudioBoostPercent: Int = 100,
@@ -112,6 +124,7 @@ class SettingsRepository(
             continueWatchingDismissedAtMs = (prefs[KEY_CONTINUE_WATCHING_DISMISSED_AT_MS] ?: 0L).coerceAtLeast(0L),
             defaultPlaybackSpeed = (prefs[KEY_DEFAULT_SPEED] ?: 1.0f).coerceIn(0.5f, 3.0f),
             wifiOnlyDownloads = prefs[KEY_WIFI_ONLY] ?: true,
+            exportFolderMode = ExportFolderMode.fromStoredName(prefs[KEY_EXPORT_FOLDER_MODE]),
             captionsDefault = prefs[KEY_CAPTIONS_DEFAULT] ?: true,
             hideSpeakerNames = prefs[KEY_HIDE_SPEAKER_NAMES] ?: true,
             defaultAudioBoostPercent = (prefs[KEY_AUDIO_BOOST] ?: 100).coerceIn(100, 300),
@@ -187,6 +200,10 @@ class SettingsRepository(
 
     suspend fun setWifiOnlyDownloads(wifiOnly: Boolean) {
         context.settingsDataStore.edit { it[KEY_WIFI_ONLY] = wifiOnly }
+    }
+
+    suspend fun setExportFolderMode(mode: ExportFolderMode) {
+        context.settingsDataStore.edit { it[KEY_EXPORT_FOLDER_MODE] = mode.name }
     }
 
     suspend fun setCaptionsDefault(enabled: Boolean) {
@@ -299,6 +316,7 @@ class SettingsRepository(
         private val KEY_CONTINUE_WATCHING_DISMISSED_AT_MS = longPreferencesKey("continue_watching_dismissed_at_ms")
         private val KEY_DEFAULT_SPEED = floatPreferencesKey("default_playback_speed")
         private val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only_downloads")
+        private val KEY_EXPORT_FOLDER_MODE = stringPreferencesKey("export_folder_mode")
         private val KEY_CAPTIONS_DEFAULT = booleanPreferencesKey("captions_default")
         private val KEY_HIDE_SPEAKER_NAMES = booleanPreferencesKey("hide_speaker_names")
         private val KEY_AUDIO_BOOST = intPreferencesKey("default_audio_boost_percent")

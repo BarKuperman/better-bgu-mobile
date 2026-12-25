@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Grade
 import androidx.compose.material.icons.outlined.Lock
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.AppAccentColor
+import com.betterbgu.app.core.settings.ExportFolderMode
 import com.betterbgu.app.core.settings.ThemeMode
 import com.betterbgu.app.core.storage.formatStorageBytes
 import com.betterbgu.app.ui.theme.BidiText
@@ -1375,6 +1377,47 @@ internal fun StorageSettingsSection(
                 onCheckedChange = viewModel::setWifiOnlyDownloads,
                 position = ExpressiveRowPosition.FIRST,
             )
+
+            ExpressiveRowCard(position = ExpressiveRowPosition.MIDDLE) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SettingsNeutralIconBadge(icon = Icons.Outlined.Folder)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Export Location",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = when (uiState.settings.exportFolderMode) {
+                                    ExportFolderMode.APP_FOLDER -> "Downloads/BetterBGU · Movies/BetterBGU"
+                                    ExportFolderMode.DIRECT -> "Directly in Downloads · Movies"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    SettingsSegmentedPillRow(
+                        options = listOf(
+                            ExportFolderMode.APP_FOLDER to "BetterBGU folder",
+                            ExportFolderMode.DIRECT to "Downloads",
+                        ),
+                        selected = uiState.settings.exportFolderMode,
+                        onSelect = viewModel::setExportFolderMode,
+                    )
+                }
+            }
 
             ExpressiveRowCard(
                 position = ExpressiveRowPosition.LAST,

@@ -208,7 +208,10 @@ class AppContainer(context: Context) {
     }
 
     val mediaStoreExporter: MediaStoreExporter by lazy {
-        MediaStoreExporter(appContext)
+        MediaStoreExporter(
+            context = appContext,
+            exportFolderModeProvider = { settingsRepository.currentSettings().exportFolderMode },
+        )
     }
 
     val announcementNotificationScheduler: AnnouncementNotificationScheduler by lazy {

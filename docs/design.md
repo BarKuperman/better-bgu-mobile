@@ -169,7 +169,7 @@ For a Moodle file resource missing from the index, posts and replies first sync 
 
 Opening and sharing a course file uses its existing sanitized filename, including the original case, spaces, underscores, and extension. Private folders separate files with the same name. The Files tab can still show the Moodle activity title. Cached attachments use a private folder for each discussion and attachment.
 
-On first open, share, or export, move an older prefixed course file locally. Keep the old name accessible until the new file is ready and Room records its path. Existing public copies stay in place. When exporting another copy to Downloads, add a number before the extension, such as `Lecture (1).pdf`.
+On first open, share, or export, move an older prefixed course file locally. Keep the old name accessible until the new file is ready and Room records its path. Existing public copies stay in place. Public exports save into `Downloads/BetterBGU/` (and `Movies/BetterBGU/` for videos) by default or directly into `Downloads/` (and `Movies/`) via **Settings → Storage & Diagnostics → Export Location**—never into per-course subfolders. When exporting another copy, add a number before the extension, such as `Lecture (1).pdf`.
 
 ## 12. App updates
 
