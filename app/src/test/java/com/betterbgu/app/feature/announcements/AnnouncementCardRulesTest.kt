@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class AnnouncementCardRulesTest {
 
@@ -13,7 +15,6 @@ class AnnouncementCardRulesTest {
             authorName = "  פרופ' יוסי כהן  ",
             createdText = "25-12-2026 14:30",
             latestReplyMs = 0L,
-            nowMs = 1_766_670_000_000L,
         )
 
         assertEquals("פרופ' יוסי כהן", meta.author)
@@ -22,27 +23,26 @@ class AnnouncementCardRulesTest {
     }
 
     @Test
-    fun withRepliesKeepsAuthorInAuthorSlotAndLabelsReplyTimeInTimestampSlot() {
-        val nowMs = 1_766_670_000_000L
-        val replyMs = nowMs - 15 * 60_000L
+    fun withRepliesUsesSameDateFormatAndKeepsAuthorInAuthorSlot() {
+        val replyMs = ZonedDateTime.of(2026, 12, 25, 18, 10, 0, 0, ZoneId.of("Asia/Jerusalem"))
+            .toInstant()
+            .toEpochMilli()
 
         val hebrewMeta = AnnouncementCardRules.resolveFooterMeta(
             authorName = "דנה כהן",
             createdText = "20-12-2026 09:00",
             latestReplyMs = replyMs,
-            nowMs = nowMs,
         )
         assertEquals("דנה כהן", hebrewMeta.author)
-        assertEquals("Latest reply · 15m ago", hebrewMeta.timestamp)
+        assertEquals("Latest reply · 25-12-2026 18:10", hebrewMeta.timestamp)
 
         val englishMeta = AnnouncementCardRules.resolveFooterMeta(
             authorName = "John Doe",
             createdText = "20-12-2026 09:00",
             latestReplyMs = replyMs,
-            nowMs = nowMs,
         )
         assertEquals("John Doe", englishMeta.author)
-        assertEquals("Latest reply · 15m ago", englishMeta.timestamp)
+        assertEquals("Latest reply · 25-12-2026 18:10", englishMeta.timestamp)
     }
 
     @Test

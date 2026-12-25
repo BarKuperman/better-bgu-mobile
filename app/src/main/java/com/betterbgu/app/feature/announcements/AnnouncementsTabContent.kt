@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +27,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -309,58 +309,94 @@ fun AnnouncementCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val footerMeta = AnnouncementCardRules.resolveFooterMeta(
-                    authorName = announcement.authorName,
-                    createdText = announcement.createdText,
-                    latestReplyMs = announcement.latestReplyMs,
-                )
-                CardAuthorTimestampRow(
-                    author = footerMeta.author,
-                    timestamp = footerMeta.timestamp,
-                    modifier = Modifier.weight(1f),
-                )
+            val footerMeta = AnnouncementCardRules.resolveFooterMeta(
+                authorName = announcement.authorName,
+                createdText = announcement.createdText,
+                latestReplyMs = announcement.latestReplyMs,
+            )
+            CardFooterSection(
+                author = footerMeta.author,
+                timestamp = footerMeta.timestamp,
+                replyCount = announcement.replyCount,
+                attachmentCount = attachmentCount,
+                highlightReplies = unread,
+            )
+        }
+    }
+}
 
-                if (attachmentCount > 0) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AttachFile,
-                            contentDescription = "Attachments",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+@Composable
+internal fun CardFooterSection(
+    author: String,
+    timestamp: String,
+    replyCount: Int,
+    attachmentCount: Int,
+    highlightReplies: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val hasAuthor = author.isNotBlank()
+    val hasTimestamp = timestamp.isNotBlank()
+    val hasCounts = replyCount > 0 || attachmentCount > 0
+    if (!hasAuthor && !hasTimestamp && !hasCounts) return
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (hasCounts) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (replyCount > 0) {
+                        FooterCountPill(
+                            icon = Icons.Outlined.Forum,
+                            contentDescription = "Replies",
+                            count = replyCount,
+                            highlighted = highlightReplies,
                         )
-                        Text(
-                            text = attachmentCount.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    }
+                    if (attachmentCount > 0) {
+                        FooterCountPill(
+                            icon = Icons.Outlined.AttachFile,
+                            contentDescription = "Attachments",
+                            count = attachmentCount,
+                            highlighted = false,
                         )
                     }
                 }
-
-                if (announcement.replyCount > 0) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Forum,
-                            contentDescription = "Replies",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = announcement.replyCount.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (hasAuthor) {
+                    BidiText(
+                        text = author,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (hasTimestamp) {
+                    BidiText(
+                        text = timestamp,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -368,47 +404,43 @@ fun AnnouncementCard(
 }
 
 @Composable
-internal fun CardAuthorTimestampRow(
-    author: String,
-    timestamp: String,
-    modifier: Modifier = Modifier,
+private fun FooterCountPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    count: Int,
+    highlighted: Boolean,
 ) {
-    val hasAuthor = author.isNotBlank()
-    val hasTimestamp = timestamp.isNotBlank()
-    if (!hasAuthor && !hasTimestamp) {
-        Spacer(modifier = modifier)
-        return
+    val containerColor = if (highlighted) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val contentColor = if (highlighted) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(999.dp),
     ) {
-        if (hasAuthor) {
-            BidiText(
-                text = author,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(14.dp),
+                tint = contentColor,
             )
-        }
-        if (hasAuthor && hasTimestamp) {
             Text(
-                text = "·",
+                text = count.toString(),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium,
+                color = contentColor,
                 maxLines = 1,
-            )
-        }
-        if (hasTimestamp) {
-            BidiText(
-                text = timestamp,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -1,6 +1,6 @@
 package com.betterbgu.app.feature.announcements
 
-import com.betterbgu.app.ui.theme.formatLastUpdated
+import com.betterbgu.app.core.network.MoodleAnnouncementParsers
 
 data class CardAuthorTimestamp(
     val author: String,
@@ -14,11 +14,11 @@ object AnnouncementCardRules {
         authorName: String,
         createdText: String,
         latestReplyMs: Long,
-        nowMs: Long = System.currentTimeMillis(),
     ): CardAuthorTimestamp {
         val author = authorName.trim()
         val timestamp = if (latestReplyMs > 0L) {
-            "Latest reply · ${formatLastUpdated(latestReplyMs, nowMs)}"
+            val formatted = MoodleAnnouncementParsers.formatEpochMs(latestReplyMs)
+            if (formatted.isNotBlank()) "Latest reply · $formatted" else createdText.trim()
         } else {
             createdText.trim()
         }
