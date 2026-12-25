@@ -208,3 +208,7 @@ Downloading a scanned exam notebook (`קובץ המחברת`) is a verified 2-st
 - **Navigation (Phase 1 — Option A):** 4-tab root shell `Courses · Deadlines · Exams · Saved`, moving `Settings` to a top-bar gear icon (keeping `SettingsScreen` as a standalone route so a future migration to a `More` / BGU hub tab is effortless).
 - **Offline Cache:** Room `exam_records` table with explicit migration (`MIGRATION_10_11`), `isInitialLoading = true` zero-flash contract, and full wipe on sign-out.
 - **Selective Calendar Export:** Extend `IcsCalendarBuilder` / `CalendarExportHelper` with RFC 5545 all-day events (`VALUE=DATE`) and a multi-select moed-type picker (`מועד א'`, `מועד ב'`, `מיוחד`, `בוחן 1`, `בוחן 2`, etc.), automatically excluding past dates, `טרם שובצה`, and `עבודה`.
+
+## Notification scope
+
+The custom course selection applies only to Moodle announcement checks. Gezer requests and grade settings remain independent.

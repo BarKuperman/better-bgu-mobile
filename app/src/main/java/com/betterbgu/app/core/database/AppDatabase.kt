@@ -30,7 +30,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ZoomMeetingEntity::class,
         ExamRecordEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -524,6 +524,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE announcements ADD COLUMN latestReplyMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE announcements ADD COLUMN readReplyCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE announcements ADD COLUMN readReplyMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE announcements ADD COLUMN activityVersion INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE announcements ADD COLUMN replyAlert INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE announcements ADD COLUMN repliesStale INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE announcements SET latestReplyMs = modifiedAtEpochMs WHERE replyCount > 0")
+                db.execSQL("UPDATE announcements SET readReplyCount = replyCount, readReplyMs = latestReplyMs, hasNotified = 1")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -541,6 +554,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                 .build()
         }

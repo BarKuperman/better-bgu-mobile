@@ -23,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lock
@@ -63,6 +62,7 @@ import com.betterbgu.app.core.database.CourseForumEntity
 import com.betterbgu.app.core.database.ForumDiscussionEntity
 import com.betterbgu.app.core.database.ForumNotifyMode
 import com.betterbgu.app.core.repository.AnnouncementDiffRules
+import com.betterbgu.app.feature.announcements.CardFooterSection
 import com.betterbgu.app.ui.theme.BidiText
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -584,65 +584,13 @@ fun ForumDiscussionCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val meta = listOf(discussion.authorName, discussion.createdText)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    BidiText(
-                        text = meta,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-
-                if (attachmentCount > 0) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AttachFile,
-                            contentDescription = "Attachments",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = attachmentCount.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                if (discussion.replyCount > 0) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Forum,
-                            contentDescription = "Replies",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = discussion.replyCount.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+            CardFooterSection(
+                author = discussion.authorName.trim(),
+                timestamp = discussion.createdText.trim(),
+                replyCount = discussion.replyCount,
+                attachmentCount = attachmentCount,
+                highlightReplies = unread,
+            )
         }
     }
 }

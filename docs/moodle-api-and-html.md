@@ -496,3 +496,19 @@ These endpoints are specific to Ben-Gurion University's Moodle installation (`bl
 On the BGU Moodle HTTPS origin, accept plain view links under either the site root or `/moodle`. Resolve `mod/assign/view.php?id=` and `mod/quiz/view.php?id=` by course module ID in Room, preserving the stored activity ID even for HTML fallback rows. Course and user grade report links use the course ID. For `mod/forum/discuss.php?d=`, check announcements before forum discussions. Extra parameters and nonempty fragments retain browser behavior. Resolution makes no network requests.
 
 For `mod/resource/view.php?id=`, look up the latest synced standalone file (`itemType = FILE`) by module ID. Older offline copies may still exist after a rename. Use the stored file URL and the existing course file manager for downloads. On a cache miss in a forum post, announcement, or reply, refresh only the source course via the existing course contents sync and retry once. Keep the web fallback for unresolved files after a successful refresh. On sync failure, show a retry message without launching the browser.
+
+## Announcement course selection
+
+Resolve the background scope from cached courses before batching news forums. An empty explicit selection makes no announcement requests. The picker refreshes through the existing All courses listing.
+
+## Announcement activity in Room 12
+
+Track reply activity, stale details, the read position and alert version per discussion. Migration seeds existing counts without replaying old alerts. A section sync timestamp distinguishes a successful empty sync from first use.
+
+## Background news checks
+
+Every scheduled check reads the latest discussion page for each scoped news forum even when metadata is unchanged. Pages are ordered by latest activity. Read at most three pages per forum per pass and resume long scans. Save data and sync markers together. Pending unread activities are delivered by discussion ID with version-specific acknowledgements, even after a previous fetch failed.
+
+## Metadata comparison
+
+Read optional istracked and unreadpostscount from the existing forum batch. Compare discussion totals and tracked unread counts to the previous sample without influencing actual alerts. Score successful REST checks, excluding failed runs, HTML fallback and incomplete pagination. Estimate saved discussion-page requests with one shared batch counted per comparable run. Changes are net visible count increases, so simultaneous deletion and addition can cancel out.

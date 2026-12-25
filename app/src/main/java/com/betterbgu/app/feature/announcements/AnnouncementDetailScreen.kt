@@ -41,6 +41,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import com.betterbgu.app.ui.theme.AppRefreshBox
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -86,7 +89,7 @@ import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.HtmlTableBlock
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AnnouncementDetailScreen(
     viewModel: AnnouncementDetailViewModel,
@@ -213,6 +216,15 @@ fun AnnouncementDetailScreen(
         val replies = remember(announcement.repliesJson) {
             AnnouncementDiffRules.parseReplies(announcement.repliesJson)
         }
+        val jump = remember(announcement.discussionId) { BringIntoViewRequester() }
+        val target = uiState.unreadBeforeOpen?.takeUnless { announcement.repliesStale || uiState.isLoadingDetail }
+        val first = remember(target, replies) { target?.let { AnnouncementDiffRules.firstUnreadIndex(it, replies) } }
+        if (target != null && replies.isNotEmpty()) {
+            LaunchedEffect(target.discussionId) {
+                androidx.compose.runtime.withFrameNanos { }
+                jump.bringIntoView()
+            }
+        }
         val blocks = remember(announcement.bodyHtml) {
             MoodleAnnouncementParsers.parseHtmlBlocks(
                 html = announcement.bodyHtml.orEmpty(),
@@ -321,10 +333,13 @@ fun AnnouncementDetailScreen(
                     }
                 }
 
+                if (announcement.repliesStale && !uiState.isLoadingDetail) {
+                    TextButton(onClick = viewModel::loadDetail) { Text("Retry loading replies") }
+                }
                 // Follow-up replies (also fully selectable with clickable links)
                 if (replies.isNotEmpty() || (uiState.isLoadingDetail && announcement.replyCount > 0)) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    HorizontalDivider()
+                    HorizontalDivider(if (first == null) Modifier.bringIntoViewRequester(jump) else Modifier)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -347,7 +362,18 @@ fun AnnouncementDetailScreen(
 
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            replies.forEach { reply ->
+                            replies.forEachIndexed { index, reply ->
+                                if (index == first) {
+                                    Row(
+                                        Modifier.fillMaxWidth().bringIntoViewRequester(jump).padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        HorizontalDivider(Modifier.weight(1f))
+                                        Text("New replies", color = MaterialTheme.colorScheme.primary)
+                                        HorizontalDivider(Modifier.weight(1f))
+                                    }
+                                }
                                 ReplyCard(
                                     reply = reply,
                                     openingAttachmentUrl = uiState.openingAttachmentUrl,

@@ -231,7 +231,7 @@ interface AnnouncementDao {
         """
         SELECT * FROM announcements
         WHERE courseId = :courseId
-        ORDER BY isPinned DESC, createdAtEpochMs DESC, discussionId DESC
+        ORDER BY MAX(latestReplyMs, createdAtEpochMs) DESC, discussionId DESC
         """,
     )
     fun observeForCourse(courseId: Long): Flow<List<AnnouncementEntity>>
@@ -239,7 +239,7 @@ interface AnnouncementDao {
     @Query("SELECT COUNT(*) FROM announcements WHERE courseId = :courseId AND isRead = 0")
     fun observeUnreadCountForCourse(courseId: Long): Flow<Int>
 
-    @Query("SELECT * FROM announcements ORDER BY createdAtEpochMs DESC, discussionId DESC")
+    @Query("SELECT * FROM announcements ORDER BY MAX(latestReplyMs, createdAtEpochMs) DESC, discussionId DESC")
     fun observeAll(): Flow<List<AnnouncementEntity>>
 
     @Query(
@@ -247,7 +247,7 @@ interface AnnouncementDao {
         SELECT a.* FROM announcements a
         INNER JOIN courses c ON c.id = a.courseId
         WHERE c.isFavourite = 1
-        ORDER BY a.createdAtEpochMs DESC, a.discussionId DESC
+        ORDER BY MAX(a.latestReplyMs, a.createdAtEpochMs) DESC, a.discussionId DESC
         """,
     )
     fun observeForStarredCourses(): Flow<List<AnnouncementEntity>>
@@ -270,17 +270,20 @@ interface AnnouncementDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(announcement: AnnouncementEntity)
 
-    @Query("UPDATE announcements SET isRead = 1 WHERE discussionId = :discussionId")
+    @Query("UPDATE announcements SET isRead = 1, hasNotified = 1, readReplyCount = replyCount, readReplyMs = latestReplyMs, replyAlert = 0 WHERE discussionId = :discussionId")
     suspend fun markRead(discussionId: Long)
 
-    @Query("UPDATE announcements SET isRead = 1 WHERE courseId = :courseId")
+    @Query("UPDATE announcements SET isRead = 1, hasNotified = 1, readReplyCount = replyCount, readReplyMs = latestReplyMs, replyAlert = 0 WHERE courseId = :courseId")
     suspend fun markAllReadForCourse(courseId: Long)
 
-    @Query("UPDATE announcements SET isRead = 1")
+    @Query("UPDATE announcements SET isRead = 1, hasNotified = 1, readReplyCount = replyCount, readReplyMs = latestReplyMs, replyAlert = 0")
     suspend fun markAllRead()
 
-    @Query("UPDATE announcements SET hasNotified = 1 WHERE discussionId IN (:discussionIds)")
-    suspend fun markNotified(discussionIds: List<Long>)
+    @Query("SELECT * FROM announcements WHERE isRead = 0 AND hasNotified = 0")
+    suspend fun pending(): List<AnnouncementEntity>
+
+    @Query("UPDATE announcements SET hasNotified = 1 WHERE discussionId = :id AND activityVersion = :version")
+    suspend fun markNotified(id: Long, version: Long)
 
     @Query("DELETE FROM announcements")
     suspend fun clearAll()

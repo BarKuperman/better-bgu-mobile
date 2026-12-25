@@ -17,7 +17,8 @@ import kotlinx.coroutines.launch
 
 data class AnnouncementDetailUiState(
     val announcement: AnnouncementEntity? = null,
-    val isLoadingDetail: Boolean = false,
+    val isLoadingDetail: Boolean = true,
+    val unreadBeforeOpen: AnnouncementEntity? = null,
     val openingAttachmentUrl: String? = null,
     val snackbarMessage: String? = null,
 )
@@ -28,7 +29,8 @@ class AnnouncementDetailViewModel(
     private val attachmentOpener: AttachmentOpener,
 ) : ViewModel() {
 
-    private val isLoadingDetail = MutableStateFlow(false)
+    private val isLoadingDetail = MutableStateFlow(true)
+    private var unreadBeforeOpen: AnnouncementEntity? = null
     private val openingAttachmentUrl = MutableStateFlow<String?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
 
@@ -40,6 +42,7 @@ class AnnouncementDetailViewModel(
     ) { item, loading, opening, snack ->
         AnnouncementDetailUiState(
             announcement = item,
+            unreadBeforeOpen = unreadBeforeOpen,
             isLoadingDetail = loading,
             openingAttachmentUrl = opening,
             snackbarMessage = snack,
@@ -51,12 +54,16 @@ class AnnouncementDetailViewModel(
     )
 
     init {
-        loadDetail()
+        loadDetail(opening = true)
     }
 
-    fun loadDetail() {
+    fun loadDetail() = loadDetail(opening = false)
+
+    private fun loadDetail(opening: Boolean) {
         viewModelScope.launch {
-            repository.markAnnouncementRead(discussionId)
+            if (opening) {
+                unreadBeforeOpen = repository.openAnnouncement(discussionId)?.takeIf { !it.isRead && it.replyAlert }
+            }
             isLoadingDetail.value = true
             repository.loadAnnouncementDetailIfNeeded(discussionId).onFailure { err ->
                 snackbarMessage.value = err.message ?: "Could not load full announcement"

@@ -229,6 +229,20 @@ class SettingsViewModel(
         }
     }
 
+    val announcementAnalysis = settingsRepository.analysis
+
+    fun resetAnnouncementAnalysis() {
+        viewModelScope.launch { settingsRepository.resetAnalysis() }
+    }
+
+    val announcementCourses = repository.observeCourses(CourseClassification.ALL)
+
+    suspend fun refreshAnnouncementCourses() = repository.refreshCourses(CourseClassification.ALL)
+
+    fun saveSelectedCourses(ids: Set<Long>) {
+        viewModelScope.launch { settingsRepository.saveSelectedCourses(ids) }
+    }
+
     fun setAnnouncementNotificationScope(scope: AnnouncementNotificationScope) {
         viewModelScope.launch { settingsRepository.setAnnouncementNotificationScope(scope) }
     }

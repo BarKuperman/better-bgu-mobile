@@ -1,5 +1,6 @@
 package com.betterbgu.app.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -135,6 +136,12 @@ data class AnnouncementEntity(
     val repliesJson: String?,
     val isRead: Boolean,
     val hasNotified: Boolean,
+    @ColumnInfo(defaultValue = "0") val latestReplyMs: Long = 0,
+    @ColumnInfo(defaultValue = "0") val readReplyCount: Int = 0,
+    @ColumnInfo(defaultValue = "0") val readReplyMs: Long = 0,
+    @ColumnInfo(defaultValue = "0") val activityVersion: Long = 0,
+    @ColumnInfo(defaultValue = "0") val replyAlert: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val repliesStale: Boolean = false,
     val lastSyncedAt: Long,
 )
 

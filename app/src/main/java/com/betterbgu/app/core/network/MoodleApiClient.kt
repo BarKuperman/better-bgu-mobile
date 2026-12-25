@@ -409,14 +409,15 @@ class MoodleApiClient(
                     )
                 }
 
-                val discussions = mobile.getForumDiscussions(
+                val discussions = mobile.getForumDiscussionsWithWarnings(
                     forumId = forumInfo.forumId,
                     forumCmId = forumInfo.cmId,
                     courseId = courseId,
                 )
                 return CourseAnnouncementsFetchResult(
                     forumInfo = forumInfo,
-                    announcements = discussions,
+                    announcements = discussions.discussions,
+                    hasMore = discussions.discussions.size + discussions.warningsCount >= 25,
                     usedHtmlFallback = false,
                 )
             } catch (restError: Exception) {
@@ -1749,6 +1750,7 @@ class MoodleApiClient(
 data class CourseAnnouncementsFetchResult(
     val forumInfo: ParsedForumInfo?,
     val announcements: List<ParsedAnnouncement>,
+    val hasMore: Boolean = false,
     val usedHtmlFallback: Boolean,
 )
 

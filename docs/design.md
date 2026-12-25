@@ -182,3 +182,23 @@ Courses and Settings share one bottom sheet with installed and available version
 **Install update** starts a private download. Closing the sheet keeps the transfer active and defers installation to **Install now**. Leaving the foreground pauses the transfer. Resume in the same process only. A new process discards unfinished files and waits for a new tap. A verified APK survives cancellation and permission denial until the app updates or a newer release supersedes it.
 
 Use a separate GitHub client with no university credentials. Match the stable tag, release APK and SHA-256 asset. Recheck the digest, package name, signing certificates, version name and Android version code before every install. Permit an equal day-based code only for a newer version name. Share only the verified APK through a temporary FileProvider read grant. Android handles installation confirmation. The app schedules no background update checks.
+
+## Announcement settings
+
+Course Announcements offers Starred, In Progress and Selected courses. The searchable picker starts with the active scope and remembers saved choices until sign-out. Refresh loads all courses. Saving no courses pauses announcement checks without changing grade or forum settings.
+
+## Announcement activity
+
+Sort announcement lists by latest activity. Label reply dates and keep the original date in detail. Opening clears the unread count immediately. Capture the previous read position first, then reveal the New replies divider once fresh content loads. A missing target falls back to the replies section.
+
+## Recent announcement checks
+
+Expand Recent checks under Course Announcements to see the last five background attempts. Only start times and fixed outcome labels are saved, and sign-out clears them. A gap alone cannot identify why Android delayed a check.
+
+## Courses bell
+
+Keep the bell touch target at least 48dp. Measure the unread badge outside the circular icon clip, hide it at zero and cap the visual count at 99+. Accessibility announces the full count.
+
+## Announcement sync analysis
+
+Under Course Announcements, compare metadata predictions with scheduled discussion checks. The first complete sample establishes a baseline. Keep per-course totals locally until reset or sign-out. A miss is a change the metadata strategy would have skipped on that check. Zero observed replies cannot establish reliability.

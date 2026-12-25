@@ -76,4 +76,40 @@ class AnnouncementDiffTest {
         assertTrue(preservedFirst.hasNotified)
         assertEquals("<p>Cached body 1</p>", preservedFirst.bodyHtml)
     }
+
+    @Test fun repliesReopenOnceAndKeepTheOriginalReadPosition() {
+        val item = parsed(1, "News").copy(replyCount = 9)
+        val old = AnnouncementDiffRules.merge(emptyList(), listOf(item), "", 1, true).mergedEntities
+        val fresh = item.copy(replyCount = 12, modifiedAtEpochMs = 5000)
+        val updated = AnnouncementDiffRules.merge(old, listOf(fresh), "", 2, true).newlyNotifiable.single()
+        assertFalse(updated.isRead)
+        assertTrue(updated.replyAlert && updated.repliesStale)
+        assertEquals("3 new replies · News", com.betterbgu.app.core.notifications.AnnouncementAlertRules.text(updated))
+        assertEquals(9, updated.readReplyCount)
+        assertEquals(5000L, updated.latestReplyMs)
+        val posted = listOf(updated.copy(hasNotified = true))
+        for (next in listOf(fresh, fresh.copy(modifiedAtEpochMs = 6000), fresh.copy(replyCount = 11))) {
+            assertTrue(AnnouncementDiffRules.merge(posted, listOf(next), "", 3, true).newlyNotifiable.isEmpty())
+        }
+    }
+
+    @Test fun firstPostAfterSuccessfulEmptySeedIsNew() {
+        val result = AnnouncementDiffRules.merge(emptyList(), listOf(parsed(1, "First")), "", 1, true, false)
+        assertEquals(1, result.newlyNotifiable.size)
+    }
+
+    @Test fun firstUnreadSurvivesDeletedReply() {
+        val before = AnnouncementDiffRules.merge(
+            emptyList(), listOf(parsed(1, "News").copy(replyCount = 9)), "", 1, true,
+        ).mergedEntities.single()
+        val replies = (1..12).map {
+            com.betterbgu.app.core.network.AnnouncementReply(
+                postId = it.toLong(), subject = "", authorName = "", bodyHtml = "",
+                createdAtEpochMs = if (it <= 9) 1000 else 2000, isDeleted = it == 10,
+            )
+        }
+        assertEquals(10, AnnouncementDiffRules.firstUnreadIndex(before, replies))
+        assertEquals(9, AnnouncementDiffRules.firstUnreadIndex(before, replies.filterNot { it.isDeleted }))
+        assertEquals(null, AnnouncementDiffRules.firstUnreadIndex(before, emptyList()))
+    }
 }
