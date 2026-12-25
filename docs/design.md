@@ -194,3 +194,7 @@ Sort announcement lists by latest activity. Label reply dates and keep the origi
 ## Recent announcement checks
 
 Expand Recent checks under Course Announcements to see the last five background attempts. Only start times and fixed outcome labels are saved, and sign-out clears them. A gap alone cannot identify why Android delayed a check.
+
+## Courses bell
+
+Keep the bell touch target at least 48dp. Measure the unread badge outside the circular icon clip, hide it at zero and cap the visual count at 99+. Accessibility announces the full count.

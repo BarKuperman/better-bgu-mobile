@@ -18,7 +18,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,18 +42,27 @@ val StudyBannerShape = RoundedCornerShape(22.dp)
 
 @Composable
 fun CountAction(icon: ImageVector, label: String, count: Int, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        BadgedBox(badge = {
-            if (count > 0) {
-                Badge(
-                    containerColor = MaterialTheme.colorScheme.tertiary,
-                    contentColor = MaterialTheme.colorScheme.onTertiary,
-                ) { Text(if (count > 99) "99+" else count.toString()) }
-            }
-        }) {
-            Icon(icon, contentDescription = label)
+    val badge = unreadBadgeLabel(count)
+    Box {
+        IconButton(onClick = onClick, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+            Icon(icon, contentDescription = if (badge == null) label else "$label, $count unread")
+        }
+        // The button clips its content to a circle. Measure the badge as a sibling so
+        // wider counts and larger fonts reserve space before the adjacent action.
+        if (badge != null) {
+            Badge(
+                modifier = Modifier.padding(start = 29.dp, top = 2.dp).clearAndSetSemantics { },
+                containerColor = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary,
+            ) { Text(badge, maxLines = 1, softWrap = false) }
         }
     }
+}
+
+internal fun unreadBadgeLabel(count: Int): String? = when {
+    count <= 0 -> null
+    count > 99 -> "99+"
+    else -> count.toString()
 }
 
 @Composable
