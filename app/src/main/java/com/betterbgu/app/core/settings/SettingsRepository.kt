@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.betterbgu.app.core.network.CourseClassification
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +39,7 @@ enum class AppAccentColor(val displayName: String) {
 
 enum class AnnouncementNotificationScope {
     STARRED,
+    SELECTED,
     IN_PROGRESS;
 
     companion object {
@@ -64,6 +66,7 @@ data class AppSettings(
     val defaultAudioBoostPercent: Int = 100,
     val announcementNotificationsEnabled: Boolean = false,
     val announcementCheckIntervalMinutes: Long = 60L,
+    val selectedAnnouncementCourses: Set<Long>? = null,
     val announcementNotificationScope: AnnouncementNotificationScope = AnnouncementNotificationScope.STARRED,
     val forumNotificationsEnabled: Boolean = true,
     val forumCheckIntervalMinutes: Long = 60L,
@@ -112,7 +115,10 @@ class SettingsRepository(
             announcementCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
                 prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L,
             ),
-            announcementNotificationScope = AnnouncementNotificationScope.fromStoredName(prefs[KEY_ANNOUNCEMENT_SCOPE]),
+            selectedAnnouncementCourses = prefs[KEY_SELECTED_COURSES]?.mapNotNull { it.toLongOrNull() }?.toSet(),
+            announcementNotificationScope = if (prefs[KEY_ANNOUNCEMENT_SCOPE] == AnnouncementNotificationScope.SELECTED.name) {
+                AnnouncementNotificationScope.SELECTED
+            } else AnnouncementNotificationScope.fromStoredName(prefs[KEY_ANNOUNCEMENT_SCOPE]),
             forumNotificationsEnabled = prefs[KEY_FORUM_NOTIFS_ENABLED] ?: true,
             forumCheckIntervalMinutes = com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(
                 prefs[KEY_FORUM_INTERVAL_MIN] ?: (prefs[KEY_ANNOUNCEMENT_INTERVAL_MIN] ?: 60L),
@@ -203,6 +209,22 @@ class SettingsRepository(
         }
     }
 
+    suspend fun saveSelectedCourses(ids: Set<Long>) {
+        context.settingsDataStore.edit {
+            it[KEY_SELECTED_COURSES] = ids.map(Long::toString).toSet()
+            it[KEY_ANNOUNCEMENT_SCOPE] = AnnouncementNotificationScope.SELECTED.name
+        }
+    }
+
+    suspend fun clearAnnouncementPreferences() {
+        context.settingsDataStore.edit {
+            it.remove(KEY_SELECTED_COURSES)
+            if (it[KEY_ANNOUNCEMENT_SCOPE] == AnnouncementNotificationScope.SELECTED.name) {
+                it.remove(KEY_ANNOUNCEMENT_SCOPE)
+            }
+        }
+    }
+
     suspend fun setAnnouncementNotificationScope(scope: AnnouncementNotificationScope) {
         context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_SCOPE] = scope.name }
     }
@@ -260,6 +282,7 @@ class SettingsRepository(
         private val KEY_AUDIO_BOOST = intPreferencesKey("default_audio_boost_percent")
         private val KEY_ANNOUNCEMENT_NOTIFS_ENABLED = booleanPreferencesKey("announcement_notifs_enabled")
         private val KEY_ANNOUNCEMENT_INTERVAL_MIN = longPreferencesKey("announcement_interval_min")
+        private val KEY_SELECTED_COURSES = stringSetPreferencesKey("announcement_course_ids")
         private val KEY_ANNOUNCEMENT_SCOPE = stringPreferencesKey("announcement_scope")
         private val KEY_FORUM_NOTIFS_ENABLED = booleanPreferencesKey("forum_notifs_enabled")
         private val KEY_FORUM_INTERVAL_MIN = longPreferencesKey("forum_interval_min")

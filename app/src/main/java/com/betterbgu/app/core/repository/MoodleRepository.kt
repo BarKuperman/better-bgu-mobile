@@ -637,9 +637,10 @@ class MoodleRepository(
         scope: AnnouncementNotificationScope? = null,
         isBackgroundSync: Boolean = false,
         forceAll: Boolean = false,
+        selectedIds: Set<Long> = emptySet(),
         preFetchedAllForums: Map<Long, List<ParsedForumInfo>>? = null,
     ): Result<List<AnnouncementEntity>> = runCatching {
-        val courses = resolveCoursesForAnnouncementScope(scope)
+        val courses = resolveCoursesForAnnouncementScope(scope, selectedIds)
         if (courses.isEmpty()) return@runCatching emptyList()
 
         val courseIds = courses.map { it.id }
@@ -698,8 +699,12 @@ class MoodleRepository(
         newlyNotifiable
     }
 
-    private suspend fun resolveCoursesForAnnouncementScope(scope: AnnouncementNotificationScope?): List<CourseEntity> {
+    private suspend fun resolveCoursesForAnnouncementScope(
+        scope: AnnouncementNotificationScope?,
+        selectedIds: Set<Long> = emptySet(),
+    ): List<CourseEntity> {
         return when (scope) {
+            AnnouncementNotificationScope.SELECTED -> courseDao.getAllCoursesOnce().filter { it.id in selectedIds && it.visible }
             AnnouncementNotificationScope.STARRED -> courseDao.getStarredCoursesOnce()
             AnnouncementNotificationScope.IN_PROGRESS -> courseDao.getInProgressCoursesOnce()
             null -> {
@@ -966,11 +971,12 @@ class MoodleRepository(
      */
     suspend fun fetchSharedForumsBatch(
         includeAnnouncementsScope: AnnouncementNotificationScope?,
+        selectedIds: Set<Long> = emptySet(),
         includeWatchedForums: Boolean,
     ): Map<Long, List<ParsedForumInfo>>? {
         val courseIds = linkedSetOf<Long>()
         if (includeAnnouncementsScope != null) {
-            resolveCoursesForAnnouncementScope(includeAnnouncementsScope).forEach { courseIds += it.id }
+            resolveCoursesForAnnouncementScope(includeAnnouncementsScope, selectedIds).forEach { courseIds += it.id }
         }
         if (includeWatchedForums) {
             courseForumDao.getWatchedForumsOnce().forEach { courseIds += it.courseId }

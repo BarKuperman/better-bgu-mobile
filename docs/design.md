@@ -182,3 +182,7 @@ Courses and Settings share one bottom sheet with installed and available version
 **Install update** starts a private download. Closing the sheet keeps the transfer active and defers installation to **Install now**. Leaving the foreground pauses the transfer. Resume in the same process only. A new process discards unfinished files and waits for a new tap. A verified APK survives cancellation and permission denial until the app updates or a newer release supersedes it.
 
 Use a separate GitHub client with no university credentials. Match the stable tag, release APK and SHA-256 asset. Recheck the digest, package name, signing certificates, version name and Android version code before every install. Permit an equal day-based code only for a newer version name. Share only the verified APK through a temporary FileProvider read grant. Android handles installation confirmation. The app schedules no background update checks.
+
+## Announcement settings
+
+Course Announcements offers Starred, In Progress and Selected courses. The searchable picker starts with the active scope and remembers saved choices until sign-out. Refresh loads all courses. Saving no courses pauses announcement checks without changing grade or forum settings.

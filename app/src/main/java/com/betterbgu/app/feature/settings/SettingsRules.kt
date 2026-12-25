@@ -131,7 +131,13 @@ object SettingsRules {
 
         SettingsCategory.NOTIFICATIONS -> {
             val active = activeAlertsCount(settings)
-            val base = if (active == 0) "All paused" else "$active active"
+            val base = when {
+                active == 0 -> "All paused"
+                settings.announcementNotificationsEnabled &&
+                    settings.announcementNotificationScope == com.betterbgu.app.core.settings.AnnouncementNotificationScope.SELECTED ->
+                    "$active active · ${settings.selectedAnnouncementCourses.orEmpty().size} selected courses"
+                else -> "$active active"
+            }
             if (settings.quietHoursEnabled) "$base · Quiet 00:00–06:00" else base
         }
 

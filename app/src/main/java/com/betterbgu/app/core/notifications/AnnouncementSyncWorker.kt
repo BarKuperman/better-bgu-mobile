@@ -59,6 +59,7 @@ class AnnouncementSyncWorker(
 
         val sharedBatchForums = if (runAnnouncements || runForums) {
             appContainer.repository.fetchSharedForumsBatch(
+                selectedIds = settings.selectedAnnouncementCourses.orEmpty(),
                 includeAnnouncementsScope = if (runAnnouncements) {
                     settings.announcementNotificationScope
                 } else {
@@ -73,6 +74,7 @@ class AnnouncementSyncWorker(
         if (runAnnouncements) {
             val result = appContainer.repository.refreshMultipleCoursesAnnouncements(
                 scope = settings.announcementNotificationScope,
+                selectedIds = settings.selectedAnnouncementCourses.orEmpty(),
                 isBackgroundSync = true,
                 forceAll = false,
                 preFetchedAllForums = sharedBatchForums,

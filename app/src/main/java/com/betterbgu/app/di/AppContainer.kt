@@ -327,6 +327,7 @@ class AppContainer(context: Context) {
 
                 override suspend fun clearDatabase() {
                     repository.clearAllUserData()
+                    settingsRepository.clearAnnouncementPreferences()
                     settingsRepository.setContinueWatchingDismissedAtMs(0L)
                 }
 

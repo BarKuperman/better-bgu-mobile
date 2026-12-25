@@ -757,6 +757,8 @@ internal fun NotificationsSettingsSection(
     viewModel: SettingsViewModel,
 ) {
     val settings = uiState.settings
+    var picking by remember { mutableStateOf(false) }
+    if (picking) AnnouncementCoursePicker(settings, viewModel) { picking = false }
     var customIntervalTarget by remember { mutableStateOf<String?>(null) }
     val activeCount = SettingsRules.activeAlertsCount(settings)
 
@@ -787,10 +789,10 @@ internal fun NotificationsSettingsSection(
                 summary = SettingsRules.formatIntervalSummary(
                     enabled = settings.announcementNotificationsEnabled,
                     minutes = settings.announcementCheckIntervalMinutes,
-                    scopeLabel = if (settings.announcementNotificationScope == AnnouncementNotificationScope.STARRED) {
-                        "Starred"
-                    } else {
-                        "In Progress"
+                    scopeLabel = when (settings.announcementNotificationScope) {
+                        AnnouncementNotificationScope.SELECTED -> "Selected (${settings.selectedAnnouncementCourses.orEmpty().size})"
+                        AnnouncementNotificationScope.STARRED -> "Starred"
+                        AnnouncementNotificationScope.IN_PROGRESS -> "In Progress"
                     },
                 ),
                 enabled = settings.announcementNotificationsEnabled,
@@ -800,6 +802,7 @@ internal fun NotificationsSettingsSection(
                 onOpenCustom = { customIntervalTarget = "announcements" },
                 scope = settings.announcementNotificationScope,
                 onSelectScope = viewModel::setAnnouncementNotificationScope,
+                onPickCourses = { picking = true },
             )
 
             NotificationChannelCard(
@@ -952,6 +955,7 @@ private fun NotificationChannelCard(
     onOpenCustom: () -> Unit,
     scope: AnnouncementNotificationScope? = null,
     onSelectScope: ((AnnouncementNotificationScope) -> Unit)? = null,
+    onPickCourses: (() -> Unit)? = null,
 ) {
     val presets = listOf(15L to "15m", 30L to "30m", 60L to "1h", 180L to "3h")
     val isCustom = presets.none { it.first == currentMinutes }
@@ -1031,7 +1035,22 @@ private fun NotificationChannelCard(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                SettingsSegmentedPillRow(
+                                if (onPickCourses != null) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingsChoicePill("Starred", scope == AnnouncementNotificationScope.STARRED) {
+                                            onSelectScope(AnnouncementNotificationScope.STARRED)
+                                        }
+                                        SettingsChoicePill("In Progress", scope == AnnouncementNotificationScope.IN_PROGRESS) {
+                                            onSelectScope(AnnouncementNotificationScope.IN_PROGRESS)
+                                        }
+                                        SettingsChoicePill("Selected courses", scope == AnnouncementNotificationScope.SELECTED, onPickCourses)
+                                    }
+                                    if (scope == AnnouncementNotificationScope.SELECTED) {
+                                        androidx.compose.material3.TextButton(onClick = onPickCourses) {
+                                            Text("Manage selected courses")
+                                        }
+                                    }
+                                } else SettingsSegmentedPillRow(
                                     options = listOf(
                                         AnnouncementNotificationScope.STARRED to "Starred",
                                         AnnouncementNotificationScope.IN_PROGRESS to "In Progress",
