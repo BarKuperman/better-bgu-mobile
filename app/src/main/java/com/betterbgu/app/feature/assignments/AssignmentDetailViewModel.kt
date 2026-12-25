@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.AssignmentEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.notifications.AttachmentOpener
 import com.betterbgu.app.core.repository.MoodleRepository
@@ -20,6 +23,7 @@ import kotlinx.coroutines.launch
 data class AssignmentDetailUiState(
     val assignment: AssignmentEntity? = null,
     val isRefreshing: Boolean = false,
+    val loadError: AppError? = null,
     val openingAttachmentUrl: String? = null,
     val snackbarEvent: AppSnackbarEvent? = null,
 )
@@ -32,6 +36,7 @@ class AssignmentDetailViewModel(
 
     private data class MutableUi(
         val isRefreshing: Boolean = false,
+        val loadError: AppError? = null,
         val openingAttachmentUrl: String? = null,
         val snackbarEvent: AppSnackbarEvent? = null,
     )
@@ -45,6 +50,7 @@ class AssignmentDetailViewModel(
         AssignmentDetailUiState(
             assignment = entity,
             isRefreshing = ui.isRefreshing,
+            loadError = ui.loadError,
             openingAttachmentUrl = ui.openingAttachmentUrl,
             snackbarEvent = ui.snackbarEvent,
         )
@@ -70,16 +76,23 @@ class AssignmentDetailViewModel(
     fun refresh() {
         if (_ui.value.isRefreshing) return
         viewModelScope.launch {
-            _ui.update { it.copy(isRefreshing = true) }
+            _ui.update { it.copy(isRefreshing = true, loadError = null) }
             repository.refreshAssignmentDetail(assignId)
                 .onSuccess {
-                    _ui.update { it.copy(isRefreshing = false) }
+                    _ui.update { it.copy(isRefreshing = false, loadError = null) }
                 }
                 .onFailure { err ->
+                    val hasCached = uiState.value.assignment != null
+                    val mapped = AppErrorMapper.from(
+                        throwable = err,
+                        fallback = "Could not refresh assignment status.",
+                        hasCachedData = hasCached,
+                    )
                     _ui.update {
                         it.copy(
                             isRefreshing = false,
-                            snackbarEvent = AppSnackbarEvent(err.message ?: "Failed to refresh assignment status"),
+                            loadError = if (hasCached) null else mapped,
+                            snackbarEvent = if (hasCached) AppSnackbarEvent(mapped.message) else null,
                         )
                     }
                 }
@@ -95,7 +108,15 @@ class AssignmentDetailViewModel(
                 attachment = attachment,
             ).onFailure { err ->
                 _ui.update {
-                    it.copy(snackbarEvent = AppSnackbarEvent(err.message ?: "Failed to open attachment"))
+                    it.copy(
+                        snackbarEvent = AppSnackbarEvent(
+                            AppErrorMapper.message(
+                                throwable = err,
+                                fallback = "Could not open attachment.",
+                                source = ErrorSource.FILE,
+                            ),
+                        ),
+                    )
                 }
             }
             _ui.update { it.copy(openingAttachmentUrl = null) }
@@ -131,7 +152,15 @@ class AssignmentDetailViewModel(
             assignment = current,
         ).onFailure { err ->
             _ui.update {
-                it.copy(snackbarEvent = AppSnackbarEvent(err.message ?: "Could not open calendar app"))
+                it.copy(
+                    snackbarEvent = AppSnackbarEvent(
+                        AppErrorMapper.message(
+                            throwable = err,
+                            fallback = "Could not open calendar app.",
+                            source = ErrorSource.CALENDAR,
+                        ),
+                    ),
+                )
             }
         }
     }

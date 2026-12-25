@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.ForumDiscussionEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.notifications.AnnouncementNotificationScheduler
 import com.betterbgu.app.core.notifications.AttachmentOpener
@@ -20,6 +23,7 @@ import kotlinx.coroutines.launch
 data class ForumDiscussionDetailUiState(
     val discussion: ForumDiscussionEntity? = null,
     val isLoadingDetail: Boolean = false,
+    val loadError: AppError? = null,
     val openingAttachmentUrl: String? = null,
     val snackbarMessage: String? = null,
 )
@@ -33,25 +37,28 @@ class ForumDiscussionDetailViewModel(
 ) : ViewModel() {
 
     private val isLoadingDetail = MutableStateFlow(false)
+    private val loadError = MutableStateFlow<AppError?>(null)
     private val openingAttachmentUrl = MutableStateFlow<String?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<ForumDiscussionDetailUiState> = combine(
         repository.observeForumDiscussion(discussionId),
         isLoadingDetail,
+        loadError,
         openingAttachmentUrl,
         snackbarMessage,
-    ) { discussion, loading, openingUrl, snackbar ->
+    ) { discussion, loading, err, openingUrl, snackbar ->
         ForumDiscussionDetailUiState(
             discussion = discussion,
             isLoadingDetail = loading,
+            loadError = err,
             openingAttachmentUrl = openingUrl,
             snackbarMessage = snackbar,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = ForumDiscussionDetailUiState(),
+        initialValue = ForumDiscussionDetailUiState(isLoadingDetail = true),
     )
 
     init {
@@ -65,12 +72,21 @@ class ForumDiscussionDetailViewModel(
         if (isLoadingDetail.value) return
         viewModelScope.launch {
             isLoadingDetail.value = true
+            loadError.value = null
             repository.loadForumDiscussionDetail(
                 discussionId = discussionId,
                 forceRefresh = forceRefresh,
             ).onFailure { err ->
-                if (forceRefresh) {
-                    snackbarMessage.value = err.message ?: "Failed to refresh replies"
+                val hasCached = uiState.value.discussion != null
+                val mapped = AppErrorMapper.from(
+                    throwable = err,
+                    fallback = "Could not load replies.",
+                    hasCachedData = hasCached,
+                )
+                if (!hasCached) {
+                    loadError.value = mapped
+                } else if (forceRefresh) {
+                    snackbarMessage.value = mapped.message
                 }
             }
             isLoadingDetail.value = false
@@ -104,7 +120,11 @@ class ForumDiscussionDetailViewModel(
                 discussionId = discussionId,
                 attachment = attachment,
             ).onFailure { err ->
-                snackbarMessage.value = err.message ?: "Could not open attachment"
+                snackbarMessage.value = AppErrorMapper.message(
+                    throwable = err,
+                    fallback = "Could not open attachment.",
+                    source = ErrorSource.FILE,
+                )
             }
             openingAttachmentUrl.value = null
         }

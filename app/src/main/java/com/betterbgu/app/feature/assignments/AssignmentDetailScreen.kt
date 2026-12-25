@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -191,7 +192,23 @@ fun AssignmentDetailScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator()
+                if (uiState.isRefreshing) {
+                    CircularProgressIndicator()
+                } else {
+                    val err = uiState.loadError
+                    if (err != null) {
+                        AppErrorState(
+                            error = err,
+                            onRetry = viewModel::refresh,
+                        )
+                    } else {
+                        AppErrorState(
+                            message = "Assignment details aren't cached yet.",
+                            title = "Assignment unavailable",
+                            onRetry = viewModel::refresh,
+                        )
+                    }
+                }
             }
             return@Scaffold
         }

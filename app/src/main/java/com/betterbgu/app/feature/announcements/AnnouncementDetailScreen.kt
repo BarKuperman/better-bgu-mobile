@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -200,11 +201,19 @@ fun AnnouncementDetailScreen(
                 if (uiState.isLoadingDetail) {
                     CircularProgressIndicator()
                 } else {
-                    Text(
-                        text = "Announcement not found",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val err = uiState.loadError
+                    if (err != null) {
+                        AppErrorState(
+                            error = err,
+                            onRetry = viewModel::loadDetail,
+                        )
+                    } else {
+                        AppErrorState(
+                            message = "This announcement isn't cached on this device yet.",
+                            title = "Announcement unavailable",
+                            onRetry = viewModel::loadDetail,
+                        )
+                    }
                 }
             }
             return@Scaffold

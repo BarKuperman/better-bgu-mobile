@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -24,9 +22,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.ui.theme.AppErrorBanner
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +64,7 @@ data class CoursePageDetailUiState(
     val module: CoursePageModuleEntity? = null,
     val courseName: String = "",
     val isLoading: Boolean = false,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
     val snackbarMessage: String? = null,
 )
 
@@ -76,7 +76,7 @@ class CoursePageDetailViewModel(
 
     private data class LocalUi(
         val isLoading: Boolean = false,
-        val errorMessage: String? = null,
+        val error: AppError? = null,
         val snackbarMessage: String? = null,
     )
 
@@ -91,7 +91,7 @@ class CoursePageDetailViewModel(
             module = module,
             courseName = course?.fullname.orEmpty(),
             isLoading = ui.isLoading,
-            errorMessage = ui.errorMessage,
+            error = ui.error,
             snackbarMessage = ui.snackbarMessage,
         )
     }.stateIn(
@@ -108,10 +108,14 @@ class CoursePageDetailViewModel(
         load(forceRefresh = true)
     }
 
+    fun dismissError() {
+        localUi.update { it.copy(error = null) }
+    }
+
     private fun load(forceRefresh: Boolean) {
         if (localUi.value.isLoading) return
         viewModelScope.launch {
-            localUi.update { it.copy(isLoading = true, errorMessage = null) }
+            localUi.update { it.copy(isLoading = true, error = null) }
             repository.loadCoursePageModuleContent(
                 courseId = courseId,
                 cmId = cmId,
@@ -126,10 +130,16 @@ class CoursePageDetailViewModel(
                     }
                 },
                 onFailure = { err ->
+                    val current = uiState.value.module
+                    val hasCached = !current?.pageContentHtml.isNullOrBlank() || !current?.descriptionHtml.isNullOrBlank()
                     localUi.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.message ?: "Failed to load page content",
+                            error = AppErrorMapper.from(
+                                throwable = err,
+                                fallback = "Could not load page content.",
+                                hasCachedData = hasCached,
+                            ),
                         )
                     }
                 },
@@ -232,27 +242,19 @@ fun CoursePageDetailScreen(
                         CircularProgressIndicator()
                     }
                 }
-                html.isBlank() && !uiState.errorMessage.isNullOrBlank() -> {
+                html.isBlank() && uiState.error != null -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp),
+                            .verticalScroll(rememberScrollState()),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text(
-                                text = uiState.errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            Button(onClick = viewModel::refresh) {
-                                Text("Retry")
-                            }
-                        }
+                        AppErrorState(
+                            error = uiState.error!!,
+                            onRetry = viewModel::refresh,
+                            secondaryActionLabel = "Open in Moodle",
+                            onSecondaryAction = { openCoursePageUrl(context, moodleUrl) },
+                        )
                     }
                 }
                 else -> {
@@ -273,19 +275,12 @@ fun CoursePageDetailScreen(
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            if (!uiState.errorMessage.isNullOrBlank()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = uiState.errorMessage.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(12.dp),
-                                    )
-                                }
+                            uiState.error?.let { err ->
+                                AppErrorBanner(
+                                    error = err,
+                                    onRetry = viewModel::refresh,
+                                    onDismiss = viewModel::dismissError,
+                                )
                             }
 
                             BidiText(

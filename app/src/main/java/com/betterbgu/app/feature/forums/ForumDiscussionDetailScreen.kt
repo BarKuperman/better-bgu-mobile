@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -242,11 +243,19 @@ fun ForumDiscussionDetailScreen(
                 if (uiState.isLoadingDetail) {
                     CircularProgressIndicator()
                 } else {
-                    Text(
-                        text = "Discussion not found",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val err = uiState.loadError
+                    if (err != null) {
+                        AppErrorState(
+                            error = err,
+                            onRetry = { viewModel.loadDetail(forceRefresh = true) },
+                        )
+                    } else {
+                        AppErrorState(
+                            message = "This discussion isn't cached on this device yet.",
+                            title = "Discussion unavailable",
+                            onRetry = { viewModel.loadDetail(forceRefresh = true) },
+                        )
+                    }
                 }
             }
             return@Scaffold

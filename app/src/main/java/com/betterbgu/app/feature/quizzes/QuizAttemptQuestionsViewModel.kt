@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.QuizAttemptDetailEntity
 import com.betterbgu.app.core.database.QuizEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorKind
+import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.network.MoodleQuizParsers
 import com.betterbgu.app.core.network.MoodleRestException
 import com.betterbgu.app.core.network.ParsedQuizQuestion
@@ -32,7 +35,7 @@ data class QuizAttemptQuestionsUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val reviewRestricted: Boolean = false,
-    val errorMessage: String? = null,
+    val error: AppError? = null,
 )
 
 class QuizAttemptQuestionsViewModel(
@@ -47,7 +50,7 @@ class QuizAttemptQuestionsViewModel(
         val isLoading: Boolean = true,
         val isRefreshing: Boolean = false,
         val reviewRestricted: Boolean = false,
-        val errorMessage: String? = null,
+        val error: AppError? = null,
     )
 
     private val _ui = MutableStateFlow(MutableUi())
@@ -75,7 +78,7 @@ class QuizAttemptQuestionsViewModel(
             isLoading = ui.isLoading && detail == null,
             isRefreshing = ui.isRefreshing,
             reviewRestricted = ui.reviewRestricted,
-            errorMessage = ui.errorMessage,
+            error = ui.error,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -95,31 +98,44 @@ class QuizAttemptQuestionsViewModel(
         load(forceRefresh = true)
     }
 
+    fun dismissError() {
+        _ui.update { it.copy(error = null) }
+    }
+
     private fun load(forceRefresh: Boolean) {
         if (_ui.value.isRefreshing) return
         viewModelScope.launch {
-            _ui.update { it.copy(isRefreshing = true, errorMessage = null, reviewRestricted = false) }
+            _ui.update { it.copy(isRefreshing = true, error = null, reviewRestricted = false) }
             repository.loadQuizAttemptQuestions(
                 quizId = quizId,
                 attemptId = attemptId,
                 isReview = isReview,
                 forceRefresh = forceRefresh,
             ).onSuccess {
-                _ui.update { it.copy(isLoading = false, isRefreshing = false, errorMessage = null) }
+                _ui.update { it.copy(isLoading = false, isRefreshing = false, error = null) }
             }.onFailure { err ->
                 val restCode = (err as? MoodleRestException)?.errorCode.orEmpty().lowercase()
                 val restricted = restCode.contains("noreview") ||
                     restCode.contains("cannotreview") ||
                     err.message.orEmpty().contains("not permitted to review", ignoreCase = true)
+                val hasCached = uiState.value.allQuestions.isNotEmpty()
                 _ui.update {
                     it.copy(
                         isLoading = false,
                         isRefreshing = false,
                         reviewRestricted = restricted,
-                        errorMessage = if (restricted) {
-                            "Review is not currently permitted by your instructor for this attempt."
+                        error = if (restricted) {
+                            AppError(
+                                kind = AppErrorKind.AUTH_EXPIRED,
+                                message = "Review is not currently permitted by your instructor for this attempt.",
+                                isRetryable = false,
+                            )
                         } else {
-                            err.message ?: "Failed to load quiz questions"
+                            AppErrorMapper.from(
+                                throwable = err,
+                                fallback = "Could not load quiz questions.",
+                                hasCachedData = hasCached,
+                            )
                         },
                     )
                 }

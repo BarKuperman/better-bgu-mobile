@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.betterbgu.app.core.database.AnnouncementEntity
+import com.betterbgu.app.core.error.AppError
+import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.network.AnnouncementAttachment
 import com.betterbgu.app.core.notifications.AttachmentOpener
 import com.betterbgu.app.core.repository.MoodleRepository
@@ -19,6 +22,7 @@ data class AnnouncementDetailUiState(
     val announcement: AnnouncementEntity? = null,
     val isLoadingDetail: Boolean = true,
     val unreadBeforeOpen: AnnouncementEntity? = null,
+    val loadError: AppError? = null,
     val openingAttachmentUrl: String? = null,
     val snackbarMessage: String? = null,
 )
@@ -31,19 +35,22 @@ class AnnouncementDetailViewModel(
 
     private val isLoadingDetail = MutableStateFlow(true)
     private var unreadBeforeOpen: AnnouncementEntity? = null
+    private val loadError = MutableStateFlow<AppError?>(null)
     private val openingAttachmentUrl = MutableStateFlow<String?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<AnnouncementDetailUiState> = combine(
         repository.observeAnnouncement(discussionId),
         isLoadingDetail,
+        loadError,
         openingAttachmentUrl,
         snackbarMessage,
-    ) { item, loading, opening, snack ->
+    ) { item, loading, err, opening, snack ->
         AnnouncementDetailUiState(
             announcement = item,
             unreadBeforeOpen = unreadBeforeOpen,
             isLoadingDetail = loading,
+            loadError = err,
             openingAttachmentUrl = opening,
             snackbarMessage = snack,
         )
@@ -65,8 +72,19 @@ class AnnouncementDetailViewModel(
                 unreadBeforeOpen = repository.openAnnouncement(discussionId)?.takeIf { !it.isRead && it.replyAlert }
             }
             isLoadingDetail.value = true
+            loadError.value = null
             repository.loadAnnouncementDetailIfNeeded(discussionId).onFailure { err ->
-                snackbarMessage.value = err.message ?: "Could not load full announcement"
+                val hasCached = uiState.value.announcement != null
+                val mapped = AppErrorMapper.from(
+                    throwable = err,
+                    fallback = "Could not load announcement.",
+                    hasCachedData = hasCached,
+                )
+                if (hasCached) {
+                    snackbarMessage.value = mapped.message
+                } else {
+                    loadError.value = mapped
+                }
             }
             isLoadingDetail.value = false
         }
@@ -77,7 +95,11 @@ class AnnouncementDetailViewModel(
         viewModelScope.launch {
             openingAttachmentUrl.value = attachment.fileUrl
             attachmentOpener.downloadAndOpen(activityContext, discussionId, attachment).onFailure { err ->
-                snackbarMessage.value = "Failed to open attachment: ${err.message}"
+                snackbarMessage.value = AppErrorMapper.message(
+                    throwable = err,
+                    fallback = "Could not open attachment.",
+                    source = ErrorSource.FILE,
+                )
             }
             openingAttachmentUrl.value = null
         }
