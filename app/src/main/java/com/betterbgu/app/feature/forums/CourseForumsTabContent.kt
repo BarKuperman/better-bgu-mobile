@@ -63,6 +63,7 @@ import com.betterbgu.app.core.database.CourseForumEntity
 import com.betterbgu.app.core.database.ForumDiscussionEntity
 import com.betterbgu.app.core.database.ForumNotifyMode
 import com.betterbgu.app.core.repository.AnnouncementDiffRules
+import com.betterbgu.app.feature.announcements.CardAuthorTimestampRow
 import com.betterbgu.app.ui.theme.BidiText
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -589,21 +590,11 @@ fun ForumDiscussionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val meta = listOf(discussion.authorName, discussion.createdText)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    BidiText(
-                        text = meta,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+                CardAuthorTimestampRow(
+                    author = discussion.authorName.trim(),
+                    timestamp = discussion.createdText.trim(),
+                    modifier = Modifier.weight(1f),
+                )
 
                 if (attachmentCount > 0) {
                     Row(

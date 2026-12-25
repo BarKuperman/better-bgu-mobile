@@ -314,25 +314,16 @@ fun AnnouncementCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val meta = if (announcement.latestReplyMs > 0) {
-                    val time = com.betterbgu.app.ui.theme.formatLastUpdated(announcement.latestReplyMs)
-                    listOf("Latest reply · $time", announcement.authorName)
-                } else listOf(announcement.authorName, announcement.createdText)
-                val label = meta
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-                if (label.isNotBlank()) {
-                    BidiText(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+                val footerMeta = AnnouncementCardRules.resolveFooterMeta(
+                    authorName = announcement.authorName,
+                    createdText = announcement.createdText,
+                    latestReplyMs = announcement.latestReplyMs,
+                )
+                CardAuthorTimestampRow(
+                    author = footerMeta.author,
+                    timestamp = footerMeta.timestamp,
+                    modifier = Modifier.weight(1f),
+                )
 
                 if (attachmentCount > 0) {
                     Row(
@@ -372,6 +363,53 @@ fun AnnouncementCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun CardAuthorTimestampRow(
+    author: String,
+    timestamp: String,
+    modifier: Modifier = Modifier,
+) {
+    val hasAuthor = author.isNotBlank()
+    val hasTimestamp = timestamp.isNotBlank()
+    if (!hasAuthor && !hasTimestamp) {
+        Spacer(modifier = modifier)
+        return
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (hasAuthor) {
+            BidiText(
+                text = author,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+        if (hasAuthor && hasTimestamp) {
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        if (hasTimestamp) {
+            BidiText(
+                text = timestamp,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
