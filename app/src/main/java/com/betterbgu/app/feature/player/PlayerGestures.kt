@@ -39,7 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -72,6 +74,7 @@ fun PlayerGestureLayer(
     onVolumeChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = LocalHapticFeedback.current
     var seekSide by remember { mutableIntStateOf(0) } // -1 left, +1 right, 0 none
     var cumulativeSeekSeconds by remember { mutableIntStateOf(0) }
     var seekRippleToken by remember { mutableIntStateOf(0) }
@@ -114,6 +117,7 @@ fun PlayerGestureLayer(
                     },
                     onLongPress = {
                         longPressActive = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onStartTempSpeed()
                     },
                     onTap = {
