@@ -84,6 +84,7 @@ class AnnouncementDiffTest {
         val updated = AnnouncementDiffRules.merge(old, listOf(fresh), "", 2, true).newlyNotifiable.single()
         assertFalse(updated.isRead)
         assertTrue(updated.replyAlert && updated.repliesStale)
+        assertEquals("3 new replies · News", com.betterbgu.app.core.notifications.AnnouncementAlertRules.text(updated))
         assertEquals(9, updated.readReplyCount)
         assertEquals(5000L, updated.latestReplyMs)
         val posted = listOf(updated.copy(hasNotified = true))

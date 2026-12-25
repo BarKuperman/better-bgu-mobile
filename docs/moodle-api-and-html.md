@@ -504,3 +504,7 @@ Resolve the background scope from cached courses before batching news forums. An
 ## Announcement activity in Room 12
 
 Track reply activity, stale details, the read position and alert version per discussion. Migration seeds existing counts without replaying old alerts. A section sync timestamp distinguishes a successful empty sync from first use.
+
+## Background news checks
+
+Every scheduled check reads the latest discussion page for each scoped news forum even when metadata is unchanged. Pages are ordered by latest activity. Read at most three pages per forum per pass and resume long scans. Save data and sync markers together. Pending unread activities are delivered by discussion ID with version-specific acknowledgements, even after a previous fetch failed.

@@ -48,6 +48,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
@@ -587,52 +589,59 @@ class MoodleRepository(
         lastSyncedAt = syncedAtMs,
     )
 
+    private val newsLocks = ConcurrentHashMap<Long, Mutex>()
+
     suspend fun refreshCourseAnnouncements(
         courseId: Long,
         isBackgroundSync: Boolean = false,
-    ): Result<List<AnnouncementEntity>> {
-        return runCatching {
+        forum: ParsedForumInfo? = null,
+    ): Result<List<AnnouncementEntity>> = runCatching {
+        newsLocks.getOrPut(courseId) { Mutex() }.withLock {
             val course = courseDao.getCourseById(courseId)
+            val since = getSectionLastSyncedAt(courseId, "announcements")
+            val nowMs = System.currentTimeMillis()
             val result = apiClient.fetchCourseAnnouncements(
                 courseId = courseId,
-                cachedForumId = course?.announcementsForumId?.takeIf { it > 0L },
-                cachedForumCmId = course?.announcementsForumCmId?.takeIf { it > 0L },
+                cachedForumId = forum?.forumId ?: course?.announcementsForumId?.takeIf { it > 0L },
+                cachedForumCmId = forum?.cmId ?: course?.announcementsForumCmId?.takeIf { it > 0L },
             )
-
-            result.forumInfo?.let { info ->
-                courseDao.updateAnnouncementsForumMeta(
-                    courseId = courseId,
-                    forumId = if (info.forumId > 0L) info.forumId else course?.announcementsForumId,
-                    forumCmId = if (info.cmId > 0L) info.cmId else course?.announcementsForumCmId,
-                    numDiscussions = if (info.numDiscussions > 0) info.numDiscussions else result.announcements.size,
-                    lastModified = if (info.timeModifiedSec > 0L) info.timeModifiedSec else (course?.announcementsLastModified ?: 0L),
+            val info = forum ?: result.forumInfo
+            val fetched = result.announcements.toMutableList()
+            // Most checks end on page one. Continue past pinned posts and bursts of activity.
+            var nextPage = getSectionLastSyncedAt(courseId, "announcementPage").toInt().coerceAtLeast(1)
+            val continuing = nextPage > 1
+            var more = info != null && !result.usedHtmlFallback && result.hasMore &&
+                fetched.none { !it.isPinned && it.modifiedAtEpochMs < since }
+            var pages = 1
+            while (more && pages < 3 && info != null) {
+                val page = apiClient.fetchForumDiscussionsPage(courseId, info.forumId, info.cmId, nextPage++)
+                fetched.addAll(page.discussions)
+                more = page.hasMore && page.discussions.none { !it.isPinned && it.modifiedAtEpochMs < since }
+                pages++
+            }
+            database.withTransaction {
+                val existing = announcementDao.getForCourseOnce(courseId)
+                val merge = AnnouncementDiffRules.merge(
+                    existing, fetched.distinctBy { it.discussionId }, course?.fullname.orEmpty(),
+                    nowMs, isBackgroundSync, (existing.isEmpty() || continuing) && since == 0L,
                 )
+                announcementDao.upsertAll(merge.mergedEntities)
+                if (info != null) {
+                    courseDao.updateAnnouncementsForumMeta(
+                        courseId, info.forumId, info.cmId,
+                        forum?.numDiscussions ?: info.numDiscussions.takeIf { it > 0 }
+                            ?: course?.announcementsNumDiscussions ?: 0,
+                        forum?.timeModifiedSec ?: info.timeModifiedSec.takeIf { it > 0 }
+                            ?: course?.announcementsLastModified ?: 0L,
+                    )
+                }
+                recordSectionSynced(courseId, "announcementPage", if (more) nextPage.toLong() else 1L)
+                if (!more) recordSectionSynced(courseId, "announcements", nowMs)
+                merge.newlyNotifiable
             }
-
-            val existing = announcementDao.getForCourseOnce(courseId)
-            val nowMs = System.currentTimeMillis()
-            val mergeOutput = AnnouncementDiffRules.merge(
-                existing = existing,
-                fetched = result.announcements,
-                courseName = course?.fullname ?: "Course #$courseId",
-                nowMs = nowMs,
-                isBackgroundSync = isBackgroundSync,
-                isInitialSeed = existing.isEmpty() && getSectionLastSyncedAt(courseId, "announcements") == 0L,
-            )
-            if (mergeOutput.mergedEntities.isNotEmpty()) {
-                announcementDao.upsertAll(mergeOutput.mergedEntities)
-            }
-            recordSectionSynced(courseId, "announcements", nowMs)
-            mergeOutput.newlyNotifiable
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
-    /**
-     * Efficient batch announcement refresh across courses:
-     * 1) Runs 1 single `mod_forum_get_forums_by_courses` call for all target courses.
-     * 2) Fetches discussions ONLY for courses that haven't been synced yet or whose forum changed (or when `forceAll`).
-     * Returns newly notifiable announcements (for WorkManager notifications).
-     */
     suspend fun refreshMultipleCoursesAnnouncements(
         scope: AnnouncementNotificationScope? = null,
         isBackgroundSync: Boolean = false,
@@ -649,55 +658,42 @@ class MoodleRepository(
                 list.firstOrNull { it.isNewsForum }?.let { cid to it }
             }.toMap()
         } else {
-            apiClient.fetchNewsForumsBatch(courseIds)
+            if (isBackgroundSync) null else apiClient.fetchNewsForumsBatch(courseIds)
         }
 
-        val coursesToFetch = if (batchForums != null) {
-            courses.filter { course ->
-                val forum = batchForums[course.id] ?: return@filter false
-                val existingAnnouncements = announcementDao.getForCourseOnce(course.id)
-                val changed = existingAnnouncements.isEmpty() ||
-                    forum.numDiscussions != course.announcementsNumDiscussions ||
-                    forum.timeModifiedSec != course.announcementsLastModified
-                forceAll || changed
+        val targets = courses.filter { course ->
+            val forum = batchForums?.get(course.id)
+            when {
+                batchForums == null -> true
+                forum == null -> false
+                isBackgroundSync || forceAll -> true
+                else -> forum.numDiscussions != course.announcementsNumDiscussions ||
+                    forum.timeModifiedSec != course.announcementsLastModified ||
+                    getSectionLastSyncedAt(course.id, "announcements") == 0L
             }
-        } else {
-            // Mobile REST batch unavailable -> fall back per-course HTML with bounded concurrency
-            courses
         }
-
-        val semaphore = Semaphore(permits = 2)
+        val semaphore = Semaphore(2)
         val rateLimited = AtomicBoolean(false)
-        val newlyNotifiable = coroutineScope {
-            coursesToFetch.map { course ->
+        val outcomes = coroutineScope {
+            targets.map { course ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
-                        if (rateLimited.get()) return@withPermit emptyList()
-                        val forum = batchForums?.get(course.id)
-                        if (forum != null) {
-                            courseDao.updateAnnouncementsForumMeta(
-                                courseId = course.id,
-                                forumId = forum.forumId,
-                                forumCmId = forum.cmId,
-                                numDiscussions = forum.numDiscussions,
-                                lastModified = forum.timeModifiedSec,
-                            )
-                        }
-                        val res = refreshCourseAnnouncements(
-                            courseId = course.id,
-                            isBackgroundSync = isBackgroundSync,
-                        )
-                        if ((res.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
+                        if (rateLimited.get()) return@withPermit null
+                        val result = refreshCourseAnnouncements(course.id, isBackgroundSync, batchForums?.get(course.id))
+                        if ((result.exceptionOrNull() as? MoodleRestException)?.isWafOrRateLimit == true) {
                             rateLimited.set(true)
                         }
-                        res.getOrDefault(emptyList())
+                        result
                     }
                 }
-            }.awaitAll().flatten()
+            }.awaitAll().filterNotNull()
         }
-
-        newlyNotifiable
-    }
+        val errors = outcomes.mapNotNull { it.exceptionOrNull() }
+        if (errors.isNotEmpty()) {
+            throw errors.firstOrNull { (it as? MoodleRestException)?.isWafOrRateLimit == true } ?: errors.first()
+        }
+        outcomes.flatMap { it.getOrThrow() }
+    }.onFailure { if (it is CancellationException) throw it }
 
     private suspend fun resolveCoursesForAnnouncementScope(
         scope: AnnouncementNotificationScope?,
@@ -762,10 +758,13 @@ class MoodleRepository(
         announcementDao.markAllRead()
     }
 
-    suspend fun markAnnouncementsNotified(discussionIds: List<Long>) {
-        if (discussionIds.isNotEmpty()) {
-            announcementDao.markNotified(discussionIds)
-        }
+    suspend fun pendingAnnouncements(scope: AnnouncementNotificationScope, selectedIds: Set<Long>): List<AnnouncementEntity> {
+        val eligible = resolveCoursesForAnnouncementScope(scope, selectedIds).map { it.id }.toSet()
+        return announcementDao.pending().filter { it.courseId in eligible }
+    }
+
+    suspend fun markAnnouncementNotified(item: AnnouncementEntity) {
+        announcementDao.markNotified(item.discussionId, item.activityVersion)
     }
 
     suspend fun resolveVideoSources(

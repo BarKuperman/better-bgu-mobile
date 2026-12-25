@@ -279,8 +279,11 @@ interface AnnouncementDao {
     @Query("UPDATE announcements SET isRead = 1, hasNotified = 1, readReplyCount = replyCount, readReplyMs = latestReplyMs, replyAlert = 0")
     suspend fun markAllRead()
 
-    @Query("UPDATE announcements SET hasNotified = 1 WHERE discussionId IN (:discussionIds)")
-    suspend fun markNotified(discussionIds: List<Long>)
+    @Query("SELECT * FROM announcements WHERE isRead = 0 AND hasNotified = 0")
+    suspend fun pending(): List<AnnouncementEntity>
+
+    @Query("UPDATE announcements SET hasNotified = 1 WHERE discussionId = :id AND activityVersion = :version")
+    suspend fun markNotified(id: Long, version: Long)
 
     @Query("DELETE FROM announcements")
     suspend fun clearAll()
