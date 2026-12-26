@@ -58,6 +58,14 @@ class PlayerKeyboardShortcutsTest {
             PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_C),
         )
         assertEquals(
+            PlayerShortcutAction.ToggleTranscript,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_T),
+        )
+        assertEquals(
+            PlayerShortcutAction.FocusTranscriptSearch,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_F, isCtrlPressed = true),
+        )
+        assertEquals(
             PlayerShortcutAction.SwapDualCamera,
             PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_S),
         )
@@ -79,6 +87,8 @@ class PlayerKeyboardShortcutsTest {
     fun modifierKeysAndUnknownKeys_areIgnored() {
         assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_SPACE, isCtrlPressed = true))
         assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_C, isAltPressed = true))
+        assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_F, isAltPressed = true))
+        assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_F, isCtrlPressed = true, isAltPressed = true))
         assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_K, isMetaPressed = true))
         assertNull(PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_Z))
     }

@@ -209,3 +209,14 @@ Keep the bell touch target at least 48dp. Measure the unread badge outside the c
 ## Announcement sync analysis
 
 Under Course Announcements, compare metadata predictions with scheduled discussion checks. The first complete sample establishes a baseline. Keep per-course totals locally until reset or sign-out. A miss is a change the metadata strategy would have skipped on that check. Zero observed replies cannot establish reliability.
+
+## 13. Searchable Lecture Transcripts ([`PlayerTranscriptPanel.kt`](../app/src/main/java/com/betterbgu/app/feature/player/PlayerTranscriptPanel.kt), [`TranscriptParser.kt`](../app/src/main/java/com/betterbgu/app/feature/player/TranscriptParser.kt), [`TranscriptLayoutRules.kt`](../app/src/main/java/com/betterbgu/app/feature/player/TranscriptLayoutRules.kt))
+
+- **Adaptive non-occluding layouts:** Opening the transcript keeps the lecture video visible in every form factor via a flicker-free `movableContentOf` video pane:
+  - **Phone portrait (`BOTTOM_SHEET`):** Pinned `16:9` video at top, transcript sheet filling the remaining height below (`imePadding` + `navigationBarsPadding`).
+  - **Phone / medium landscape (`COMPACT_SIDE_DRAWER`):** `60%` video beside a `40%` docked side drawer.
+  - **Tablet `Expanded` (`≥ 840dp`, `EXPANDED_SIDE_PANEL`):** Dual-stream/split video beside a docked `360dp` side panel.
+  - Entering PiP hides the transcript automatically; system Back or `Escape` closes the transcript before exiting the player.
+- **Lazy, origin-scoped WebVTT loading:** Loads `.vtt` tracks only when the transcript is opened, caching raw VTT per track in `PlayerViewModel`. Offline `file://` tracks read directly from disk; remote tracks use the authenticated Moodle client strictly for same-origin Moodle URLs (`MoodleMobileClient.isSameMoodleOrigin`) and the cookie-less external client otherwise.
+- **Hebrew/English search & study ergonomics:** Reuses `SpeakerLabels.filter` when *Hide speaker names* is enabled, merges choppy micro-cues while preserving exact seek timestamps, normalizes Hebrew niqqud and quote variants (`״`/`"`, `׳`/`'`), highlights matches inline via `BidiText(AnnotatedString)` + orange tick markers along the player scrubber bar, pauses live auto-follow on manual drag (`Sync` pill restores it), supports one-tap `[MM:SS] quote` copy, and binds `T` (toggle) and `Ctrl+F` (focus search) on hardware keyboards (ignoring single-key playback shortcuts while the search input is focused).
+

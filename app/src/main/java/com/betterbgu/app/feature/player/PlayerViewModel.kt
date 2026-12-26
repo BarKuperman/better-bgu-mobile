@@ -12,6 +12,8 @@ import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +40,21 @@ data class PlayerMediaSource(
     val subtitles: List<PlayerSubtitleOption>,
 )
 
+data class TranscriptUiState(
+    val isOpen: Boolean = false,
+    val isLoading: Boolean = false,
+    val error: AppError? = null,
+    val selectedTrackId: String? = null,
+    val cues: List<TranscriptCue> = emptyList(),
+    val searchQuery: String = "",
+    val matchingIndices: List<Int> = emptyList(),
+    val activeMatchPosition: Int = 0,
+    val focusSearchToken: Long = 0L,
+) {
+    val matchTimestampsMs: List<Long>
+        get() = matchingIndices.mapNotNull { idx -> cues.getOrNull(idx)?.startMs }
+}
+
 data class PlayerUiState(
     val isLoading: Boolean = true,
     val error: AppError? = null,
@@ -48,9 +65,10 @@ data class PlayerUiState(
     val captionsDefault: Boolean = true,
     val hideSpeakerNames: Boolean = true,
     val audioBoostPercent: Int = 100,
+    val transcript: TranscriptUiState = TranscriptUiState(),
 )
 
-class PlayerViewModel(
+internal class PlayerViewModel(
     private val lectureId: Long,
     private val courseId: Long,
     private val initialTitle: String,
@@ -60,10 +78,14 @@ class PlayerViewModel(
     private val repository: MoodleRepository,
     private val downloadCoordinator: DownloadCoordinator,
     private val settingsRepository: SettingsRepository,
+    private val transcriptLoader: TranscriptLoader,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    private val rawVttCache = mutableMapOf<String, String>()
+    private var transcriptLoadJob: Job? = null
 
     init {
         loadPlaybackData()
@@ -197,6 +219,187 @@ class PlayerViewModel(
         }
     }
 
+    fun toggleTranscript(preferredLanguage: String? = null) {
+        if (_uiState.value.transcript.isOpen) {
+            closeTranscript()
+        } else {
+            openTranscript(preferredLanguage = preferredLanguage)
+        }
+    }
+
+    fun openTranscript(
+        preferredLanguage: String? = null,
+        focusSearch: Boolean = false,
+    ) {
+        val subtitles = _uiState.value.mediaSource?.subtitles.orEmpty()
+        if (subtitles.isEmpty()) return
+
+        val currentTranscript = _uiState.value.transcript
+        val resolvedTrack = currentTranscript.selectedTrackId
+            ?.let { id -> subtitles.firstOrNull { it.id == id } }
+            ?: preferredLanguage?.let { lang ->
+                subtitles.firstOrNull { it.srclang.equals(lang, ignoreCase = true) }
+            }
+            ?: subtitles.firstOrNull { it.isDefault }
+            ?: subtitles.first()
+
+        _uiState.update { state ->
+            state.copy(
+                transcript = state.transcript.copy(
+                    isOpen = true,
+                    selectedTrackId = resolvedTrack.id,
+                    focusSearchToken = if (focusSearch) {
+                        state.transcript.focusSearchToken + 1L
+                    } else {
+                        state.transcript.focusSearchToken
+                    },
+                ),
+            )
+        }
+
+        val alreadyLoadedThisTrack = currentTranscript.selectedTrackId == resolvedTrack.id &&
+            (currentTranscript.cues.isNotEmpty() || currentTranscript.isLoading)
+        if (!alreadyLoadedThisTrack) {
+            loadTranscriptTrack(resolvedTrack)
+        }
+    }
+
+    fun closeTranscript() {
+        _uiState.update { state ->
+            state.copy(transcript = state.transcript.copy(isOpen = false))
+        }
+    }
+
+    fun selectTranscriptTrack(trackId: String) {
+        val track = _uiState.value.mediaSource?.subtitles?.firstOrNull { it.id == trackId } ?: return
+        if (_uiState.value.transcript.selectedTrackId == track.id &&
+            _uiState.value.transcript.cues.isNotEmpty() &&
+            _uiState.value.transcript.error == null
+        ) {
+            return
+        }
+        _uiState.update { state ->
+            state.copy(
+                transcript = state.transcript.copy(
+                    selectedTrackId = track.id,
+                    error = null,
+                ),
+            )
+        }
+        loadTranscriptTrack(track)
+    }
+
+    fun retryTranscript() {
+        val subtitles = _uiState.value.mediaSource?.subtitles.orEmpty()
+        val track = _uiState.value.transcript.selectedTrackId
+            ?.let { id -> subtitles.firstOrNull { it.id == id } }
+            ?: subtitles.firstOrNull()
+            ?: return
+        rawVttCache.remove(track.id)
+        loadTranscriptTrack(track)
+    }
+
+    fun setTranscriptSearchQuery(query: String) {
+        _uiState.update { state ->
+            val matches = TranscriptParser.findMatchingCueIndices(state.transcript.cues, query)
+            state.copy(
+                transcript = state.transcript.copy(
+                    searchQuery = query,
+                    matchingIndices = matches,
+                    activeMatchPosition = 0,
+                ),
+            )
+        }
+    }
+
+    fun stepTranscriptMatch(delta: Int): Long? {
+        val transcript = _uiState.value.transcript
+        val matches = transcript.matchingIndices
+        if (matches.isEmpty()) return null
+        val nextPos = ((transcript.activeMatchPosition + delta) % matches.size + matches.size) % matches.size
+        val cue = transcript.cues.getOrNull(matches[nextPos]) ?: return null
+        _uiState.update { state ->
+            state.copy(
+                transcript = state.transcript.copy(activeMatchPosition = nextPos),
+            )
+        }
+        return cue.startMs
+    }
+
+    fun onTranscriptCueSelected(cueIndex: Int) {
+        _uiState.update { state ->
+            val matchPos = state.transcript.matchingIndices.indexOf(cueIndex)
+            if (matchPos >= 0) {
+                state.copy(transcript = state.transcript.copy(activeMatchPosition = matchPos))
+            } else {
+                state
+            }
+        }
+    }
+
+    private fun loadTranscriptTrack(track: PlayerSubtitleOption) {
+        transcriptLoadJob?.cancel()
+        val cachedRaw = rawVttCache[track.id]
+        if (cachedRaw != null) {
+            applyParsedTranscript(track.id, cachedRaw)
+            return
+        }
+
+        transcriptLoadJob = viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    transcript = state.transcript.copy(
+                        selectedTrackId = track.id,
+                        isLoading = true,
+                        error = null,
+                    ),
+                )
+            }
+            try {
+                val raw = transcriptLoader.loadRawWebVtt(track.uri)
+                rawVttCache[track.id] = raw
+                applyParsedTranscript(track.id, raw)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
+                _uiState.update { state ->
+                    if (state.transcript.selectedTrackId != track.id) return@update state
+                    state.copy(
+                        transcript = state.transcript.copy(
+                            isLoading = false,
+                            error = AppErrorMapper.from(
+                                throwable = err,
+                                fallback = "Could not load lecture transcript.",
+                                source = ErrorSource.PLAYER,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyParsedTranscript(trackId: String, rawVtt: String) {
+        val hideSpeakers = _uiState.value.hideSpeakerNames
+        val cues = TranscriptParser.parseWebVtt(
+            rawVtt = rawVtt,
+            hideSpeakerNames = hideSpeakers,
+        )
+        _uiState.update { state ->
+            if (state.transcript.selectedTrackId != trackId) return@update state
+            val matches = TranscriptParser.findMatchingCueIndices(cues, state.transcript.searchQuery)
+            state.copy(
+                transcript = state.transcript.copy(
+                    isLoading = false,
+                    error = null,
+                    cues = cues,
+                    matchingIndices = matches,
+                    activeMatchPosition = 0,
+                ),
+            )
+        }
+    }
+
     fun dismissResumedBanner() {
         _uiState.update { it.copy(resumedBannerMs = null) }
     }
@@ -235,6 +438,7 @@ class PlayerViewModel(
         private val repository: MoodleRepository,
         private val downloadCoordinator: DownloadCoordinator,
         private val settingsRepository: SettingsRepository,
+        private val transcriptLoader: TranscriptLoader,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -248,6 +452,7 @@ class PlayerViewModel(
                 repository = repository,
                 downloadCoordinator = downloadCoordinator,
                 settingsRepository = settingsRepository,
+                transcriptLoader = transcriptLoader,
             ) as T
         }
     }
