@@ -15,7 +15,7 @@ import com.betterbgu.app.core.network.RoomApiErrorLogger
 import com.betterbgu.app.core.notifications.AnnouncementNotificationScheduler
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
-import com.betterbgu.app.core.security.CredentialStore
+import com.betterbgu.app.core.security.CredentialProvider
 import com.betterbgu.app.core.security.SignOutCoordinator
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.AppAccentColor
@@ -78,7 +78,7 @@ private data class GezerIdUpdateState(
 
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
-    private val credentialStore: CredentialStore,
+    private val credentialStore: CredentialProvider,
     private val authManager: MoodleAuthManager,
     private val gezerRepository: GezerRepository,
     private val repository: MoodleRepository,
@@ -455,7 +455,7 @@ class SettingsViewModel(
 
     class Factory(
         private val settingsRepository: SettingsRepository,
-        private val credentialStore: CredentialStore,
+        private val credentialStore: CredentialProvider,
         private val authManager: MoodleAuthManager,
         private val gezerRepository: GezerRepository,
         private val repository: MoodleRepository,

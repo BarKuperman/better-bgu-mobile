@@ -20,19 +20,43 @@ import com.betterbgu.app.core.network.SharedPrefsCookiePersistence
 import com.betterbgu.app.core.notifications.AnnouncementNotificationScheduler
 import com.betterbgu.app.core.notifications.AttachmentOpener
 import com.betterbgu.app.core.repository.MoodleRepository
+import com.betterbgu.app.core.security.CredentialProvider
 import com.betterbgu.app.core.security.CredentialStore
 import com.betterbgu.app.core.settings.SettingsRepository
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 
-class AppContainer(context: Context) {
+internal data class AppContainerConfig(
+    val database: AppDatabase? = null,
+    val credentialProvider: CredentialProvider? = null,
+    val settingsRepository: SettingsRepository? = null,
+    val persistCookies: Boolean = true,
+    val moodleBaseUrl: String = MoodleHttpClient.BASE_URL,
+    val gezerBaseUrl: String = com.betterbgu.app.core.network.gezer.GezerClient.DEFAULT_BASE_URL,
+    val mobileMinSpacingMs: Long = MoodleMobileClient.DEFAULT_MIN_REQUEST_SPACING_MS,
+    val mobileWafCooldownMs: Long = MoodleMobileClient.DEFAULT_WAF_COOLDOWN_MS,
+    val mobileClockMs: () -> Long = System::currentTimeMillis,
+    val appUpdates: AppUpdateManager? = null,
+)
+
+class AppContainer internal constructor(
+    context: Context,
+    private val config: AppContainerConfig,
+) {
+    constructor(context: Context) : this(context, AppContainerConfig())
+
     private val appContext = context.applicationContext
 
-    val credentialStore: CredentialStore by lazy { CredentialStore(appContext) }
-    val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }
+    val credentialStore: CredentialProvider by lazy {
+        config.credentialProvider ?: CredentialStore(appContext)
+    }
+    val settingsRepository: SettingsRepository by lazy {
+        config.settingsRepository ?: SettingsRepository(appContext)
+    }
 
     internal val appUpdates: AppUpdateManager by lazy {
-        AppUpdateManager(
+        config.appUpdates ?: AppUpdateManager(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             installed = BuildConfig.VERSION_NAME,
             directory = appContext.filesDir.resolve("updates"),
@@ -43,7 +67,9 @@ class AppContainer(context: Context) {
     }
 
     val cookieJar: MoodleCookieJar by lazy {
-        MoodleCookieJar(SharedPrefsCookiePersistence(appContext))
+        MoodleCookieJar(
+            persistence = if (config.persistCookies) SharedPrefsCookiePersistence(appContext) else null,
+        )
     }
 
     val httpClient: OkHttpClient by lazy {
@@ -51,7 +77,7 @@ class AppContainer(context: Context) {
     }
 
     val database: AppDatabase by lazy {
-        AppDatabase.build(appContext)
+        config.database ?: AppDatabase.build(appContext)
     }
 
     val apiErrorLogger: RoomApiErrorLogger by lazy {
@@ -63,6 +89,7 @@ class AppContainer(context: Context) {
             httpClient = httpClient,
             cookieJar = cookieJar,
             credentialProvider = credentialStore,
+            baseUrl = config.moodleBaseUrl,
             onClearTokenCache = {
                 mobileClient.clearCachedToken()
                 gezerClient.clearSession()
@@ -73,10 +100,14 @@ class AppContainer(context: Context) {
 
     val gezerCookieJar: MoodleCookieJar by lazy {
         MoodleCookieJar(
-            SharedPrefsCookiePersistence(
-                context = appContext,
-                prefsName = "better_bgu_gezer_cookies",
-            ),
+            persistence = if (config.persistCookies) {
+                SharedPrefsCookiePersistence(
+                    context = appContext,
+                    prefsName = "better_bgu_gezer_cookies",
+                )
+            } else {
+                null
+            },
         )
     }
 
@@ -89,6 +120,7 @@ class AppContainer(context: Context) {
             httpClient = gezerHttpClient,
             cookieJar = gezerCookieJar,
             credentialProvider = credentialStore,
+            baseUrl = config.gezerBaseUrl,
             errorSink = apiErrorLogger,
         )
     }
@@ -115,6 +147,10 @@ class AppContainer(context: Context) {
             httpClient = httpClient,
             credentialProvider = credentialStore,
             errorSink = apiErrorLogger,
+            baseUrl = config.moodleBaseUrl,
+            minRequestSpacingMs = config.mobileMinSpacingMs,
+            wafCooldownMs = config.mobileWafCooldownMs,
+            clockMs = config.mobileClockMs,
             onInvalidLogin = { failedPassword, reason ->
                 authManager.invalidateIfPasswordMatches(
                     failedPassword = failedPassword,
@@ -190,6 +226,7 @@ class AppContainer(context: Context) {
             httpClient = httpClient,
             authManager = authManager,
             mobileClient = mobileClient,
+            baseUrl = config.moodleBaseUrl,
             errorSink = apiErrorLogger,
         )
     }
@@ -344,5 +381,22 @@ class AppContainer(context: Context) {
                 }
             },
         )
+    }
+
+    internal fun closeForTest() {
+        runCatching { applicationScope.cancel() }
+        runCatching {
+            httpClient.dispatcher.cancelAll()
+            httpClient.dispatcher.executorService.shutdownNow()
+            httpClient.connectionPool.evictAll()
+        }
+        runCatching {
+            gezerHttpClient.dispatcher.cancelAll()
+            gezerHttpClient.dispatcher.executorService.shutdownNow()
+            gezerHttpClient.connectionPool.evictAll()
+        }
+        runCatching {
+            config.database?.close() ?: database.close()
+        }
     }
 }
