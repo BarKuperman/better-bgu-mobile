@@ -18,11 +18,16 @@ Guidance for AI coding agents working on **Better BGU Mobile** (`com.betterbgu.a
 
 ## 2. Build, Test & Release Commands
 
-Always run the full unit test suite and debug build before committing or pushing:
+Always run the full unit + emulator-free E2E test suite and debug build before committing or pushing:
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug --console=plain
 ```
+
+- **Running only E2E tests while iterating:**
+  ```bash
+  ./gradlew testDebugUnitTest --tests "com.betterbgu.app.e2e.*" --console=plain
+  ```
 
 - **Zero-warning policy:** Kotlin compilation (`compileDebugKotlin`, `compileDebugUnitTestKotlin`) must complete with **0 compiler warnings** (use `Icons.AutoMirrored.*` instead of deprecated `Icons.Outlined.*` directional icons).
 - **Release builds:** Local `assembleRelease` runs R8 minification (`isMinifyEnabled = true`, `isShrinkResources = true`) and can be slow on constrained VMs. Prefer triggering the GitHub Actions workflow in [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml):
@@ -129,6 +134,7 @@ BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns H
 ## 5. Testing & Git Conventions
 
 - **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, navigation, update eligibility and filename rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/`. Use MockWebServer for release requests and interrupted downloads.
+- **Emulator-free E2E suite (`app/src/test/.../e2e/`):** Full UI + Navigation + ViewModel + Room + OkHttp journeys run on the JVM via Robolectric (SDK 35 via `robolectric.properties`), Compose UI Test (`androidx.compose.ui:ui-test-junit4`), in-memory Room (`AppDatabase` v12), `InMemoryCredentialProvider`, `InMemoryPreferencesDataStore`, in-memory `MoodleCookieJar`, and local `MockWebServer` dispatchers (`FakeMoodleServer`, `FakeGezerServer`). Always use `E2EAppRule` + `ComposeWaitHelpers` (never touch `AndroidKeyStore`, weaken `network_security_config.xml`, or open real disk DataStore/Room files in E2E tests). Update `AppDatabaseMigrationE2ETest` whenever adding a new Room schema migration.
 - **Keep docs in sync:** When adding features, endpoints, or migrations, update `docs/moodle-api-and-html.md`, `docs/gezer-api-and-html.md`, and `docs/design.md`.
 - **Git hygiene:**
   - Keep `local.properties` untracked (never commit machine-local SDK paths).

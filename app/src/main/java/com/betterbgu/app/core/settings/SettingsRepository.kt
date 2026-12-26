@@ -98,18 +98,20 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
     name = "better_bgu_settings",
 )
 
-class SettingsRepository(
-    private val context: Context,
+class SettingsRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
 ) {
+    constructor(context: Context) : this(context.settingsDataStore)
+
     private val updateKey = stringPreferencesKey("app_update_preferences")
 
-    internal suspend fun readUpdatePreferences(): String? = context.settingsDataStore.data.first()[updateKey]
+    internal suspend fun readUpdatePreferences(): String? = dataStore.data.first()[updateKey]
 
     internal suspend fun saveUpdatePreferences(value: String) {
-        context.settingsDataStore.edit { it[updateKey] = value }
+        dataStore.edit { it[updateKey] = value }
     }
 
-    val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
+    val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
         AppSettings(
             themeMode = prefs[KEY_THEME_MODE]
                 ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
@@ -155,30 +157,30 @@ class SettingsRepository(
     suspend fun currentSettings(): AppSettings = settingsFlow.first()
 
     suspend fun setThemeMode(mode: ThemeMode) {
-        context.settingsDataStore.edit { it[KEY_THEME_MODE] = mode.name }
+        dataStore.edit { it[KEY_THEME_MODE] = mode.name }
     }
 
     suspend fun setAmoledDark(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_AMOLED_DARK] = enabled }
+        dataStore.edit { it[KEY_AMOLED_DARK] = enabled }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_DYNAMIC_COLOR] = enabled }
+        dataStore.edit { it[KEY_DYNAMIC_COLOR] = enabled }
     }
 
     suspend fun setAccentColor(color: AppAccentColor) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_ACCENT_COLOR] = color.name
             prefs[KEY_DYNAMIC_COLOR] = false
         }
     }
 
     suspend fun setDefaultCourseFilter(filter: CourseClassification) {
-        context.settingsDataStore.edit { it[KEY_DEFAULT_COURSE_FILTER] = filter.name }
+        dataStore.edit { it[KEY_DEFAULT_COURSE_FILTER] = filter.name }
     }
 
     suspend fun setShowContinueWatching(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_SHOW_CONTINUE_WATCHING] = enabled
             if (enabled) {
                 prefs[KEY_CONTINUE_WATCHING_DISMISSED_AT_MS] = 0L
@@ -187,65 +189,65 @@ class SettingsRepository(
     }
 
     suspend fun setContinueWatchingDismissedAtMs(timestampMs: Long) {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it[KEY_CONTINUE_WATCHING_DISMISSED_AT_MS] = timestampMs.coerceAtLeast(0L)
         }
     }
 
     suspend fun setDefaultPlaybackSpeed(speed: Float) {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it[KEY_DEFAULT_SPEED] = speed.coerceIn(0.5f, 3.0f)
         }
     }
 
     suspend fun setWifiOnlyDownloads(wifiOnly: Boolean) {
-        context.settingsDataStore.edit { it[KEY_WIFI_ONLY] = wifiOnly }
+        dataStore.edit { it[KEY_WIFI_ONLY] = wifiOnly }
     }
 
     suspend fun setExportFolderMode(mode: ExportFolderMode) {
-        context.settingsDataStore.edit { it[KEY_EXPORT_FOLDER_MODE] = mode.name }
+        dataStore.edit { it[KEY_EXPORT_FOLDER_MODE] = mode.name }
     }
 
     suspend fun setCaptionsDefault(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_CAPTIONS_DEFAULT] = enabled }
+        dataStore.edit { it[KEY_CAPTIONS_DEFAULT] = enabled }
     }
 
     suspend fun setHideSpeakerNames(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_HIDE_SPEAKER_NAMES] = enabled }
+        dataStore.edit { it[KEY_HIDE_SPEAKER_NAMES] = enabled }
     }
 
     suspend fun setDefaultAudioBoostPercent(percent: Int) {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it[KEY_AUDIO_BOOST] = percent.coerceIn(100, 300)
         }
     }
 
     suspend fun setAnnouncementNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_NOTIFS_ENABLED] = enabled }
+        dataStore.edit { it[KEY_ANNOUNCEMENT_NOTIFS_ENABLED] = enabled }
     }
 
     suspend fun setAnnouncementCheckIntervalMinutes(minutes: Long) {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it[KEY_ANNOUNCEMENT_INTERVAL_MIN] =
                 com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(minutes)
         }
     }
 
     suspend fun saveSelectedCourses(ids: Set<Long>) {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it[KEY_SELECTED_COURSES] = ids.map(Long::toString).toSet()
             it[KEY_ANNOUNCEMENT_SCOPE] = AnnouncementNotificationScope.SELECTED.name
         }
     }
 
-    val analysis = context.settingsDataStore.data.map { AnnouncementAnalysis.decode(it[KEY_ANALYSIS]) }
+    val analysis = dataStore.data.map { AnnouncementAnalysis.decode(it[KEY_ANALYSIS]) }
 
     suspend fun resetAnalysis() {
-        context.settingsDataStore.edit { it.remove(KEY_ANALYSIS) }
+        dataStore.edit { it.remove(KEY_ANALYSIS) }
     }
 
     suspend fun recordCheck(check: AnnouncementCheck, samples: Map<Long, ForumSample> = emptyMap()) {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it[KEY_CHECKS] = AnnouncementCheck.append(it[KEY_CHECKS], check)
             if (samples.isNotEmpty()) {
                 it[KEY_ANALYSIS] = AnnouncementAnalysis.decode(it[KEY_ANALYSIS]).record(check.time, samples).encode()
@@ -254,7 +256,7 @@ class SettingsRepository(
     }
 
     suspend fun clearAnnouncementPreferences() {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it.remove(KEY_SELECTED_COURSES)
             it.remove(KEY_CHECKS)
             it.remove(KEY_ANALYSIS)
@@ -265,45 +267,45 @@ class SettingsRepository(
     }
 
     suspend fun setAnnouncementNotificationScope(scope: AnnouncementNotificationScope) {
-        context.settingsDataStore.edit { it[KEY_ANNOUNCEMENT_SCOPE] = scope.name }
+        dataStore.edit { it[KEY_ANNOUNCEMENT_SCOPE] = scope.name }
     }
 
     suspend fun setForumNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_FORUM_NOTIFS_ENABLED] = enabled }
+        dataStore.edit { it[KEY_FORUM_NOTIFS_ENABLED] = enabled }
     }
 
     suspend fun setForumCheckIntervalMinutes(minutes: Long) {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it[KEY_FORUM_INTERVAL_MIN] =
                 com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(minutes)
         }
     }
 
     suspend fun setGradeNotificationsEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_GRADE_NOTIFS_ENABLED] = enabled }
+        dataStore.edit { it[KEY_GRADE_NOTIFS_ENABLED] = enabled }
     }
 
     suspend fun setGradeCheckIntervalMinutes(minutes: Long) {
-        context.settingsDataStore.edit {
+        dataStore.edit {
             it[KEY_GRADE_INTERVAL_MIN] =
                 com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules.clampIntervalMinutes(minutes)
         }
     }
 
     suspend fun setGradeNotificationScope(scope: AnnouncementNotificationScope) {
-        context.settingsDataStore.edit { it[KEY_GRADE_SCOPE] = scope.name }
+        dataStore.edit { it[KEY_GRADE_SCOPE] = scope.name }
     }
 
     suspend fun setQuietHoursEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_QUIET_HOURS_ENABLED] = enabled }
+        dataStore.edit { it[KEY_QUIET_HOURS_ENABLED] = enabled }
     }
 
     suspend fun setAssignmentRemindersEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { it[KEY_ASSIGNMENT_REMINDERS_ENABLED] = enabled }
+        dataStore.edit { it[KEY_ASSIGNMENT_REMINDERS_ENABLED] = enabled }
     }
 
     suspend fun setAssignmentReminderHoursBefore(hours: Int) {
-        context.settingsDataStore.edit { it[KEY_ASSIGNMENT_REMINDER_HOURS] = hours.coerceIn(3, 72) }
+        dataStore.edit { it[KEY_ASSIGNMENT_REMINDER_HOURS] = hours.coerceIn(3, 72) }
     }
 
     companion object {

@@ -16,21 +16,31 @@ import com.betterbgu.app.core.download.DownloadPaths
 import com.betterbgu.app.core.download.LectureDownloadWorker
 import com.betterbgu.app.di.AppContainer
 
-class BetterBguApplication : Application(), SingletonImageLoader.Factory {
+open class BetterBguApplication : Application(), SingletonImageLoader.Factory {
 
     lateinit var appContainer: AppContainer
         private set
 
+    protected open fun createAppContainer(): AppContainer = AppContainer(this)
+
+    protected open fun autoStartAlertReconciler(): Boolean = true
+
+    internal fun setAppContainerForTest(container: AppContainer) {
+        appContainer = container
+    }
+
     override fun onCreate() {
         super.onCreate()
-        appContainer = AppContainer(this)
+        appContainer = createAppContainer()
         if (!BuildConfig.DEBUG) {
             androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(appContainer.appUpdates)
         }
         createNotificationChannels()
         DownloadPaths.ensureNomedia(this)
-        // Start application-scoped schedule reconciler for startup & post-login restoration
-        appContainer.alertScheduleReconciler
+        if (autoStartAlertReconciler()) {
+            // Start application-scoped schedule reconciler for startup & post-login restoration
+            appContainer.alertScheduleReconciler
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
