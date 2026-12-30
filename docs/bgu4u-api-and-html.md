@@ -1,99 +1,118 @@
-# BGU4U / APEX Student Portal (Grades, JSON Distribution & Transcript) API & HTML Reference
+# BGU4U / APEX Student Portal (Grades, Distribution & Transcript) API & HTML Reference
 
-This document describes the HTTP endpoints, Oracle APEX 20.2 authentication/session lifecycle, HTML/JSON structures, and 2-step Oracle Reports PDF protocol for Ben-Gurion University's **Student Information Portal** (`bgu4u22.bgu.ac.il` + `reports4u22.bgu.ac.il`), live-verified for **Better BGU Mobile**.
+This document describes the HTTP endpoints, TLS certificate chain, Oracle APEX 20.2 authentication/session lifecycle, HTML/JSON structures, and 2-step Oracle Reports PDF extraction formats for Ben-Gurion University's **Student Information Portal** (`bgu4u22.bgu.ac.il` + `reports4u22.bgu.ac.il`), live-verified for **Better BGU Mobile**.
 
 ---
 
-## 1. Server Overview & Platform Stack
+## 1. Server Overview, TLS & Platform Stack
 
 | Property | Value |
 | :--- | :--- |
 | Portal Base URL | `https://bgu4u22.bgu.ac.il/apex/` (`/apex/10g/r/<app>/<page>` and `/apex/f?p=...`) |
 | Portal Platform | **Oracle APEX `20.2.0.00.20`**, Universal Theme 42 (`theme_42/1.6`), Oracle JET `9.1.0` |
+| Portal Edge / WAF | F5 BIG-IP (`BIGipServerp_bgu4u22`) + **F5 BIG-IP ASM WAF** (`TS010fd5f8`, `TS01a3854e`) |
 | Portal Encoding & Direction | **`UTF-8`**, `lang="he" dir="rtl"` (`Content-Type: text/html;charset=utf-8`) |
 | Reports Base URL | `https://reports4u22.bgu.ac.il/` |
 | Reports Stack | PHP `8.5.12` launcher (`GeneratePDF.php`) → Oracle Reports (`POST /reports/rwservlet`) |
 | Reports Server Name | `aristo4stu419c` |
 | Legacy Course Catalog Link | `https://bgu4u.bgu.ac.il/pls/scwp/!app.gate?app=ann&lang=he` |
 
+### TLS Certificate Chain (`HARICA TLS RSA Root CA 2021`)
+Both `bgu4u22.bgu.ac.il:443` and `reports4u22.bgu.ac.il:443` negotiate **TLS 1.3** and serve a 3-certificate chain:
+1. Leaf: `CN=*.bgu.ac.il, O=Ben-Gurion University of the Negev, ...`
+2. Intermediate: `CN=GEANT TLS RSA 1, O=Hellenic Academic and Research Institutions CA, C=GR`
+3. Root: **`CN=HARICA TLS RSA Root CA 2021, O=Hellenic Academic and Research Institutions CA, C=GR`** (valid `2021–2045`)
+
+> **Android Compatibility Note (`minSdk = 26`):** `HARICA TLS RSA Root CA 2021` is present in modern desktop browsers, Windows, and Android 14+/updated Mainline Conscrypt stores, but is **absent** from Oracle JDK `cacerts` and older Android 8–13 devices without Mainline CA updates. Bundle the official public `HARICA TLS RSA Root CA 2021` certificate in `res/raw/` and trust it **only** inside a `<domain-config>` scoped to `bgu4u22.bgu.ac.il` and `reports4u22.bgu.ac.il` alongside `<certificates src="system" />` in `network_security_config.xml`.
+
 ### Key Architectural Discovery
-- **Per-course exam & official final grades** live in HTML/AJAX on **`f_kiosk1009` Page `22`** (`הציונים שלי`), one course at a time. There is **no multi-course HTML grades/GPA table** in `f_kiosk1009`.
-- **Grade distribution (`התפלגות ציונים`) has TWO endpoints:**
-  1. **Native JSON + HTML Stats (`f_kiosk1009` Page `35` — `התפלגויות`, recommended primary):** Accessible directly from Page `22`'s exam table (`table#my_published_grades` cols 5 & 6) via `GET /apex/f?p=1009:35:<SESSION>::NO::P35_EXAM,P35_TYPE:<EXAM_ID>,<TYPE>` (**no `cs=` checksum required**). Renders course metadata + `ממוצע` + `סטיית תקן` in HTML and fetches histogram buckets (`0-55` .. `94<`) as **pure JSON** via Oracle JET `POST /apex/wwv_flow.ajax` (`application/json`).
-  2. **Official Registrar PDF (`SCRR016w` on `reports4u22.bgu.ac.il`, secondary/fallback):** Accessible from Page `22` (`#P22_ARISTO_STATISTICS`) and Page `3` (`התפלגות ציונים בקורס`). Covers combined "all examinees so far" (`grade=5`), Moed A (`1`), Moed B (`2`), older courses before `15.8.21`, and courses without lecturer-published rows on Page `22`.
-- **Full multi-course academic transcript & GPA** is an **Oracle Reports PDF** (`SCRR031W` Hebrew / `SCRRE31W` English) launched from **`f_kiosk1009` Page `16`**.
+- **Transcript PDFs (`SCRRE31W` English & `SCRR031W` Hebrew) extract cleanly via PDFBox in logical UTF-8 order!** One single `SCRRE31W` (`p_terms=1`) fetch returns **every semester, every course (including current ungraded `====` courses), credits (`נק"ז`), hours, exemptions (`*600 Exempt`), pass courses (`400 Pass`), per-moed grades (`Term One`, `Term Two`, ...), official cumulative GPA, and total credits** — eliminating any need to loop Page `22` course-by-course to load all grades. Pairing with `SCRR031W` (`p_terms=0`, also logical-order Hebrew!) provides Hebrew course & lecturer titles.
+- **Grade distribution (`התפלגות ציונים`) has TWO clean sources:**
+  1. **Official Registrar Distribution PDF (`SCRR016w` on `reports4u22.bgu.ac.il`):** Extracts via PDFBox (`sortByPosition = true`) into **~14 clean logical-order lines** (header, `<count> <bucket>` lines for the 10 BGU buckets, `<total> סך תלמידים`, `ממוצע <avg>`, `סטיית תקן <std>`). Supports **All Examinees (`grade=5`), Moed A (`grade=1`), and Moed B (`grade=2`)**, works for any enrolled semester/year (including pre-2021), and requires only `p_key` (available immediately on initial `GET f_kiosk1009/22`, zero Page `22` submits needed!).
+  2. **Per-Exam Lecturer JSON (`f_kiosk1009` Page `35` — `התפלגויות`):** Accessible from Page `22`'s `table#my_published_grades` (`DAEvent` `<EXAM_ID>`) with **no `cs=` checksum**. Renders HTML mean/std dev and fetches the same 10-bucket histogram as JSON via Oracle JET `POST /apex/wwv_flow.ajax`, distinguishing **exam grade (`P35_TYPE=1`)** from **final course grade (`P35_TYPE=2`)** for grades published after `15.8.21`.
 
 ---
 
-## 2. Authentication & Oracle APEX Session Lifecycle
+## 2. Authentication & Oracle APEX Session Lifecycle (Live-Verified)
 
-BGU4U uses an **independent Oracle APEX session** (`session=<SID>` / `p_instance` + APEX cookies) separate from Moodle (`MoodleSession`) and Gezer (`PHPSESSID`). Use a dedicated isolated `OkHttpClient` and encrypted cookie jar.
+BGU4U uses an **independent Oracle APEX session** (`BGU_SC` cookie + `session=<SID>` / `p_instance`) separate from Moodle (`MoodleSession`) and Gezer (`PHPSESSID`). Use a dedicated isolated `OkHttpClient` and `EncryptedCookiePersistence`.
 
-### 2.1 Login Page (`f_login1004`, Page `101`)
-- **Entry URL:** `GET https://bgu4u22.bgu.ac.il/apex/10g/r/f_login1004/login_desktop?p_lang=`
-- **Title / Heading:** `מסך הזדהות` / `שירותי מידע לסטודנטים`
-- **Form:** `<form id="wwvFlowForm" name="wwv_flow" action="wwv_flow.accept" method="post">`
+### 2.1 Cookies Set on `bgu4u22.bgu.ac.il`
+Verified after `GET login_desktop` and `POST wwv_flow.accept`:
 
-#### Visible Form Inputs
-Reuses the exact same 3 credentials already stored encrypted in `CredentialStore` for Moodle + Gezer:
+| Cookie Name | Domain | Path | Flags | Role |
+| :--- | :--- | :--- | :--- | :--- |
+| `BGU_SC` | `bgu4u22.bgu.ac.il` | `/apex/` | `Secure`, `HttpOnly` | APEX session cookie (~32 chars) |
+| `BIGipServerp_bgu4u22` | `bgu4u22.bgu.ac.il` | `/` | `Secure`, `HttpOnly` | F5 BIG-IP pool persistence |
+| `TS010fd5f8` | `.bgu4u22.bgu.ac.il` | `/` | — | F5 BIG-IP ASM WAF cookie |
+| `TS01a3854e` | `bgu4u22.bgu.ac.il` | `/apex/` | — | F5 BIG-IP ASM WAF cookie |
 
-| Field ID / Name | Type | Placeholder | Meaning |
-| :--- | :--- | :--- | :--- |
-| `P101_X1` | `text` | `שם משתמש` | BGU username |
-| `P101_X2` | `password` | `סיסמה` | BGU password |
-| `P101_X3` | `text` | `תעודת זהות` | Israeli ID / Passport (`ID`) |
+### 2.2 Login Flow (`f_login1004`, Page `101` → `POST /apex/wwv_flow.accept`)
+1. **GET Login Page:** `GET https://bgu4u22.bgu.ac.il/apex/10g/r/f_login1004/login_desktop?p_lang=` (`200 OK`, `text/html;charset=utf-8`, `<base href="/apex/">`, `<form id="wwvFlowForm" action="wwv_flow.accept" method="post">`).
+2. **Parse Hidden Inputs (Jsoup decodes HTML entities automatically):**
+   - `p_flow_id` (`#pFlowId` = `"1004"`), `p_flow_step_id` (`#pFlowStepId` = `"101"`), `p_instance` (`#pInstance`), `p_page_submission_id` (`#pPageSubmissionId`), `p_reload_on_submit` (`#pReloadOnSubmit` = `"A"`), `#pSalt`, `#pPageItemsProtected`, `#pPageItemsRowVersion`, `#pPageFormRegionChecksums` (`&#x5B;&#x5D;` → `[]`).
+   - Page items: `P0_PERSON`, `P0_DEVICE`, `P0_LANG` (`"he"`), `P101_PATH` (plus its item checksum `<input type="hidden" data-for="P101_PATH" value="...">`).
+3. **Visible Credentials** (reuses `CredentialStore` fields):
+   - `P101_X1` = BGU username, `P101_X2` = BGU password, `P101_X3` = Israeli ID (`ID`).
+4. **POST `https://bgu4u22.bgu.ac.il/apex/wwv_flow.accept`** (`application/x-www-form-urlencoded; charset=UTF-8`, `X-Requested-With: XMLHttpRequest`, `Origin: https://bgu4u22.bgu.ac.il`, `Referer: <login_desktop URL>`):
+   - Form fields:
+     - `p_flow_id=1004`
+     - `p_flow_step_id=101`
+     - `p_instance=<pInstance>`
+     - `p_debug=` *(empty string — required)*
+     - `p_request=P101_LOGIN`
+     - `p_reload_on_submit=A`
+     - `p_page_submission_id=<pPageSubmissionId>`
+     - `p_json`:
+       ```json
+       {
+         "pageItems": {
+           "itemsToSubmit": [
+             {"n": "P0_PERSON", "v": ""},
+             {"n": "P0_DEVICE", "v": ""},
+             {"n": "P0_LANG", "v": "he"},
+             {"n": "P101_X1", "v": "<username>"},
+             {"n": "P101_X2", "v": "<password>"},
+             {"n": "P101_X3", "v": "<id>"},
+             {"n": "P101_PATH", "v": "", "ck": "<data-for=P101_PATH value>"}
+           ],
+           "protected": "<decoded pPageItemsProtected>",
+           "rowVersion": "",
+           "formRegionChecksums": []
+         },
+         "salt": "<pSalt>"
+       }
+       ```
+5. **Verified Success Response:** `HTTP 302 Found` with `Location: https://bgu4u22.bgu.ac.il/apex/10g/r/f_login1004/home?session=<SESSION_ID>`.
 
-#### Hidden APEX Inputs
-The login `<form>` renders 15 hidden inputs required by Oracle APEX 20.2 submission:
-- APEX routing/protection fields: `p_flow_id` (`#pFlowId`), `p_flow_step_id` (`#pFlowStepId`), `p_instance` (`#pInstance`), `p_page_submission_id` (`#pPageSubmissionId`), `p_request` (`#pRequest`), `p_reload_on_submit` (`#pReloadOnSubmit`), `#pSalt` *(id-only, no `name` attribute)*, `#pPageFormRegionChecksums`, `#pPageItemsRowVersion`, `#pPageItemsProtected`
-- Page/App items: `P0_PERSON`, `P0_DEVICE`, `P0_LANG`, `P101_PATH` (plus `<input type="hidden" data-for="...">`)
+> **Critical F5 BIG-IP ASM WAF Gotcha:** APEX HTML-escapes `/` as `&#x2F;` and `[`/`]` as `&#x5B;`/`&#x5D;` inside `pPageItemsProtected`, `data-for="P101_PATH"`, and `pPageFormRegionChecksums`. If raw undecoded `&#x2F;` entities are sent inside `p_json` (or `p_debug=` is omitted), F5 ASM rejects the POST with `HTTP 200` and a yellow `#FFC764` HTML page titled `Request Error Please Recheck Your Input` (`הייתה שגיאה בבקשה`). Always parse hidden attributes via Jsoup (`element.attr("value")`), which decodes all numeric/hex HTML entities cleanly.
 
-#### Login Submit Mechanics
-- Submit button: `<button id="P101_LOGIN" type="button" onclick="apex.submit({request:'P101_LOGIN',validate:true});">כניסה</button>`
-- Because `#pSalt` has no `name` attribute (standard APEX 18+/20.2 JSON-submit mode), `apex.submit()` posts to `POST https://bgu4u22.bgu.ac.il/apex/wwv_flow.accept` (`application/x-www-form-urlencoded; charset=UTF-8`) with:
-  - `p_flow_id`, `p_flow_step_id`, `p_instance`, `p_page_submission_id`, `p_reload_on_submit`
-  - `p_json`: JSON object containing `salt`, `request: "P101_LOGIN"`, and `pageItems` (`itemsToSubmit` array of `{"n":"P101_X1","v":"..."}` etc., plus `protected`, `rowVersion`, `formRegionChecksums`).
-- On success, APEX redirects to the Portal Home:
-  `https://bgu4u22.bgu.ac.il/apex/10g/r/f_login1004/home?session=<SESSION_ID>` (`דף הבית`).
+### 2.3 Fast Bootstrap Path (3 Requests to `p_key`)
+The portal home cards on `f_login1004/home` are JS-rendered, but `f_kiosk1009/home` requires **no `cs=` checksum**:
+1. Login (`GET login_desktop` → `POST wwv_flow.accept` → extract `session=<SID>` from `302 Location`).
+2. `GET https://bgu4u22.bgu.ac.il/apex/10g/r/f_kiosk1009/home?session=<SID>` → parse sidebar links for Page `22`, Page `16`, and Page `3` (note: unescape `\u002F` if matched from `<script>` and normalize relative `10g/r/...` to `/apex/10g/r/...`).
+3. `GET <Page 22 URL with cs=>` → immediately extract **`p_key=<32-char uppercase hex>`** from the `#P22_ARISTO_STATISTICS` `window.open('https://reports4u22.bgu.ac.il/GeneratePDF.php?.../p_key=<HEX_KEY>/...')` script!
+   - Once `p_key` is extracted, the client can immediately fetch `SCRRE31W` / `SCRR031W` transcripts and `SCRR016w` grade distributions for any enrolled course/semester without submitting Page `22`, `3`, or `16`.
 
-### 2.2 Cross-App Sessions & Session State Protection (`cs=`)
-- The `session=<SESSION_ID>` (`p_instance`) created in `f_login1004` is shared directly with `f_kiosk1009` (App `1009`, `מידע אקדמי`).
-- Most parameterized pages (e.g., Pages `3`, `16`, `22`) enforce APEX Session State Protection (`cs=<CHECKSUM>`). Follow rendered `<a href>` links from the portal HTML (`f_login1004/home` → `f_kiosk1009/home` → sidebar links) and `302` Post-Redirect-Get (PRG) redirects from `wwv_flow.accept` rather than hand-forging `cs=`.
-- **Exception:** Page `35` (`התפלגויות`) does **not** require a `cs=` checksum (§5.1).
-
-### 2.3 Verified Session Expiration Signals
+### 2.4 Verified Session Expiration Signals
 - **`bgu4u22.bgu.ac.il` (APEX):** Requests with an expired session redirect to `/apex/10g/r/f_kiosk1009/login_desktop?session=<NEW_SESSION>` displaying `BGU-1202 : אירעה שגיאה במערכת, אנא התחבר מחדש.`
-- **`reports4u22.bgu.ac.il` (`GeneratePDF.php`):** Requests using an expired `p_key` return plain text `Session expired...` (no `<form>` / no redirect to `/reports/rwservlet`), confirming `p_key` is bound to the live APEX session lifetime.
-- **Recovery rule:** On either signal, run single-flight silent re-login via `f_login1004/login_desktop` → `wwv_flow.accept`, re-extract `session` / `p_key`, and retry once.
+- **`reports4u22.bgu.ac.il` (`GeneratePDF.php`):** Requests using an expired `p_key` return plain text `Session expired...` (no `<form>`), confirming `p_key` is bound to the live APEX session lifetime.
+- **Recovery rule:** On either signal, run single-flight silent re-login, re-extract `session` / `p_key`, and retry once.
 
 ---
 
-## 3. Portal Navigation Map
-
-### 3.1 Portal Home Cards (`f_login1004/home`)
-Rendered as `a.a-CardView-fullLink`:
-
-| Hebrew Label | Target Path | Purpose |
-| :--- | :--- | :--- |
-| **`מידע אקדמי`** | `/apex/10g/r/f_kiosk1009/home?session=<SID>` | **Main academic portal (grades, distribution, transcript)** |
-| `שכר לימוד ותשלומים מקוונים` | `/apex/10g/r/f_bi1007/home?session=<SID>` | Tuition & payments *(do not automate)* |
-| `תמיכה וטיפול בסטודנטים` | `/apex/10g/r/f_dk_srv1120/home?dk_scholar_dorms_flag=1&session=<SID>` | Student support |
-| `מלגות וסיוע כלכלי` | `/apex/10g/r/f_dk_srv1120/home?dk_scholar_dorms_flag=2&session=<SID>` | Scholarships |
-| `מתחמי המגורים` | `/apex/10g/r/f_dk_srv1120/home?dk_scholar_dorms_flag=3&session=<SID>` | Dormitories |
-
-### 3.2 `f_kiosk1009` Pages (App `1009`)
-`f_kiosk1009/home` (`פרטים אישיים`) displays only personal contact details (no grade or GPA widgets). Key pages in the sidebar tree (`widget.treeView`) and linked views:
+## 3. Portal Navigation Map (`f_kiosk1009`, App `1009`)
 
 | Group | Page | Hebrew Label | URL Pattern | Notes |
 | :--- | :---: | :--- | :--- | :--- |
-| `מידע על קורסים` | **`22`** | **`הציונים שלי`** | `/apex/10g/r/f_kiosk1009/22?p0_lang=he&session=<SID>&cs=<CS>` | **Per-course exam/final grades HTML + links to Page `35` & `SCRR016w`** |
-| *(via Page 22)* | **`35`** | **`התפלגויות`** | `/apex/f?p=1009:35:<SID>::NO::P35_EXAM,P35_TYPE:<EXAM_ID>,<TYPE>` | **Interactive JSON histogram + HTML mean/std dev (no `cs=`)** |
-| `מידע על קורסים` | **`3`** | **`התפלגות ציונים בקורס`** | `/apex/10g/r/f_kiosk1009/3?p0_lang=he&session=<SID>&cs=<CS>` | **Standalone registrar grade distribution PDF (`SCRR016w`)** |
-| `מידע אקדמי` | **`16`** | **`תקציר רשומה אקדמית (גליון ציונים)`** | `/apex/10g/r/f_kiosk1009/16?p0_lang=he&session=<SID>&cs=<CS>` | **Full transcript & GPA PDF (`SCRR031W` / `SCRRE31W`)** |
-| `מידע אקדמי` | `5` | `תדפיס רישום לקורסים` | `.../f_kiosk1009/5?...` | Course registration printout (PDF launcher) |
-| `מידע אקדמי` | `6`, `32`, `38`, `30`, `15` | Studies certificate, registration windows, schedule, thesis, exemptions | `.../f_kiosk1009/<N>?...` | `15` is state-changing *(read-only safety)* |
-| `מידע על בחינות` | `26`, `24`, `31`, `25`, `18` | Exam seat, exam schedule printout, moed B reg/printout, extra time | `.../f_kiosk1009/<N>?...` | `31`, `18` are state-changing *(read-only safety)* |
-| `חרבות ברזל` | `27` | `בחירת קורס עובר בינארי` | `.../f_kiosk1009/27?...` | Legacy Summer 2022–2023 binary-pass selection *(do not automate)* |
+| *(Home)* | `home` | `פרטים אישיים` | `/apex/10g/r/f_kiosk1009/home?session=<SID>` | No `cs=` required; hosts sidebar links |
+| `מידע על קורסים` | **`22`** | **`הציונים שלי`** | `/apex/10g/r/f_kiosk1009/22?p0_lang=he&session=<SID>&cs=<CS>` | Per-course exam/final grades HTML, `p_key`, & Page `35` links |
+| *(via Page 22)* | **`35`** | **`התפלגויות`** | `/apex/f?p=1009:35:<SID>::NO::P35_EXAM,P35_TYPE:<EXAM_ID>,<TYPE>` | Interactive JSON histogram + HTML mean/std dev (**no `cs=`**) |
+| `מידע על קורסים` | **`3`** | **`התפלגות ציונים בקורס`** | `/apex/10g/r/f_kiosk1009/3?p0_lang=he&session=<SID>&cs=<CS>` | Standalone registrar grade distribution PDF (`SCRR016w`) |
+| `מידע אקדמי` | **`16`** | **`תקציר רשומה אקדמית (גליון ציונים)`** | `/apex/10g/r/f_kiosk1009/16?p0_lang=he&session=<SID>&cs=<CS>` | Degree selector (`select#P16_DEGREE`) + full transcript PDF (`SCRR031W` / `SCRRE31W`) |
+| `מידע אקדמי` | `5`, `6`, `32`, `38`, `30` | Registration printout, studies cert, reg windows, schedule, thesis | `.../f_kiosk1009/<N>?...` | Read-only informational pages |
+| `מידע על בחינות` | `26`, `24`, `25` | Exam room/seat locator, exam schedule printout, moed B printout | `.../f_kiosk1009/<N>?...` | Read-only exam pages (`26` = exam room!) |
+| *(Write pages)* | `15`, `18`, `27`, `31` | Exemptions, extra time, binary pass, moed B reg | `.../f_kiosk1009/<N>?...` | **State-changing — NEVER automate** |
 
 ---
 
@@ -101,314 +120,238 @@ Rendered as `a.a-CardView-fullLink`:
 
 **Entry URL:** `https://bgu4u22.bgu.ac.il/apex/10g/r/f_kiosk1009/22?p0_lang=he&session=<SID>&cs=<CS>`
 
-### 4.1 Filter Inputs & Course Number Format
+### 4.1 Filter Inputs & Course Number Mapping
+- `select#P22_YEAR`: `"1998"`..`"2027"` (label e.g. `2026-תשפ"ו`)
+- `select#P22_SEMESTER`: `"1"` (`1-סתו`), `"2"` (`2-אביב`), `"3"` (`3-קייץ`)
+- `select#P22_COURSE_LIST`: `<dep>.<deg_level>.<course>` (e.g. `101.1.2031`, scoped strictly to the student's enrolled courses for that year/semester)
+- Hidden items: `P22_COURSE_DEP`, `P22_COURSE_DEG_LEVEL`, `P22_COURSE`, `P22_INSTITUTION` (`"0"` = BGU), `P22_SHOW_REGION`
+- **Course code bridge with Moodle & Gezer:** `<dep>.<deg_level>.<course>` concatenates directly to the 8-digit BGU course number: `101.1.2031` ↔ `10112031` (`3` digits dept + `1` digit degree level + `4` digits course code).
 
-| Control Selector | Type | Values & Format |
-| :--- | :--- | :--- |
-| `select#P22_YEAR` | `<select>` | Academic year `"1998"`..`"2027"` (label e.g. `2026-תשפ"ו`) |
-| `select#P22_SEMESTER` | `<select>` | `"1"` (`1-סתו`), `"2"` (`2-אביב`), `"3"` (`3-קייץ`) |
-| `select#P22_COURSE_LIST` | `<select>` | Dotted 3-part key **`<dep>.<deg_level>.<course>`**, e.g. `101.1.2031` (`<course name>`) |
-| `P22_COURSE_DEP`, `P22_COURSE_DEG_LEVEL`, `P22_COURSE`, `P22_INSTITUTION` | hidden | Split components (e.g. `101`, `1`, `2031`, `0`) populated via AJAX when `P22_COURSE_LIST` changes |
-| `P22_SHOW_REGION` | hidden | `"1"` after submit; controls visibility of the results table |
-| `button#P22_SUBMIT` | button | `הצג` — submits page via `wwv_flow.accept` |
+### 4.2 Verified `<script>` Extraction & AJAX Details
+- **Cascading LOV `ajaxIdentifier`s (in Page `22` init `<script>`):**
+  ```js
+  apex.widget.selectList("#P22_YEAR", {"ajaxIdentifier": "<ID_YEAR>"});
+  apex.widget.selectList("#P22_SEMESTER", {"ajaxIdentifier": "<ID_SEM>"});
+  apex.widget.selectList("#P22_COURSE_LIST", {
+    "dependingOnSelector": "#P22_YEAR,#P22_SEMESTER",
+    "optimizeRefresh": false,
+    "pageItemsToSubmit": "#P22_COURSE_LIST",
+    "ajaxIdentifier": "<ID_COURSE_LIST>"
+  });
+  ```
+  - **Parser rule:** Match **forward** immediately after `"#P22_COURSE_LIST"` (matching backward grabs `#P22_SEMESTER`'s identifier instead!) and **unescape `\u002F` → `/`** before sending `p_request=PLUGIN=<ajaxIdentifier>` to `POST /apex/wwv_flow.ajax`.
+- **Dynamic Actions on `P22_COURSE_LIST` change:**
+  - `NATIVE_EXECUTE_PLSQL_CODE` (`attribute01/02`: `#P22_COURSE,#P22_COURSE_DEG_LEVEL,#P22_COURSE_DEP,#P22_INSTITUTION`) splits the course code.
+  - `NATIVE_SET_VALUE` (`affectedElements`: `P22_FINAL_GRADE`) returns `{"value":"  85"}` or `{"value":"ציון טרם פורסם"}`.
+- **Verified `#P22_SUBMIT` (`POST /apex/wwv_flow.accept`):**
+  - Sending `p_flow_id=1009`, `p_flow_step_id=22`, `p_instance`, `p_debug=""`, `p_request=P22_SUBMIT`, `p_reload_on_submit`, `p_page_submission_id`, and `p_json` returns `HTTP 302` → `GET /apex/10g/r/f_kiosk1009/22?p22_show_region=1&p22_year=...&cs=<NEW_CS>`.
 
-> **Course code mapping with Moodle & Gezer:** BGU's dotted key `<dep>.<deg_level>.<course>` concatenates directly to the 8-digit course number used in Gezer (`מס' קורס`) and Moodle (`shortname`/`fullname`): e.g. `101.1.2031` ↔ `10112031` (`3` digits department + `1` digit degree level + `4` digits course code).
-
-### 4.2 Cascading AJAX Endpoints (`POST /apex/wwv_flow.ajax`)
-Dropdown changes send `POST https://bgu4u22.bgu.ac.il/apex/wwv_flow.ajax` with `Content-Type: application/x-www-form-urlencoded; charset=UTF-8` and `X-Requested-With: XMLHttpRequest`:
-
-1. **Course List for Year + Semester (`P22_YEAR` or `P22_SEMESTER` change):**
-   Returns cascading LOV JSON (~708 B request):
-   ```json
-   {
-     "values": [
-       { "d": "&#x05E7;&#x05D5;&#x05E8;&#x05E1; &#x05D0;", "r": "101.1.2031" },
-       { "d": "&#x05E7;&#x05D5;&#x05E8;&#x05E1; &#x05D1;", "r": "202.1.1041" }
-     ],
-     "default": null
-   }
-   ```
-   - `d` is HTML-entity-encoded Hebrew display text (decode entities before rendering with `BidiText`).
-   - `r` is the `<dep>.<deg_level>.<course>` return value.
-
-2. **Course Selection Dynamic Actions (`P22_COURSE_LIST` change — 2 calls):**
-   - **Call 1** (~754–763 B request) splits the selected course into hidden items:
-     ```json
-     {
-       "item": [
-         { "id": "P22_COURSE", "value": "2031" },
-         { "id": "P22_COURSE_DEG_LEVEL", "value": "1" },
-         { "id": "P22_COURSE_DEP", "value": "101" },
-         { "id": "P22_INSTITUTION", "value": "0" }
-       ]
-     }
-     ```
-   - **Call 2** (~521–582 B request) fetches the **official registrar final grade** for `P22_FINAL_GRADE` without needing a full page submit:
-     ```json
-     { "value": "  85" }
-     ```
-     Other observed formats: `{"value":" 92"}` (note leading spaces — always `trim()`), or `{"value":"ציון טרם פורסם"}` when unpublished.
-
-### 4.3 Full Course View Submit (`#P22_SUBMIT` PRG Redirect)
-Clicking `button#P22_SUBMIT` (`הצג`) posts to `wwv_flow.accept` and `302`-redirects to:
-```text
-GET /apex/10g/r/f_kiosk1009/22
-  ?p22_show_region=1
-  &p22_year=2026
-  &p22_semester=1
-  &p22_course_list=101.1.2031
-  &p22_course_dep=101
-  &p22_course_deg_level=1
-  &p22_course=2031
-  &p22_institution=0
-  &p22_term=5
-  &p22_final_grade=%20%2085
-  &session=<SESSION_ID>
-  &cs=<NEW_CHECKSUM>
-```
-
-### 4.4 Rendered DOM Structure (`p22_show_region=1`)
-- **Main Container:** `#R1376860445350178388` (`#R1376860445350178388_heading`: `הציונים שלי`)
-- **Info Banner:** `#R147385861215855410` (notes that lecturer-reported exam rows cover grades published after `15.8.21` only)
-- **Filter Region:** `#R147386852650855420`
-
-#### Exam Grades Table (`table#my_published_grades`)
-Wrapped in `div#my_published_grades`, headers in `thead th.u-tL[data-colstart="1..7"]`:
-
-- **Ungraded / ongoing courses:** Enrolled current-semester courses appear in `P22_COURSE_LIST` (which strictly lists the student's own enrolled courses for the selected year/semester; years without enrollment return `{"values":[],"default":null}`). Submitting an ungraded course renders `<div class="nodatafound">לא קיים מידע עבור הקורס המבוקש</div>` inside `#my_published_grades` (no `<table>` rows, no `<EXAM_ID>` links) and omits `#R1376860763704183642`.
+### 4.3 Rendered DOM (`p22_show_region=1`)
+- **Ungraded / ongoing courses:** Render `<div class="nodatafound">לא קיים מידע עבור הקורס המבוקש</div>` inside `#my_published_grades` and omit `#R1376860763704183642`.
+- **Exam Grades Table (`table#my_published_grades`, grades published after `15.8.21`):**
 
 | Col (`data-colstart`) | Hebrew Header | Example Values / Markup | Parsing Notes |
 | :---: | :--- | :--- | :--- |
 | `1` | `מועד` | `1(א')`, `2(ב')` | Exam moed number + Hebrew letter |
-| `2` | `תאריך בחינה/עבודה` | `01/02/2026` | **`dd/MM/yyyy`** (slash-separated, unlike Gezer's `dd.MM.yyyy`) |
-| `3` | `ציון בחינה/עבודה כפי שדווח ע"י המרצה` | `85`, `84.5`, *(empty)* | Supports integers and decimals |
-| `4` | `ציון סופי כפי שדווח ע"י המרצה` | `88`, `91`, *(empty)* | Lecturer-reported course final grade for this moed |
-| `5` | `התפלגות ציוני בחינה/עבודה כפי שהוזנו ע"י המרצה` | `<a href="javascript:$.event.trigger('DAEvent', [['<EXAM_ID>',1]]);">התפלגות ציוני בחינה/עבודה</a>` | Extract `<EXAM_ID>` → opens **Page `35`** with `P35_TYPE=1` (§5). Anchor text is empty when unavailable. |
-| `6` | `התפלגות ציונים סופיים כפי שהוזנו ע"י המרצה` | `<a href="javascript:$.event.trigger('DAEvent', [['<EXAM_ID>',2]]);">התפלגות ציונים סופיים</a>` | Extract `<EXAM_ID>` → opens **Page `35`** with `P35_TYPE=2` (§5). Anchor text is empty when unavailable. |
-| `7` | `הערת מרצה` | `<a href="javascript:alert('...');">` | Lecturer note (often empty `alert('')`) |
+| `2` | `תאריך בחינה/עבודה` | `01/02/2026` | **`dd/MM/yyyy`** (slash-separated) |
+| `3` | `ציון בחינה/עבודה כפי שדווח ע"י המרצה` | `85`, `84.5`, *(empty)* | Integer or decimal |
+| `4` | `ציון סופי כפי שדווח ע"י המרצה` | `88`, `91`, *(empty)* | Lecturer-reported course final grade |
+| `5` | `התפלגות ציוני בחינה/עבודה כפי שהוזנו ע"י המרצה` | `javascript:$.event.trigger('DAEvent', [['<EXAM_ID>',1]]);` | Opens Page `35` with `P35_TYPE=1` (§5) |
+| `6` | `התפלגות ציונים סופיים כפי שהוזנו ע"י המרצה` | `javascript:$.event.trigger('DAEvent', [['<EXAM_ID>',2]]);` | Opens Page `35` with `P35_TYPE=2` (§5) |
+| `7` | `הערת מרצה` | `javascript:alert('...');` | Lecturer comment |
 
-#### Official Final Grade & Registrar PDF Region (`#R1376860763704183642`)
-Hidden when no official final grade is published (`ציון טרם פורסם`). When visible:
-- **Heading:** `#R1376860763704183642_heading` — `ציונים סופיים בקורס כפי שמדווח במערכת מנהל תלמידים`
-- **Official Final Grade:** `span#P22_FINAL_GRADE.display_only.apex-item-display-only` (e.g. `"  85"`, `" 92"` — `trim()` required)
-- **Distribution Scope Radio (`#P22_TERM`):**
-  - `P22_TERM_0` = `"5"` — `כלל הנבחנים עד כה` (all examinees so far)
-  - `P22_TERM_1` = `"1"` — `נבחני מועד א'` (Moed A examinees)
-  - `P22_TERM_2` = `"2"` — `נבחני מועד ב'` (Moed B examinees)
-- **Registrar PDF Button:** `button#P22_ARISTO_STATISTICS.t-Button.openPdf` — fires **0 XHR requests** and directly opens `reports4u22.bgu.ac.il/GeneratePDF.php?...` (§6.2) using `p_key` embedded in the page's `<script>` block on load.
+- **Verified `DAEvent` JS Handler (from Page `22` `<script>`):**
+  ```js
+  window.open('f?p=1009:35:<SID>::NO::P35_EXAM,P35_TYPE:' + this.data[0] + ',' + this.data[1], '_top');
+  ```
+- **Official Final Grade Region (`#R1376860763704183642`):**
+  - `span#P22_FINAL_GRADE.display_only.apex-item-display-only` (`trim()` leading spaces)
+  - `#P22_TERM` radio (`5` = all examinees, `1` = Moed A, `2` = Moed B)
+  - `button#P22_ARISTO_STATISTICS` opens `reports4u22.bgu.ac.il/GeneratePDF.php?...report=SCRR016w...` directly using `p_key` embedded in the page script.
 
 ---
 
 ## 5. JSON Grade Distribution (`f_kiosk1009`, Page `35` — `התפלגויות`)
 
-This is the **primary native-friendly grade distribution endpoint** backing the `התפלגות ציוני בחינה/עבודה` and `התפלגות ציונים סופיים` links in Page `22`'s `table#my_published_grades`.
-
-### 5.1 URL & Navigation (No `cs=` Checksum Required)
+### 5.1 URL & Parameters (No `cs=` Checksum Required)
 ```text
 GET https://bgu4u22.bgu.ac.il/apex/f?p=1009:35:<SESSION>::NO::P35_EXAM,P35_TYPE:<EXAM_ID>,<TYPE>
 ```
+- `P35_EXAM`: Sequential DB sitting ID extracted from Page `22` `DAEvent` link (`[['<EXAM_ID>',<TYPE>]]`). Works even for Moed 2 when the student did not sit Moed 2.
+- `P35_TYPE`: `1` = Exam/assignment grades (`התפלגויות ציוני בחינה/עבודה`), `2` = Final course grades (`התפלגויות ציונים סופיים`).
 
-| Parameter | Values | Meaning |
-| :--- | :--- | :--- |
-| `<SESSION>` | Active APEX `p_instance` | Shared session ID from `f_login1004` / `f_kiosk1009` |
-| `P35_EXAM` | Numeric exam sitting ID (e.g. `1000001`) | Sequential DB ID extracted from Page `22` `DAEvent` link `[['<EXAM_ID>',<TYPE>]]` |
-| `P35_TYPE` | `1` or `2` | `1` = Exam/assignment grades (`התפלגויות ציוני בחינה/עבודה`), `2` = Final course grades (`התפלגויות ציונים סופיים`) |
-
-- **No `cs=` checksum is required** on Page `35`, and **no intermediate `wwv_flow.ajax` call is needed** on Page `22` before navigating to Page `35`.
-- **Moed accessibility:** Navigating to a Moed 2 `P35_EXAM` ID returns the Moed 2 distribution and statistics even when the logged-in student has no grade for Moed 2.
-
-### 5.2 Rendered HTML Metadata & Summary Statistics
-Page `35` renders metadata and summary statistics directly in the initial HTML response (title: `התפלגויות`, main region: `#R2220935614460118283`):
-
-| Selector | Label | Example Value | Scope |
-| :--- | :--- | :--- | :--- |
-| `#R2220935614460118283_heading` | *(Region heading)* | `התפלגויות ציוני בחינה/עבודה` / `התפלגויות ציונים סופיים` | Both |
-| `#P35_COURSE_DETAILS` | `שם הקורס` | `101.1.2031-<course name>  (מועד 1)` | Both |
-| `#P35_EXAM_DATE` | `תאריך בחינה` | `01/02/2026` (`dd/MM/yyyy`) | Both |
-| `#P35_SYSDATE` | `הנתונים נכונים לתאריך` | `01/03/2026` (`dd/MM/yyyy`) | Both |
-| `#P35_AVG_1` *(in `#R999605043862569440`)* | `ממוצע` | `78.50` | `P35_TYPE=1` only |
-| `#P35_STD_1` *(in `#R999605043862569440`)* | `סטיית תקן` | `12.40` | `P35_TYPE=1` only |
-| `#P35_AVG_FINAL_1` *(in `#R999605584606569445`)* | `ממוצע` | `81.20` | `P35_TYPE=2` only |
-| `#P35_STD_FINAL_1` *(in `#R999605584606569445`)* | `סטיית תקן` | `11.85` | `P35_TYPE=2` only |
-
-- Hidden page items inside `#R2220935614460118283`: `P35_COURSE_LIST`, `P35_SEMESTER`, `P35_YEAR`, `P35_COURSE_DEP`, `P35_COURSE_DEG_LEVEL`, `P35_COURSE`, `P35_TEXT`, `P35_EXAM`, `P35_TYPE`.
-- Chart container: `#R999602730319569417` → `#R999602730319569417_jet` (Oracle JET Bar Chart, title `"ציונים"`, Y-axis `"מספר תלמידים"`, X-axis `"תחום ציונים"`).
-- Back button: `button#B991061748565704471` (`חזרה`) redirects to `/apex/10g/r/f_kiosk1009/22?session=<SESSION>`.
-- Median, pass/fail counts, and total examinee count are **not** rendered as separate DOM fields (derive total examinees and pass rate directly from the JSON histogram items below).
-
-### 5.3 Oracle JET Chart JSON Endpoint (`POST /apex/wwv_flow.ajax`)
-On page load, Page `35` fires two `POST https://bgu4u22.bgu.ac.il/apex/wwv_flow.ajax` XHRs (the first is a 559-byte DA call returning an empty `200 OK`; the second is the Oracle JET chart data endpoint):
-
-- **Endpoint:** `POST https://bgu4u22.bgu.ac.il/apex/wwv_flow.ajax`
-- **Request Headers:**
-  - `Content-Type: application/x-www-form-urlencoded; charset=UTF-8`
-  - `Accept: application/json, text/javascript, */*; q=0.01`
-  - `X-Requested-With: XMLHttpRequest`
-  - `Origin: https://bgu4u22.bgu.ac.il`
-  - `Referer: https://bgu4u22.bgu.ac.il/apex/f?p=1009:35:<SESSION>::NO::P35_EXAM,P35_TYPE:<EXAM_ID>,<TYPE>`
-- **Request Body (`~290` bytes):** Standard Oracle APEX JET Chart plugin AJAX form (`p_flow_id=1009`, `p_flow_step_id=35`, `p_instance=<SESSION>`, `p_request=PLUGIN=<ajaxIdentifier>`, `p_json={"salt":"...","pageItems":...}`), where `<ajaxIdentifier>` and `pSalt` are parsed from the Page `35` HTML `<script>` (`apex.widget.jetChart` / `#R999602730319569417`).
-- **Response (`200 OK`, `Content-Type: application/json`, `Cache-Control: no-store`):**
-  ```json
-  {
-    "series": [
-      {
+### 5.2 Rendered HTML Stats & Oracle JET JSON Endpoint
+- **Metadata & Stats Selectors:**
+  - `#P35_COURSE_DETAILS` (`101.1.2031-<course name>  (מועד 1)`), `#P35_EXAM_DATE` (`dd/MM/yyyy`), `#P35_SYSDATE` (`dd/MM/yyyy`)
+  - `P35_TYPE=1` (in `#R999605043862569440`): `#P35_AVG_1` (`ממוצע`), `#P35_STD_1` (`סטיית תקן`)
+  - `P35_TYPE=2` (in `#R999605584606569445`): `#P35_AVG_FINAL_1` (`ממוצע`), `#P35_STD_FINAL_1` (`סטיית תקן`)
+- **Chart JSON Endpoint (`POST /apex/wwv_flow.ajax`, `Accept: application/json`, `Content-Type: application/x-www-form-urlencoded; charset=UTF-8`):**
+  - Parses `ajaxIdentifier` for `#R999602730319569417` (`apex.widget.jetChart`, unescaping `\u002F`) and `#pSalt` from Page `35` HTML.
+  - Returns `200 OK`, `Content-Type: application/json`:
+    ```json
+    {
+      "series": [{
         "name": "התפלגות ציונים",
-        "assignedToY2": "off",
         "color": "#C05802",
-        "displayInLegend": "auto",
         "items": [
           { "id": "1", "value": 18, "color": "#C05802", "name": "0-55", "labelPosition": "none" },
-          { "id": "2", "value": 4, "color": "#C05802", "name": "56-59", "labelPosition": "none" },
-          { "id": "3", "value": 12, "color": "#C05802", "name": "60-64", "labelPosition": "none" },
-          { "id": "4", "value": 20, "color": "#C05802", "name": "65-69", "labelPosition": "none" },
-          { "id": "5", "value": 28, "color": "#C05802", "name": "70-74", "labelPosition": "none" },
-          { "id": "6", "value": 22, "color": "#C05802", "name": "75-79", "labelPosition": "none" },
-          { "id": "7", "value": 25, "color": "#C05802", "name": "80-84", "labelPosition": "none" },
-          { "id": "8", "value": 15, "color": "#C05802", "name": "85-89", "labelPosition": "none" },
-          { "id": "9", "value": 10, "color": "#C05802", "name": "90-94", "labelPosition": "none" },
-          { "id": "10", "value": 6, "color": "#C05802", "name": "94<", "labelPosition": "none" }
+          { "id": "2", "value": 4,  "color": "#C05802", "name": "56-59", "labelPosition": "none" }
         ]
-      }
-    ],
-    "groups": [
-      { "name": "0-55", "drilling": "off" },
-      { "name": "56-59", "drilling": "off" },
-      { "name": "60-64", "drilling": "off" },
-      { "name": "65-69", "drilling": "off" },
-      { "name": "70-74", "drilling": "off" },
-      { "name": "75-79", "drilling": "off" },
-      { "name": "80-84", "drilling": "off" },
-      { "name": "85-89", "drilling": "off" },
-      { "name": "90-94", "drilling": "off" },
-      { "name": "94<", "drilling": "off" }
-    ]
-  }
-  ```
-
-### 5.4 Histogram Parsing & Client-Side Normalization Rules
-- **Canonical 10 BGU buckets:** `["0-55", "56-59", "60-64", "65-69", "70-74", "75-79", "80-84", "85-89", "90-94", "94<"]` (note `"94<"` represents `95–100` in RTL display).
-- **Zero-count buckets are omitted by the server:** If no student scored in a range (e.g., `56-59`), the API omits that item and renumbers remaining `id`s (`"1"`..`"9"`). Always key by `item.name` and backfill missing canonical buckets with `0` for consistent chart rendering.
-- **Derived stats:**
-  - `totalExaminees = items.sumOf { it.value }`
-  - `failCount = items.firstOrNull { it.name == "0-55" }?.value ?: 0`
-  - `passRate = (totalExaminees - failCount) / totalExaminees.toDouble()` (when `totalExaminees > 0`)
-- **Student bucket highlighting:** The JSON response does **not** highlight the student's own grade (all bars return `#C05802`). Highlight the student's bucket locally by mapping their grade from Page `22` / Gezer onto the canonical ranges.
+      }],
+      "groups": [
+        { "name": "0-55", "drilling": "off" },
+        { "name": "56-59", "drilling": "off" }
+      ]
+    }
+    ```
+- **Normalization Rules (shared with `SCRR016w` PDF parser):**
+  - Canonical 10 BGU buckets: `["0-55", "56-59", "60-64", "65-69", "70-74", "75-79", "80-84", "85-89", "90-94", "94<"]` (`"94<"` = `95–100`).
+  - Zero-count buckets are omitted by the server — key by bucket label and zero-fill missing buckets.
+  - Derive `totalExaminees = sum(counts)`, `failCount = count("0-55")`, `passRate = (totalExaminees - failCount) / totalExaminees`, and highlight the student's own grade bucket locally.
 
 ---
 
-## 6. Official Registrar Grade Distribution PDF (`SCRR016w`)
+## 6. Official Registrar Grade Distribution PDF (`SCRR016w` — Live-Verified PDFBox Format)
 
-For combined "all examinees so far" (`grade=5`), courses prior to `15.8.21`, or courses without lecturer-published rows on Page `22`, BGU also provides an **Oracle Reports PDF (`SCRR016w`)** via `reports4u22.bgu.ac.il`.
+### 6.1 `GeneratePDF.php` URL & Exact `rwservlet` Form Inputs
+```text
+GET https://reports4u22.bgu.ac.il/GeneratePDF.php?server=aristo4stu419c/report=SCRR016w/p_key=<HEX_KEY>/p_year=<YEAR>/p_semester=<1|2|3>/out_institution=<0|1|2|4|6>/grade=<5|1|2>/list_department=*<DEP>@/list_degree_level=*<DEG_LEVEL>@/list_course=*<COURSE>@/LIST_GROUP=*@/P_FOR_STUDENT=1
+```
+- `grade`: `5` = All examinees so far (`ציון סופי לכלל הנבחנים`), `1` = Moed A (`ציון סופי לנבחני מועד א`), `2` = Moed B (`ציון סופי לנבחני מועד ב`).
+- `out_institution`: `0` = BGU, `1` = Sapir, `2` = Achva, `4` = Eilat, `6` = Arava.
+- **Step 1 (`GET GeneratePDF.php`, `~1534` bytes) exact hidden `<form id="generatedform" action="https://reports4u22.bgu.ac.il/reports/rwservlet" method="post">` fields:**
+  `server`, `report`, `p_key`, `p_year`, `p_semester`, `out_institution`, `grade`, `list_department`, `list_degree_level`, `list_course`, `LIST_GROUP`, `P_FOR_STUDENT`, **`envid=AM`**, **`cmdkey=prod`**, **`destype=cache`**, **`desformat=pdf`**, **`accessible=yes`**.
+- **Step 2 (`POST /reports/rwservlet`):** Returns `200 OK`, `Content-Type: application/pdf` (`%PDF-1.4`, 1 page, `~40–42 KB` when populated, or `1,910` bytes blank PDF when no data exists for that course/term).
 
-### 6.1 Portal Entry Points
-1. **From `f_kiosk1009` Page `22` (`הציונים שלי`):** Select `P22_TERM` (`5`/`1`/`2`) and trigger `#P22_ARISTO_STATISTICS`.
-2. **From `f_kiosk1009` Page `3` (`התפלגות ציונים בקורס`):**
-   - URL: `https://bgu4u22.bgu.ac.il/apex/10g/r/f_kiosk1009/3?p0_lang=he&session=<SID>&cs=<CS>`
-   - Inputs:
-     - `select#P3_YEAR` (30 options: `2027-תשפ"ז` down to `1998-תשנ"ח`)
-     - `select#P3_SEMESTER` (`1`=סתו, `2`=אביב, `3`=קייץ)
-     - `select#P3_INSTITUTION`: `0` (BGU), `4` (Eilat), `6` (Arava), `2` (Achva), `1` (Sapir)
-     - `P3_TERM`: `5` (all), `1` (Moed A), `2` (Moed B)
-     - `select#P3_COURSE_LIST` (`<dep>.<deg_level>.<course>` — **scoped strictly to the logged-in student's own enrolled courses** for the chosen year/semester) + hidden `P3_COURSE_DEP`, `P3_COURSE_DEG_LEVEL`, `P3_COURSE`, `P3_DUMMY`
-     - Submit button `button#P3_URL` → redirects to Page `3` with `request=NEWWINDOW` and opens `GeneratePDF.php`.
-   - **Empty-report PDF signal:** When no published distribution exists for a queried `(year, semester, course)` combination, `/reports/rwservlet` still returns `HTTP 200` `application/pdf`, but with a `1,910`-byte blank PDF (versus `~40–42 KB` for a populated distribution PDF). Keep client queries scoped to courses/semesters surfaced by the student's own portal dropdowns (`P22_COURSE_LIST` / `P3_COURSE_LIST`).
-
-### 6.2 `GeneratePDF.php` URL Schema (`SCRR016w`)
-Note that `GeneratePDF.php` uses **slash-delimited (`/` instead of `&`) query parameters** and wraps department, degree level, course, and group values in `*<VALUE>@`:
+### 6.2 Verified PDFBox Text Extraction (`PDFTextStripper` with `sortByPosition = true`)
+Extracts cleanly in **logical UTF-8 order** into ~14 deterministic lines (synthetic example values):
 
 ```text
-GET https://reports4u22.bgu.ac.il/GeneratePDF.php?server=aristo4stu419c/report=SCRR016w/p_key=<HEX_KEY>/p_year=<YEAR>/p_semester=<SEMESTER>/out_institution=<INST>/grade=<TERM>/list_department=*<DEP>@/list_degree_level=*<DEG_LEVEL>@/list_course=*<COURSE>@/LIST_GROUP=*@/P_FOR_STUDENT=1
+2026/1 (ציון סופי לכלל הנבחנים)   קורס 101.1.2031 -קורס לדוגמה
+12 0-55
+4 56-59
+9 60-64
+15 65-69
+22 70-74
+28 75-79
+30 80-84
+18 85-89
+14 90-94
+8 94<
+160 סך תלמידים
+ממוצע 79.25
+סטיית תקן 11.40
 ```
 
-| Parameter | Example | Meaning |
-| :--- | :--- | :--- |
-| `server` | `aristo4stu419c` | Oracle Reports server instance |
-| `report` | `SCRR016w` | Course grade distribution report definition |
-| `p_key` | `<HEX_KEY>` | 32-char uppercase hex session/student key (16 ASCII bytes), identical across Pages 22, 3, and 16 in the same session |
-| `p_year` | `2026` | Academic year |
-| `p_semester` | `1` | `1` = Fall (סתו), `2` = Spring (אביב), `3` = Summer (קיץ) |
-| `out_institution` | `0` | `0` = BGU, `1` = Sapir, `2` = Achva, `4` = Eilat, `6` = Arava |
-| `grade` | `5` | `5` = All examinees, `1` = Moed A, `2` = Moed B |
-| `list_department` | `*101@` | Department code wrapped in `*...@` |
-| `list_degree_level` | `*1@` | Degree level wrapped in `*...@` |
-| `list_course` | `*2031@` | 4-digit course code wrapped in `*...@` |
-| `LIST_GROUP` | `*@` | Wildcard for all groups |
-| `P_FOR_STUDENT` | `1` | Student-facing report flag |
-
-> **Direct Fetch Advantage:** Opening `GeneratePDF.php` directly in a fresh context with **no `bgu4u22` `Referer`** succeeded (`200 OK`) and produced the PDF. Once the client extracts `p_key` once per session from Page `22`, `3`, or `16` HTML, it can request `SCRR016w` directly for any `(year, semester, institution, grade, dep, deg_level, course)`.
+#### Parsing Specification (`Bgu4uDistributionPdfParser`)
+- **Always set `stripper.sortByPosition = true`** (with `sortByPosition = false`, bucket labels and counts split into two separate columns).
+- **Header line regex:** `^(\d{4})/([123])\s*\(([^)]+)\)\s+קורס\s+(\d+\.\d+\.\d+)\s*-\s*(.+)$`
+- **Bucket line regex:** `^(\d+)\s+(0-55|56-59|60-64|65-69|70-74|75-79|80-84|85-89|90-94|94<)$`
+  - Zero-count buckets are omitted (e.g., `56-59` omitted when count is `0`) — normalize onto the 10 canonical buckets.
+- **Summary lines:**
+  - Total examinees: `^(\d+)\s+סך תלמידים$` (sanity-check against sum of bucket counts)
+  - Mean: `^ממוצע\s+([0-9]+(?:\.[0-9]+)?)$`
+  - Std Dev: `^סטיית תקן\s+([0-9]+(?:\.[0-9]+)?)$`
+- **Empty/blank PDF guard:** If `pdfBytes.size < 4096` or extracted text has no bucket/summary lines, treat as "no published distribution for this term".
 
 ---
 
-## 7. Full Academic Transcript & GPA (`f_kiosk1009`, Page `16` — `SCRR031W` / `SCRRE31W`)
+## 7. Full Academic Transcript & GPA PDFs (`SCRRE31W` / `SCRR031W` — Live-Verified PDFBox Format)
 
-**Entry URL:** `https://bgu4u22.bgu.ac.il/apex/10g/r/f_kiosk1009/16?p0_lang=he&session=<SID>&cs=<CS>`
+### 7.1 `GeneratePDF.php` URL & Exact `rwservlet` Form Inputs
+Degree code `P_STUDENT_DEGREE` is read from `select#P16_DEGREE` on Page `16` (defaults to `"1"`).
 
-Page 16 contains only region `#R173248487656558211` (no HTML grade table):
-
-| Control | Values | Effect |
-| :--- | :--- | :--- |
-| `select#P16_DEGREE` | `"1"`, ... (e.g. `<degree title>`) | Maps to `P_STUDENT_DEGREE` |
-| `P16_TERMS` radio | `P16_TERMS_0` (`1` = `כולל ציונים למועדים`), `P16_TERMS_1` (`0` = `לא כולל ציונים למועדים`) | Maps to `p_terms` |
-| `P16_ENG_HEB` radio | `P16_ENG_HEB_0` (English), `P16_ENG_HEB_1` (Hebrew) | Selects `SCRRE31W` (EN) vs `SCRR031W` (HE) |
-| `button#P16_URL.openPdf` | `onclick="apex.submit({request:'P16_URL',validate:true});"` | Redirects with `request=NEWWINDOW` and opens `GeneratePDF.php` |
-
-### `GeneratePDF.php` URL Schema (Transcript)
 ```text
-GET https://reports4u22.bgu.ac.il/GeneratePDF.php?server=aristo4stu419c/report=<SCRR031W|SCRRE31W>/p_key=<HEX_KEY>/p_terms=<0|1>/P_STUDENT_DEGREE=<DEGREE_NUM>
+GET https://reports4u22.bgu.ac.il/GeneratePDF.php?server=aristo4stu419c/report=<SCRRE31W|SCRR031W>/p_key=<HEX_KEY>/p_terms=<0|1>/P_STUDENT_DEGREE=<DEGREE_NUM>
 ```
+- `report`: `SCRRE31W` (English) or `SCRR031W` (Hebrew).
+- `p_terms`: `0` (final grades only) or `1` (includes per-moed `Term One` / `Term Two` / ... lines).
+- **Step 1 (`GET GeneratePDF.php`, `~1090` bytes) hidden `<form>` fields:**
+  `server`, `report`, `p_key`, `p_terms`, `P_STUDENT_DEGREE`, `cmdkey=prod`, `destype=cache`, `desformat=pdf`, `accessible=yes`.
+- **Step 2 (`POST /reports/rwservlet`):** Returns `200 OK`, `Content-Type: application/pdf` (`%PDF-1.4`, multi-page).
+
+### 7.2 Verified `SCRRE31W` (English Transcript) PDFBox Layout (`sortByPosition = true`)
+Extracts cleanly in logical LTR order. Each page repeats the header block (`Ben-Gurion University of the Negev ...` through `Department: ... Degree: ...`) and footer legend (`Note: * - Exemption, # - Exemption was not approved, F - Failed ,9999 - Grade not reported because of overdue tuition`).
+
+Synthetic structural example (`p_terms=1`):
+```text
+Ben-Gurion University of the Negev 30/12/26 11:00:00
+Student Administration Page Number: 1
+Academic Secretariat
+To: <STUDENT_NAME>
+ID. Number: <STUDENT_ID>
+Academic Record
+Year/
+Semester Group Course Course Name Lecturer  Type Grade Credits Hours Comments
+Institution: Ben-Gurion University Of The Negev
+Department: 101 Example Engineering Degree: .B.Sc in Example Engineering
+ - 153.1.1051 English Advanced B *600    2 Exempt
+203.1.0111 Introduction to Physics 1- *600    0 Exempt
+Completed Studies
+2027 - 1 1 101.1.2081 Example Ongoing Course Dr. A. Example Lecture ====    2 2.5
+1 101.1.3021 Example Multi-Line Course Dr. B. Example Lecture ====  3.5 4
+Title Continuation
+2026 - 2 2 101.1.2011 Example Graded Course Dr. C. Example Lecture  85    5 6
+Term One: 85
+1 101.1.2041 Multi-Moed Course Dr. D. Example Lecture  92    5 6
+Continuation Term One: 92  Term
+Two: 91  Term Four: 92
+2025 - 2 1 101.1.0021 Example Online Pass Course Prof. E. Example Online  400    0 0 Pass
+Course Term One:  400
+Path Credits:   60.00 Path Average:   85.50
+.B.Sc in Example Engineering - Credits: 60  Total Average: 85.50
+Note:
+* - Exemption, # - Exemption was not approved, F - Failed ,9999 - Grade not reported because of overdue tuition
+This document is for internal use only and does not constitute an official university transcript.
+```
+
+#### Key `SCRRE31W` Parsing Rules
+- **Header & Footer Filtering:** Skip repeated page headers (`Ben-Gurion University...` through `Department: ... Degree: ...`) and footers (`Note:` through `...official university transcript.`). Capture `Department:` and `Degree:` once.
+- **Semester Marker:** Optional leading `(\d{4})\s*-\s*([123])` at the start of the first course row in each semester (persists for subsequent rows until the next `YYYY - S` marker). Rows before the first `YYYY - S` are exemptions (`- <courseCode> ... *600 <credits> Exempt`).
+- **Course Row Anchor:** Every course row contains a 3-part BGU course code `(\d{3}\.\d\.\d{4})` followed by title, lecturer, `Type` (`Lecture`, `Online`, `Seminar`, `Lab`, etc.), and a structured tail:
+  - **Graded numeric:** `(\d{1,3})\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$` (`grade`, `credits`, `hours`)
+  - **Ongoing / ungraded:** `====\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$`
+  - **Exemption:** `\*600\s+(\d+(?:\.\d+)?)\s+Exempt$` (non-GPA, counts toward earned credits if `credits > 0`)
+  - **Unapproved exemption (`#`):** `#\d+` (non-GPA)
+  - **Binary / Online Pass:** `400\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+Pass$` (non-GPA)
+  - **Failed (`F`) / Tuition hold (`9999`):** Handle `F` and `9999` tokens cleanly per the legend.
+- **Continuation & Per-Moed Lines (`p_terms=1`):** Lines between course rows may wrap long course titles, second lecturers, and `Term One: 92  Term Two: 91  Term Four: 92` (which can wrap mid-label across lines, e.g., `Term` on line N and `Two: 91` on line N+1 — join continuation lines before running `Term\s+(One|Two|Three|Four|Special|\w+)\s*:\s*(\d+|F)`!).
+- **Official GPA & Credits Summary Lines:**
+  - `Path Credits:\s*([0-9]+(?:\.[0-9]+)?)\s+Path Average:\s*([0-9]+(?:\.[0-9]+)?)`
+  - `Credits:\s*([0-9]+(?:\.[0-9]+)?)\s+Total Average:\s*([0-9]+(?:\.[0-9]+)?)`
+
+### 7.3 Verified `SCRR031W` (Hebrew Transcript) PDFBox Layout (`sortByPosition = true`)
+Also extracts in **logical UTF-8 Hebrew order** (no character reversal!):
+- Columns appear right-to-left visually → left-to-right in `sortByPosition = true`:
+  `<Hours> <Credits> <Grade> <Type> <Lecturer> <Hebrew Course Name> <CourseCode> <Group> [<Year - Sem>]`
+  - Ongoing: `2.5 2  ==== ש  ד"ר ... <course name> 101.1.2081 1 2027 - 1`
+  - Graded: `6 ש  85   5 ד"ר ... <course name> 101.1.2011 2 2026 - 2`
+  - Pass: `עובר 0 קמ  400  0 ... <course name> 101.1.0011 1`
+  - Exemption: `פטור 2  600* <course name> 153.1.1051 -`
+  - Summary: `ממוצע מצטבר:  85.50 נקודות זכות מצטבר:  60.00`
+- **Recommended Strategy:** Use **`SCRRE31W` (`p_terms=1`)** as the primary structured source (cleanest fixed column order + per-moed breakdown + GPA/credits), and optionally pair with **`SCRR031W` (`p_terms=0`)** matched by `(\d{3}\.\d\.\d{4})` to display natural Hebrew course & lecturer titles (falling back to Moodle `CourseEntity` Hebrew titles or `SCRRE31W` English titles).
 
 ---
 
 ## 8. Two-Step Oracle Reports PDF Protocol (`reports4u22.bgu.ac.il`)
 
-Both `SCRR016w` (registrar grade distribution) and `SCRR031W` / `SCRRE31W` (academic transcript) follow the same 2-step HTTP flow:
-
-### Step 1 — Fetch Auto-Submit Launcher Form
-- **Request:** `GET https://reports4u22.bgu.ac.il/GeneratePDF.php?<slash-delimited params>`
-- **Verified Response:** `HTTP 200 OK`, `Content-Type: text/html; charset=UTF-8`, `X-Powered-By: PHP/8.5.12`
-  - Response size: `~1534` bytes (`SCRR016w`) / `~1090` bytes (`SCRR031W`)
-  - Body: lightweight HTML page containing an auto-submitting `<form>` targeting `https://reports4u22.bgu.ac.il/reports/rwservlet`.
-
-### Step 2 — POST Form to Oracle Reports Servlet
-- **Request:**
-  - `POST https://reports4u22.bgu.ac.il/reports/rwservlet`
-  - `Content-Type: application/x-www-form-urlencoded`
-  - `Origin: https://reports4u22.bgu.ac.il`
-  - `Referer: <exact GeneratePDF.php URL from Step 1>`
-  - Body: form inputs parsed from Step 1 (`~292` bytes for `SCRR016w`, `~160` bytes for `SCRR031W`)
-- **Verified Response:**
-  - `HTTP 200 OK`
-  - `Content-Type: application/pdf` (served inline without `Content-Disposition: attachment`)
-  - Verified sizes: `~40 KB` (`SCRR016w`), `~100+ KB` (`SCRR031W`, varies by course history)
-- **Client Validation Guards:**
-  - Enforce strict same-origin check (`https://reports4u22.bgu.ac.il`) on the parsed Step 1 `<form action>` before POSTing `p_key`.
-  - Verify `Content-Type` contains `application/pdf` (case-insensitively) and validate leading `%PDF-` magic bytes before caching or opening (reject HTML error pages).
+1. **Step 1:** `GET https://reports4u22.bgu.ac.il/GeneratePDF.php?<slash-delimited params>` → `HTTP 200`, `text/html; charset=UTF-8` (`~1090`–`1534` bytes). Reject plain text `Session expired...` and trigger silent re-login.
+2. **Step 2:** Parse `<form id="generatedform">` action (enforce strict same-origin `https://reports4u22.bgu.ac.il`), collect all `<input type="hidden">` pairs, and `POST https://reports4u22.bgu.ac.il/reports/rwservlet` (`application/x-www-form-urlencoded`, `Origin: https://reports4u22.bgu.ac.il`, `Referer: <Step 1 URL>`).
+3. **Validation:** Confirm `Content-Type` contains `application/pdf` (case-insensitively) and leading bytes contain `%PDF-` before passing to PDFBox or caching via `FileProvider`.
 
 ---
 
 ## 9. Security, Privacy & Read-Only Safety Invariants
 
-- **Isolated client & encrypted session storage:** Keep `bgu4u22.bgu.ac.il` and `reports4u22.bgu.ac.il` traffic on an isolated OkHttp client (`followSslRedirects(false)`, HTTPS-only) with `EncryptedCookiePersistence`, completely separate from Moodle's session/WAF circuit breaker and Gezer's `PHPSESSID`.
-- **Reuse existing `CredentialStore`:** `P101_X1`, `P101_X2`, and `P101_X3` match the username, password, and `ID` already encrypted with Android Keystore AES-256-GCM.
-- **Sensitive token & PII redaction:** Treat `p_key`, `session`, `cs`, `pSalt`, `P101_X2`, `P101_X3`, APEX cookies, and transcript PDFs as sensitive student data — add redaction patterns to `LogRedactor`, never log them, and delete cached PDFs on sign-out.
-- **Strictly read-only:** Never submit state-changing portals (`f_bi1007` tuition, Page `15` exemptions, Page `18` extra time, Page `27` binary pass, Page `31` Moed B registration).
+- **Isolated client & encrypted session storage:** Keep `bgu4u22.bgu.ac.il` and `reports4u22.bgu.ac.il` on an isolated OkHttp client (`followSslRedirects(false)`, HTTPS-only) with `EncryptedCookiePersistence`, completely separate from Moodle and Gezer.
+- **Scoped TLS root for older Android:** Add `HARICA TLS RSA Root CA 2021` strictly inside a `<domain-config>` for `bgu4u22.bgu.ac.il` and `reports4u22.bgu.ac.il` alongside `<certificates src="system" />` (never weaken hostname verification or trust arbitrary roots).
+- **Reuse existing `CredentialStore`:** `P101_X1`/`P101_X2`/`P101_X3` reuse the encrypted username, password, and `ID`.
+- **Sensitive token & PII redaction:** Redact `p_key`, `session`, `cs`, `pSalt`, `pPageItemsProtected`, `BGU_SC`, `TS01*`, `P101_X2`, `P101_X3`, and student IDs in `LogRedactor`. Delete cached BGU4U PDFs and Room rows in `MoodleRepository.clearAllUserData()` on sign-out.
+- **Strictly read-only:** Never submit state-changing pages (`f_bi1007` tuition, Pages `15`, `18`, `27`, `31`). Keep `SCRR016w` queries scoped to courses/semesters belonging to the student's own academic record.
 
 ---
 
-## 10. Remaining Items to Capture on First OkHttp Spike
+## 10. Spike Status & Remaining Minor Detail
 
-Because the browser sandbox redacts cookies, strips executable `<script>` blocks, omits HTTP POST bodies/`document` response bodies in network logs, and renders inline PDFs inside Chromium's extension viewer, verify these concrete details during the first OkHttp integration spike:
-
-1. **Exact `wwv_flow.accept` & `wwv_flow.ajax` POST payloads (Pages `101`, `22`, `35`):**
-   - Inspect raw `<script>` blocks from `GET login_desktop`, `GET f_kiosk1009/22`, and `GET /apex/f?p=1009:35:...` via OkHttp to capture:
-     - Exact `p_json` keys for `P101_LOGIN` and `P22_SUBMIT`.
-     - Exact `p_request=PLUGIN=<ajaxIdentifier>` extraction patterns for:
-       1. Page `22` `P22_COURSE_LIST` cascading LOV & `P22_FINAL_GRADE` dynamic action.
-       2. Page `35` Oracle JET Chart (`#R999602730319569417` / `apex.widget.jetChart`) JSON endpoint.
-   - Confirm exact login error HTML signals (wrong credentials vs. expired APEX session redirect) and APEX cookie names (`ORA_WWV_APP_*`).
-2. **`p_key` extraction location (for PDF fallback / transcript):**
-   - Confirm the exact JS/HTML pattern in `f_kiosk1009/22`, `/3`, and `/16` where `p_key=<32-hex>` is embedded.
-3. **`GeneratePDF.php` `<form>` inputs:**
-   - Inspect the 1.1–1.5 KB HTML returned by `GET GeneratePDF.php?...` to confirm parsing `<form> input[type=hidden]` dynamically suffices.
-4. **Transcript PDF text extraction (`SCRRE31W` / `SCRR031W`):**
-   - Check whether `SCRRE31W` (English) provides clean extractable text for GPA, cumulative credits, and full multi-semester course grade history without visual-order Hebrew bidi issues.
+- **Verified end-to-end:** TLS chain (`HARICA TLS RSA Root CA 2021`), F5 ASM WAF cookies & HTML-entity decoding rule, APEX `wwv_flow.accept` login (`302` → `home`), direct `f_kiosk1009/home` navigation, immediate `p_key` extraction on Page `22`, `P22_SUBMIT` (`302`), `GeneratePDF.php` exact `<form>` inputs, and **PDFBox `sortByPosition = true` extraction for `SCRR016w`, `SCRRE31W` (`p_terms=0/1`), and `SCRR031W` (`p_terms=0`)**.
+- **Only optional item left if we also wire Page `35` JSON alongside `SCRR016w` PDF:** Capture the exact `ajaxIdentifier` regex for Page `35`'s JET chart `#R999602730319569417` (`p_flow_id=1009`, `p_flow_step_id=35`, `p_request=PLUGIN=<id>`, `p_json={"pageItems":null,"salt":"..."}`) when testing on a course with a `table#my_published_grades` `DAEvent` link.
