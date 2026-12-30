@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 data class Bgu4uSyncResult(
     val courseCount: Int,
@@ -42,6 +43,17 @@ class Bgu4uRepository(
     private val pdfManager: Bgu4uPdfManager,
 ) {
     private val dao = database.bgu4uDao()
+    private val page22RowsCache = ConcurrentHashMap<String, List<ParsedPage22ExamRow>>()
+
+    fun getCachedPage22ExamGrade(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+        moedNumber: Int,
+    ): Double? {
+        val rows = page22RowsCache["${courseCode}_${year}_${semester}"] ?: return null
+        return rows.firstOrNull { it.moedNumber == moedNumber }?.examGrade
+    }
 
     fun observePrimarySummary(): Flow<Bgu4uTranscriptSummaryEntity?> = dao.observePrimarySummary()
 
@@ -54,14 +66,22 @@ class Bgu4uRepository(
     ): Flow<List<Bgu4uGradeDistributionEntity>> =
         dao.observeDistributionsForCourse(courseCode, year, semester)
 
+    fun clearSession() {
+        client.clearSession()
+    }
+
     /**
      * Fetches English (`SCRRE31W`, `p_terms=1`) and Hebrew (`SCRR031W`, `p_terms=0`) academic
      * transcripts in parallel, parses structured grades/credits/moeds/GPA from English and
      * overlays official Hebrew course & lecturer titles by exact course code.
      */
-    suspend fun syncTranscriptAndGrades(): Result<Bgu4uSyncResult> = withContext(Dispatchers.IO) {
-        runCatchingCancellable {
-            val session = client.ensureSession()
+    suspend fun syncTranscriptAndGrades(forceRelogin: Boolean = false): Result<Bgu4uSyncResult> =
+        withContext(Dispatchers.IO) {
+            runCatchingCancellable {
+                if (forceRelogin) {
+                    client.clearSession()
+                }
+                val session = client.ensureSession()
             val degreeCode = session.degrees.firstOrNull()?.code ?: "1"
 
             val (engBytes, hebBytes) = coroutineScope {
@@ -243,14 +263,28 @@ class Bgu4uRepository(
                 }
             }
 
-            val page22Rows: List<ParsedPage22ExamRow> = client.fetchPage22ExamRows(
-                courseCode = courseCode,
-                year = year,
-                semester = semester,
-            )
+            val page22CacheKey = "${courseCode}_${year}_${semester}"
+            val page22Rows: List<ParsedPage22ExamRow> =
+                if (!forceRefresh) {
+                    page22RowsCache[page22CacheKey]
+                } else {
+                    null
+                } ?: client.fetchPage22ExamRows(
+                    courseCode = courseCode,
+                    year = year,
+                    semester = semester,
+                ).also { fetched ->
+                    if (fetched.isNotEmpty()) {
+                        page22RowsCache[page22CacheKey] = fetched
+                    }
+                }
             val matchingRow = page22Rows.firstOrNull { it.moedNumber == moedNumber }
                 ?: return@runCatchingCancellable null
+            // Some courses hide the column-5 (exam) link on Page 22 even though Page 35 serves
+            // P35_TYPE=1 for the exact same sitting ID shown in column 6 (P35_TYPE=2) or in a hidden anchor.
             val examDistId = matchingRow.examDistributionId
+                ?: matchingRow.finalDistributionId
+                ?: matchingRow.hiddenDistributionId
                 ?: return@runCatchingCancellable null
 
             val parsed = client.fetchPage35Distribution(
@@ -336,6 +370,7 @@ class Bgu4uRepository(
     }
 
     suspend fun clearAllLocalData() {
+        page22RowsCache.clear()
         client.clearSession()
         pdfManager.clearAllBgu4uPdfs()
         database.withTransaction {

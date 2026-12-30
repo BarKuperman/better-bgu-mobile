@@ -83,28 +83,30 @@ class Bgu4uParsersTest {
     @Test
     fun parsePage22ExamRows_extractsDaEventExamIdsAndSkipsEmptyAnchors() {
         val html = """
-            <table id="my_published_grades">
-              <tbody>
-                <tr>
-                  <td>1(א')</td>
-                  <td>01/02/2026</td>
-                  <td>84.5</td>
-                  <td>88</td>
-                  <td><a href="javascript:${'$'}.event.trigger('DAEvent', [['1000001',1]]);">התפלגות ציוני בחינה/עבודה</a></td>
-                  <td><a href="javascript:${'$'}.event.trigger('DAEvent', [['1000001',2]]);">התפלגות ציונים סופיים</a></td>
-                  <td><a href="javascript:alert('בונוס תרגילים');">הערה</a></td>
-                </tr>
-                <tr>
-                  <td>2(ב')</td>
-                  <td>25/02/2026</td>
-                  <td></td>
-                  <td></td>
-                  <td><a href="javascript:${'$'}.event.trigger('DAEvent', [['1000002',1]]);"></a></td>
-                  <td><a href="javascript:${'$'}.event.trigger('DAEvent', [['1000002',2]]);">התפלגות ציונים סופיים</a></td>
-                  <td><a href="javascript:alert('');"></a></td>
-                </tr>
-              </tbody>
-            </table>
+            <div id="my_published_grades">
+              <table class="t-Report-report">
+                <tbody>
+                  <tr>
+                    <td>1(א')</td>
+                    <td>01/02/2026</td>
+                    <td>84.5</td>
+                    <td>88</td>
+                    <td><a href="javascript:${'$'}.event.trigger(&#x27;DAEvent&#x27;, [[&#x27;1000001&#x27;,1]]);">התפלגות ציוני בחינה/עבודה</a></td>
+                    <td><a href="javascript:${'$'}.event.trigger(&#x27;DAEvent&#x27;, [[&#x27;1000001&#x27;,2]]);">התפלגות ציונים סופיים</a></td>
+                    <td><a href="javascript:alert('בונוס תרגילים');">הערה</a></td>
+                  </tr>
+                  <tr>
+                    <td>2(ב')</td>
+                    <td>25/02/2026</td>
+                    <td></td>
+                    <td></td>
+                    <td><a href="javascript:${'$'}.event.trigger(&#x27;DAEvent&#x27;, [[&#x27;1000002&#x27;,1]]);"></a></td>
+                    <td><a href="javascript:${'$'}.event.trigger(&#x27;DAEvent&#x27;, [[&#x27;1000002&#x27;,2]]);">התפלגות ציונים סופיים</a></td>
+                    <td><a href="javascript:alert('');"></a></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
         """.trimIndent()
 
         val rows = Bgu4uParsers.parsePage22ExamRows(html)
@@ -165,6 +167,58 @@ class Bgu4uParsersTest {
         assertEquals(0, dist.buckets[1].count) // 56-59 omitted -> zero-filled
         assertEquals(18, dist.buckets[4].count) // 70-74
         assertEquals(10, dist.buckets[9].count) // 94<
+    }
+
+    @Test
+    fun parsePage35Html_extractsPositionalAndLongDistanceRegionAjaxIdentifier() {
+        val bigOptions = "\"padding\":\"" + "x".repeat(3000) + "\""
+        val positionalHtml = """
+            <span id="P35_AVG_1">74.00</span>
+            <input type="hidden" id="pSalt" value="SALT202" />
+            <script>
+              apex.widget.jetChart.init("R999602730319569417", 500, {$bigOptions}, "UkVHSU9OIFRZUEV-OTk5NjAyNzMwMzE5NTY5NDE3\u002FSIG_ABC_123");
+            </script>
+        """.trimIndent()
+        val parsedPositional = Bgu4uParsers.parsePage35Html(positionalHtml, type = 1)
+        assertEquals(
+            "UkVHSU9OIFRZUEV-OTk5NjAyNzMwMzE5NTY5NDE3/SIG_ABC_123",
+            parsedPositional.chartAjaxIdentifier,
+        )
+
+        val longKeyedHtml = """
+            <script>
+              apex.widget.jetChart.init("R999602730319569417", {$bigOptions, "ajaxIdentifier":"CUSTOM\u002FTOKEN999"});
+            </script>
+        """.trimIndent()
+        val parsedLongKeyed = Bgu4uParsers.parsePage35Html(longKeyedHtml, type = 1)
+        assertEquals("CUSTOM/TOKEN999", parsedLongKeyed.chartAjaxIdentifier)
+    }
+
+    @Test
+    fun parsePage22ExamRows_preservesHiddenDistributionIdWhenColumn5TextEmpty() {
+        val html = """
+            <div id="my_published_grades">
+              <table>
+                <tbody>
+                  <tr>
+                    <td>1(א')</td>
+                    <td>01/02/2026</td>
+                    <td>80</td>
+                    <td>85</td>
+                    <td><a href="javascript:$.event.trigger(&#x27;DAEvent&#x27;, [[&#x27;2543586&#x27;,1]]);"></a></td>
+                    <td><a href="javascript:$.event.trigger(&#x27;DAEvent&#x27;, [[&#x27;2543586&#x27;,2]]);">התפלגות סופי</a></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+        """.trimIndent()
+
+        val rows = Bgu4uParsers.parsePage22ExamRows(html)
+        assertEquals(1, rows.size)
+        assertNull(rows[0].examDistributionId)
+        assertEquals("2543586", rows[0].finalDistributionId)
+        assertEquals("2543586", rows[0].hiddenDistributionId)
     }
 
     @Test

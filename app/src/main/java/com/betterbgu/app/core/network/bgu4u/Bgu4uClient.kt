@@ -85,6 +85,23 @@ class Bgu4uClient(
         }
 
     /**
+     * Single-flight refresh that avoids redundant re-logins (and cookie wipes) when multiple
+     * parallel requests observe the same expired session ID concurrently.
+     */
+    private suspend fun refreshSessionIfStale(failedSessionId: String): Bgu4uSessionBootstrap =
+        withContext(Dispatchers.IO) {
+            authMutex.withLock {
+                val current = cachedSession
+                if (current != null && current.sessionId != failedSessionId) {
+                    return@withLock current
+                }
+                val bootstrapped = loginAndBootstrapLocked()
+                cachedSession = bootstrapped
+                bootstrapped
+            }
+        }
+
+    /**
      * Fetches the official academic transcript PDF (`SCRRE31W` English or `SCRR031W` Hebrew)
      * via the verified 2-step `GeneratePDF.php` -> `/reports/rwservlet` flow.
      */
@@ -159,10 +176,10 @@ class Bgu4uClient(
         executeWithSessionRetry { session ->
             val page22Resp = executeGetFollowingRedirects(session.page22Url, referer = null)
             if (Bgu4uParsers.isSessionExpired(page22Resp.body, page22Resp.finalUrl)) {
-                return@executeWithSessionRetry null
+                return@executeWithSessionRetry SessionCallResult.SessionExpired
             }
             val tokens = Bgu4uParsers.parseApexFormTokens(page22Resp.body)
-                ?: return@executeWithSessionRetry null
+                ?: return@executeWithSessionRetry SessionCallResult.SessionExpired
 
             val overrides = linkedMapOf(
                 "P22_YEAR" to year.toString(),
@@ -200,13 +217,30 @@ class Bgu4uClient(
 
             val nextUrl = postResp.location?.let { resolveUrl(postResp.finalUrl, it) }
                 ?: Bgu4uParsers.extractRedirectUrlFromJson(postResp.body)?.let { resolveUrl(postResp.finalUrl, it) }
-                ?: return@executeWithSessionRetry Bgu4uParsers.parsePage22ExamRows(postResp.body)
+            if (nextUrl == null) {
+                if (Bgu4uParsers.isSessionExpired(postResp.body, postResp.finalUrl)) {
+                    return@executeWithSessionRetry SessionCallResult.SessionExpired
+                }
+                return@executeWithSessionRetry SessionCallResult.Value(Bgu4uParsers.parsePage22ExamRows(postResp.body))
+            }
 
             val submittedResp = executeGetFollowingRedirects(nextUrl, referer = page22Resp.finalUrl)
             if (Bgu4uParsers.isSessionExpired(submittedResp.body, submittedResp.finalUrl)) {
-                return@executeWithSessionRetry null
+                return@executeWithSessionRetry SessionCallResult.SessionExpired
             }
-            Bgu4uParsers.parsePage22ExamRows(submittedResp.body)
+            val parsedRows = Bgu4uParsers.parsePage22ExamRows(submittedResp.body)
+            if (parsedRows.isEmpty()) {
+                val hasNoData = submittedResp.body.contains("nodatafound", ignoreCase = true)
+                val hasTable = submittedResp.body.contains("my_published_grades", ignoreCase = true)
+                val hasDaEvent = submittedResp.body.contains("DAEvent", ignoreCase = true)
+                recordError(
+                    endpoint = "bgu4u/page22_submit",
+                    httpStatus = submittedResp.statusCode,
+                    errorCode = "empty_rows",
+                    message = "Page 22 returned 0 exam rows (hasTable=$hasTable, hasNoData=$hasNoData, hasDAEvent=$hasDaEvent)",
+                )
+            }
+            SessionCallResult.Value(parsedRows)
         }
     }
 
@@ -228,52 +262,111 @@ class Bgu4uClient(
             val page35Url = "$normalizedPortalBase/apex/f?p=1009:35:${session.sessionId}::NO::P35_EXAM,P35_TYPE:$examId,$type"
             val pageResp = executeGetFollowingRedirects(page35Url, referer = session.page22Url)
             if (Bgu4uParsers.isSessionExpired(pageResp.body, pageResp.finalUrl)) {
-                return@executeWithSessionRetry null
+                return@executeWithSessionRetry SessionCallResult.SessionExpired
             }
             val parsedMeta = Bgu4uParsers.parsePage35Html(pageResp.body, type = type)
-            val ajaxId = parsedMeta.chartAjaxIdentifier ?: return@executeWithSessionRetry null
-            val salt = parsedMeta.salt.orEmpty()
-
-            val ajaxBody = FormBody.Builder()
-                .add("p_flow_id", "1009")
-                .add("p_flow_step_id", "35")
-                .add("p_instance", session.sessionId)
-                .add("p_debug", "")
-                .add("p_request", "PLUGIN=$ajaxId")
-                .add("p_json", Bgu4uParsers.buildJetChartAjaxJson(salt))
-                .build()
-
-            val ajaxResp = executePost(
-                url = "$normalizedPortalBase/apex/wwv_flow.ajax",
-                body = ajaxBody,
-                referer = page35Url,
-                xhr = true,
-            )
-            if (Bgu4uParsers.isSessionExpired(ajaxResp.body, ajaxResp.finalUrl)) {
-                return@executeWithSessionRetry null
+            val ajaxId = parsedMeta.chartAjaxIdentifier
+            if (ajaxId == null) {
+                val hasJet = pageResp.body.contains("jetChart", ignoreCase = true)
+                val hasRegionId = pageResp.body.contains("R999602730319569417")
+                val hasAjaxKey = pageResp.body.contains("ajaxIdentifier", ignoreCase = true)
+                val hasRegionPrefix = pageResp.body.contains("UkVHSU9O")
+                recordError(
+                    endpoint = "bgu4u/page35",
+                    httpStatus = pageResp.statusCode,
+                    errorCode = "missing_jet_ajax_id",
+                    message = "Page 35 missing chart ajaxIdentifier (len=${pageResp.body.length}, jet=$hasJet, regId=$hasRegionId, ajaxKey=$hasAjaxKey, regB64=$hasRegionPrefix)",
+                )
+                return@executeWithSessionRetry SessionCallResult.Value(null)
             }
-            Bgu4uParsers.parsePage35ChartJson(
-                jsonText = ajaxResp.body,
-                pageMeta = parsedMeta,
-                courseCode = courseCode,
-                courseName = courseName,
-                year = year,
-                semester = semester,
-                termLabel = termLabel,
-            )
+            val tokens = Bgu4uParsers.parseApexFormTokens(pageResp.body)
+            val salt = parsedMeta.salt ?: tokens?.salt.orEmpty()
+
+            // Primary payload matches Oracle APEX 20.2 jetChart widget (`{"salt":"..."}`, ~290 bytes);
+            // fall back once with full pageItems object if server returns non-chart JSON.
+            val candidatePayloads = buildList {
+                add(Bgu4uParsers.buildJetChartAjaxJson(salt = salt))
+                if (tokens != null) {
+                    add(
+                        Bgu4uParsers.buildJetChartAjaxJson(
+                            salt = salt,
+                            protectedItems = tokens.protectedItems,
+                            rowVersion = tokens.rowVersion,
+                        ),
+                    )
+                }
+            }
+
+            var parsedDist: ParsedGradeDistribution? = null
+            var lastStatus: Int? = null
+            var lastBody = ""
+            for (payload in candidatePayloads) {
+                val ajaxBody = FormBody.Builder()
+                    .add("p_flow_id", "1009")
+                    .add("p_flow_step_id", "35")
+                    .add("p_instance", session.sessionId)
+                    .add("p_debug", "")
+                    .add("p_request", "PLUGIN=$ajaxId")
+                    .add("p_json", payload)
+                    .build()
+
+                val ajaxResp = executePost(
+                    url = "$normalizedPortalBase/apex/wwv_flow.ajax",
+                    body = ajaxBody,
+                    referer = page35Url,
+                    xhr = true,
+                )
+                if (Bgu4uParsers.isSessionExpired(ajaxResp.body, ajaxResp.finalUrl)) {
+                    return@executeWithSessionRetry SessionCallResult.SessionExpired
+                }
+                lastStatus = ajaxResp.statusCode
+                lastBody = ajaxResp.body
+                parsedDist = Bgu4uParsers.parsePage35ChartJson(
+                    jsonText = ajaxResp.body,
+                    pageMeta = parsedMeta,
+                    courseCode = courseCode,
+                    courseName = courseName,
+                    year = year,
+                    semester = semester,
+                    termLabel = termLabel,
+                )
+                if (parsedDist != null) break
+            }
+            if (parsedDist == null) {
+                recordError(
+                    endpoint = "bgu4u/page35_ajax",
+                    httpStatus = lastStatus,
+                    errorCode = "invalid_chart_json",
+                    message = "Page 35 JET chart response could not be parsed: ${LogRedactor.redact(lastBody, 200)}",
+                )
+            }
+            SessionCallResult.Value(parsedDist)
         }
     }
 
     private suspend fun <T> executeWithSessionRetry(
-        block: suspend (Bgu4uSessionBootstrap) -> T?,
+        block: suspend (Bgu4uSessionBootstrap) -> SessionCallResult<T>,
     ): T {
         val initialSession = ensureSession(forceRefresh = false)
-        val firstResult = block(initialSession)
-        if (firstResult != null) return firstResult
+        when (val first = block(initialSession)) {
+            is SessionCallResult.Value -> return first.data
+            SessionCallResult.SessionExpired -> Unit
+        }
 
-        val refreshedSession = ensureSession(forceRefresh = true)
-        return block(refreshedSession)
-            ?: throw Bgu4uAuthException("BGU4U session expired. Please try again.")
+        val refreshedSession = refreshSessionIfStale(failedSessionId = initialSession.sessionId)
+        return when (val second = block(refreshedSession)) {
+            is SessionCallResult.Value -> second.data
+            SessionCallResult.SessionExpired -> {
+                cachedSession = null
+                recordError(
+                    endpoint = "bgu4u/session_retry",
+                    httpStatus = null,
+                    errorCode = "session_expired_after_retry",
+                    message = "BGU4U request still reported session expired after silent re-login",
+                )
+                throw Bgu4uAuthException("BGU4U session expired. Please try again.")
+            }
+        }
     }
 
     private suspend fun loginAndBootstrapLocked(): Bgu4uSessionBootstrap {
@@ -367,6 +460,7 @@ class Bgu4uClient(
         val kioskHomeUrl = "$normalizedPortalBase/apex/10g/r/f_kiosk1009/home?session=$sessionId"
         val kioskResp = executeGetFollowingRedirects(kioskHomeUrl, referer = homeResp.finalUrl)
         if (Bgu4uParsers.isSessionExpired(kioskResp.body, kioskResp.finalUrl)) {
+            recordError("bgu4u/kiosk_home", kioskResp.statusCode, "session_expired", "f_kiosk1009/home returned session expired")
             throw Bgu4uAuthException("BGU4U academic portal session expired")
         }
         val sidebar = Bgu4uParsers.extractKioskSidebarLinks(kioskResp.body)
@@ -377,6 +471,7 @@ class Bgu4uClient(
 
         val page22Resp = executeGetFollowingRedirects(page22Url, referer = kioskResp.finalUrl)
         if (Bgu4uParsers.isSessionExpired(page22Resp.body, page22Resp.finalUrl)) {
+            recordError("bgu4u/page22_bootstrap", page22Resp.statusCode, "session_expired", "Page 22 bootstrap returned session expired")
             throw Bgu4uAuthException("BGU4U grades page session expired")
         }
         val pKey = Bgu4uParsers.extractPKey(page22Resp.body)
@@ -404,11 +499,11 @@ class Bgu4uClient(
     private suspend fun downloadReportPdfBytes(
         url: String,
         endpointName: String,
-    ): ByteArray? {
+    ): SessionCallResult<ByteArray> {
         // Step 1: GET GeneratePDF.php launcher form
         val launcherResp = executeGetFollowingRedirects(url, referer = null)
-        if (launcherResp.body.contains("Session expired", ignoreCase = true)) {
-            return null
+        if (Bgu4uParsers.isSessionExpired(launcherResp.body, launcherResp.finalUrl)) {
+            return SessionCallResult.SessionExpired
         }
         val form = Bgu4uParsers.parseGeneratePdfForm(launcherResp.body)
             ?: throw IOException("Unexpected response from BGU4U report launcher")
@@ -440,15 +535,15 @@ class Bgu4uClient(
             val contentType = response.header("Content-Type").orEmpty()
             if (!contentType.contains("pdf", ignoreCase = true) && !Bgu4uParsers.isValidPdfBytes(bytes)) {
                 val text = bytes.toString(Charsets.UTF_8)
-                if (text.contains("Session expired", ignoreCase = true)) {
-                    return null
+                if (Bgu4uParsers.isSessionExpired(text)) {
+                    return SessionCallResult.SessionExpired
                 }
                 throw IOException("BGU4U report server did not return a PDF")
             }
             if (!Bgu4uParsers.isValidPdfBytes(bytes)) {
                 throw IOException("BGU4U report PDF header validation failed")
             }
-            return bytes
+            return SessionCallResult.Value(bytes)
         }
     }
 
@@ -572,6 +667,11 @@ class Bgu4uClient(
         )
     }
 
+    private sealed interface SessionCallResult<out T> {
+        data class Value<T>(val data: T) : SessionCallResult<T>
+        data object SessionExpired : SessionCallResult<Nothing>
+    }
+
     private data class TextResponse(
         val finalUrl: String,
         val statusCode: Int,
@@ -587,7 +687,7 @@ class Bgu4uClient(
         private const val MAX_REDIRECTS = 10
         private const val MIN_POPULATED_DISTRIBUTION_PDF_BYTES = 4096
         private const val BROWSER_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
         fun createHttpClient(cookieJar: MoodleCookieJar): OkHttpClient {
             return OkHttpClient.Builder()

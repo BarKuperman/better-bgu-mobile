@@ -60,6 +60,7 @@ data class ParsedPage22ExamRow(
     val finalGrade: Double?,
     val examDistributionId: String?,
     val finalDistributionId: String?,
+    val hiddenDistributionId: String? = null,
     val lecturerNote: String?,
 )
 
@@ -117,14 +118,18 @@ object Bgu4uParsers {
     }
 
     private val pKeyRegex = Regex("""p_key=([0-9A-Fa-f]{16,64})""")
-    private val daEventRegex = Regex("""DAEvent['"]\s*,\s*\[\s*\[\s*['"](\d+)['"]\s*,\s*([12])\s*]""")
-    private val moedNumRegex = Regex("""^(\d+)""")
+    private val daEventRegex = Regex("""DAEvent['"]\s*,\s*\[\s*\[\s*['"]?(\d+)['"]?\s*,\s*['"]?([12])['"]?\s*]""")
+    private val moedNumRegex = Regex("""(\d+)""")
     private val alertTextRegex = Regex("""alert\(\s*'([^']*)'\s*\)""")
     private val unicodeEscapeRegex = Regex("""\\u([0-9A-Fa-f]{4})""")
     private val page22LinkRegex = Regex("""((?:https?://[^"'\s<>]+)?(?:/apex/)?10g/r/f_kiosk1009/22\?[^"'\s<>]+)""")
     private val page16LinkRegex = Regex("""((?:https?://[^"'\s<>]+)?(?:/apex/)?10g/r/f_kiosk1009/16\?[^"'\s<>]+)""")
     private val page3LinkRegex = Regex("""((?:https?://[^"'\s<>]+)?(?:/apex/)?10g/r/f_kiosk1009/3\?[^"'\s<>]+)""")
     private val ajaxIdRegex = Regex("""["']?ajaxIdentifier["']?\s*:\s*["']([^"']+)["']""")
+    // Oracle APEX region plugin ajaxIdentifiers begin with Base64("REGION TYPE") = "UkVHSU9OIFRZUEV"
+    private val regionPluginAjaxIdRegex = Regex(
+        """["'](UkVHSU9OIFRZUEV[A-Za-z0-9_+~=-]+(?:\\u002[Ff]|\\/|[/_-])[A-Za-z0-9_+=-]+)["']""",
+    )
     private val sessionParamRegex = Regex("""(?i)[?&]session=(\d+)""")
 
     fun parseApexFormTokens(html: String): ApexFormTokens? {
@@ -164,6 +169,8 @@ object Bgu4uParsers {
         val items = ArrayList<ApexPageItem>()
         val seenNames = HashSet<String>()
         for (input in inputs) {
+            val type = input.attr("type").trim().lowercase()
+            if (type == "button" || type == "submit" || type == "reset" || type == "image") continue
             val name = input.attr("name").trim()
             if (name.isEmpty() || name.startsWith("p_")) continue
             if (!seenNames.add(name)) continue
@@ -236,9 +243,22 @@ object Bgu4uParsers {
         return root.toString()
     }
 
-    fun buildJetChartAjaxJson(salt: String): String {
+    fun buildJetChartAjaxJson(
+        salt: String,
+        protectedItems: String? = null,
+        rowVersion: String = "",
+    ): String {
         return buildJsonObject {
-            put("pageItems", kotlinx.serialization.json.JsonNull)
+            if (protectedItems != null) {
+                put(
+                    "pageItems",
+                    buildJsonObject {
+                        put("itemsToSubmit", buildJsonArray {})
+                        put("protected", protectedItems)
+                        put("rowVersion", rowVersion)
+                    },
+                )
+            }
             put("salt", salt)
         }.toString()
     }
@@ -262,7 +282,10 @@ object Bgu4uParsers {
     }
 
     fun isSessionExpired(html: String, finalUrl: String? = null): Boolean {
-        if (html.contains("BGU-1202") || html.contains("Session expired", ignoreCase = true)) {
+        if (html.contains("BGU-1202") ||
+            html.contains("Session expired", ignoreCase = true) ||
+            html.contains("פג תוקף")
+        ) {
             return true
         }
         if (finalUrl != null && finalUrl.contains("login_desktop", ignoreCase = true)) {
@@ -309,10 +332,15 @@ object Bgu4uParsers {
 
     fun parsePage22ExamRows(html: String): List<ParsedPage22ExamRow> {
         val doc = Jsoup.parse(html)
-        val table = doc.selectFirst("table#my_published_grades") ?: return emptyList()
-        val rows = table.select("tbody tr")
-        val results = ArrayList<ParsedPage22ExamRow>(rows.size)
-        for (row in rows) {
+        val table = doc.selectFirst("table#my_published_grades")
+            ?: doc.selectFirst("#my_published_grades table")
+            ?: doc.select("table").firstOrNull { it.selectFirst("a[href*=DAEvent]") != null }
+            ?: return emptyList()
+        val bodyRows = table.select("tbody tr").ifEmpty {
+            table.select("tr").filter { it.selectFirst("th[scope=col]") == null && it.closest("thead") == null }
+        }
+        val results = ArrayList<ParsedPage22ExamRow>(bodyRows.size)
+        for (row in bodyRows) {
             val cells = row.select("> td, > th")
             if (cells.size < 4) continue
 
@@ -330,13 +358,18 @@ object Bgu4uParsers {
             val examGrade = cells.getOrNull(2)?.text()?.trim()?.toDoubleOrNull()
             val finalGrade = cells.getOrNull(3)?.text()?.trim()?.toDoubleOrNull()
 
-            val examDistId = extractDaEventId(cells.getOrNull(4)?.html().orEmpty(), expectedType = 1)
-            val finalDistId = extractDaEventId(cells.getOrNull(5)?.html().orEmpty(), expectedType = 2)
+            val examDistId = extractDaEventId(cells.getOrNull(4), expectedType = 1, requireVisibleText = true)
+                ?: extractDaEventId(row, expectedType = 1, requireVisibleText = true)
+            val finalDistId = extractDaEventId(cells.getOrNull(5), expectedType = 2, requireVisibleText = true)
+                ?: extractDaEventId(row, expectedType = 2, requireVisibleText = true)
+            val hiddenDistId = extractDaEventId(row, expectedType = 1, requireVisibleText = false)
+                ?: extractDaEventId(row, expectedType = 2, requireVisibleText = false)
 
-            val noteCellHtml = cells.getOrNull(6)?.html().orEmpty()
-            val alertNote = alertTextRegex.find(noteCellHtml)?.groupValues?.getOrNull(1)?.trim()
-                ?.takeIf { it.isNotEmpty() }
-            val plainNote = cells.getOrNull(6)?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            val noteCell = cells.getOrNull(6)
+            val noteHref = noteCell?.select("a")?.firstNotNullOfOrNull { a ->
+                alertTextRegex.find(a.attr("href"))?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            val plainNote = noteCell?.text()?.trim()?.takeIf { it.isNotEmpty() }
 
             results.add(
                 ParsedPage22ExamRow(
@@ -347,22 +380,31 @@ object Bgu4uParsers {
                     finalGrade = finalGrade,
                     examDistributionId = examDistId,
                     finalDistributionId = finalDistId,
-                    lecturerNote = alertNote ?: plainNote,
+                    hiddenDistributionId = hiddenDistId,
+                    lecturerNote = noteHref ?: plainNote,
                 ),
             )
         }
         return results
     }
 
-    private fun extractDaEventId(cellHtml: String, expectedType: Int): String? {
-        if (cellHtml.isBlank()) return null
-        // Ignore empty anchors (no visible label means distribution unavailable)
-        val anchorText = Jsoup.parseBodyFragment(cellHtml).select("a").text().trim()
-        if (anchorText.isEmpty()) return null
-        val match = daEventRegex.find(cellHtml) ?: return null
-        val id = match.groupValues[1]
-        val type = match.groupValues[2].toIntOrNull()
-        return if (type == expectedType) id else null
+    private fun extractDaEventId(
+        container: org.jsoup.nodes.Element?,
+        expectedType: Int,
+        requireVisibleText: Boolean = true,
+    ): String? {
+        if (container == null) return null
+        val anchors = container.select("a")
+        for (anchor in anchors) {
+            val href = anchor.attr("href")
+            if (!href.contains("DAEvent", ignoreCase = true)) continue
+            if (requireVisibleText && anchor.text().trim().isEmpty()) continue
+            val match = daEventRegex.find(href) ?: continue
+            val id = match.groupValues[1]
+            val type = match.groupValues[2].toIntOrNull()
+            if (type == expectedType) return id
+        }
+        return null
     }
 
     fun parsePage35Html(html: String, type: Int): ParsedPage35Page {
@@ -381,8 +423,13 @@ object Bgu4uParsers {
             ?: doc.selectFirst("#P35_STD_FINAL_1")?.text()?.trim()?.toDoubleOrNull()
 
         val salt = doc.selectFirst("input#pSalt")?.attr("value")?.takeIf { it.isNotBlank() }
-        val chartAjaxId = extractForwardAjaxIdentifier(html, "R999602730319569417")
-            ?: extractForwardAjaxIdentifier(html, "jetChart")
+        val scriptsText = doc.select("script").joinToString("\n") { it.data() }
+        val chartAjaxId = extractRegionPluginAjaxIdentifier(scriptsText)
+            ?: extractForwardAjaxIdentifier(scriptsText, "jetChart", maxWindow = 12_000)
+            ?: extractForwardAjaxIdentifier(scriptsText, "R999602730319569417", maxWindow = 12_000)
+            ?: extractRegionPluginAjaxIdentifier(html)
+            ?: extractForwardAjaxIdentifier(html, "jetChart", maxWindow = 12_000)
+            ?: extractForwardAjaxIdentifier(html, "R999602730319569417", maxWindow = 12_000)
 
         return ParsedPage35Page(
             courseDetails = courseDetails,
@@ -427,6 +474,7 @@ object Bgu4uParsers {
 
         val normalizedBuckets = normalizeBuckets(countsByLabel)
         val total = normalizedBuckets.sumOf { it.count }
+        if (total <= 0) return null
         return ParsedGradeDistribution(
             courseCode = courseCode,
             courseName = courseName ?: pageMeta?.courseDetails,
@@ -462,10 +510,28 @@ object Bgu4uParsers {
         return ParsedGeneratePdfForm(action = action, fields = fields)
     }
 
-    fun extractForwardAjaxIdentifier(html: String, anchor: String): String? {
+    fun extractRegionPluginAjaxIdentifier(text: String): String? {
+        val matches = regionPluginAjaxIdRegex.findAll(text).toList()
+        if (matches.isEmpty()) return null
+        // Prefer the REGION TYPE token closest to jetChart / R999602730319569417 if multiple exist
+        val preferred = matches.firstOrNull { match ->
+            val start = (match.range.first - 6_000).coerceAtLeast(0)
+            val before = text.substring(start, match.range.first)
+            before.contains("jetChart", ignoreCase = true) ||
+                before.contains("R999602730319569417") ||
+                before.contains("ojChart", ignoreCase = true)
+        } ?: matches.first()
+        return unescapeJsonStrings(preferred.groupValues[1])
+    }
+
+    fun extractForwardAjaxIdentifier(
+        html: String,
+        anchor: String,
+        maxWindow: Int = 1_200,
+    ): String? {
         var idx = html.indexOf(anchor)
         while (idx >= 0) {
-            val end = (idx + 1200).coerceAtMost(html.length)
+            val end = (idx + maxWindow).coerceAtMost(html.length)
             val window = html.substring(idx, end)
             val match = ajaxIdRegex.find(window)
             if (match != null) {

@@ -161,6 +161,88 @@ class Bgu4uClientTest {
         assertEquals(20, dist.buckets[6].count)
     }
 
+    @Test
+    fun page35Distribution_returnsNullWithoutThrowingSessionExpired_whenChartMissing() = runTest {
+        enqueueBootstrapResponses()
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                <span id="P35_COURSE_DETAILS">101.1.2031-קורס</span>
+                <input type="hidden" id="pSalt" value="SALT35" />
+                <div>No chart script rendered</div>
+                """.trimIndent(),
+            ),
+        )
+
+        val dist = client.fetchPage35Distribution(examId = "1000001", type = 1)
+        assertNull(dist)
+        // Bootstrap (6 requests) + 1 Page 35 GET = 7 total (must NOT silently re-login!)
+        assertEquals(7, server.requestCount)
+    }
+
+    @Test
+    fun page22ExamRows_parsesHtmlEscapedDaEventInsideDivWrapper() = runTest {
+        enqueueBootstrapResponses()
+        // GET Page 22 form
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                <html><head><base href="/apex/" /></head><body>
+                <form id="wwvFlowForm" action="wwv_flow.accept" method="post">
+                  <input type="hidden" id="pFlowId" name="p_flow_id" value="1009" />
+                  <input type="hidden" id="pFlowStepId" name="p_flow_step_id" value="22" />
+                  <input type="hidden" id="pInstance" name="p_instance" value="555111222" />
+                  <input type="hidden" id="pPageSubmissionId" name="p_page_submission_id" value="999" />
+                  <input type="hidden" id="pReloadOnSubmit" name="p_reload_on_submit" value="S" />
+                  <input type="hidden" id="pSalt" value="salt22" />
+                  <input type="hidden" id="pPageFormRegionChecksums" value="[]" />
+                  <input type="hidden" id="pPageItemsRowVersion" value="" />
+                  <input type="hidden" id="pPageItemsProtected" value="PROT22" />
+                  <input type="hidden" name="P22_COURSE_DEP" value="" />
+                  <input type="hidden" name="P22_COURSE_DEG_LEVEL" value="" />
+                  <input type="hidden" name="P22_COURSE" value="" />
+                  <input type="hidden" name="P22_INSTITUTION" value="0" />
+                  <input type="hidden" name="P22_SHOW_REGION" value="0" />
+                </form></body></html>
+                """.trimIndent(),
+            ),
+        )
+        // POST wwv_flow.accept -> 302 to Page 22 with p22_show_region=1
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "/apex/10g/r/f_kiosk1009/22?p22_show_region=1&session=555111222&cs=NEWCS"),
+        )
+        // GET submitted Page 22 with div#my_published_grades wrapper and &#x27; entities
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                <div id="my_published_grades">
+                  <table class="t-Report-report">
+                    <tbody>
+                      <tr>
+                        <td>1(א')</td>
+                        <td>01/02/2026</td>
+                        <td>86</td>
+                        <td>89</td>
+                        <td><a href="javascript:$.event.trigger(&#x27;DAEvent&#x27;, [[&#x27;2525392&#x27;,1]]);">התפלגות בחינה</a></td>
+                        <td><a href="javascript:$.event.trigger(&#x27;DAEvent&#x27;, [[&#x27;2525392&#x27;,2]]);">התפלגות סופי</a></td>
+                        <td></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                """.trimIndent(),
+            ),
+        )
+
+        val rows = client.fetchPage22ExamRows(courseCode = "101.1.2031", year = 2026, semester = 1)
+        assertEquals(1, rows.size)
+        assertEquals(1, rows[0].moedNumber)
+        assertEquals("2525392", rows[0].examDistributionId)
+        assertEquals("2525392", rows[0].finalDistributionId)
+    }
+
     private fun enqueueBootstrapResponses() {
         // 1. GET login_desktop
         server.enqueue(

@@ -84,6 +84,8 @@ data class DistributionSheetUiState(
     val isLoading: Boolean = false,
     val isOpeningPdf: Boolean = false,
     val distribution: Bgu4uDistributionDisplay? = null,
+    val previewStudentScore: Double? = null,
+    val previewStudentScoreLabel: String? = null,
     val isUnavailable: Boolean = false,
     val errorMessage: String? = null,
 ) {
@@ -258,9 +260,10 @@ class Bgu4uViewModel(
     fun refresh() {
         if (!uiState.value.hasId) return
         if (syncJob?.isActive == true) return
+        val hadError = localControls.value.error != null
         syncJob = viewModelScope.launch {
             localControls.update { it.copy(isRefreshing = true, error = null) }
-            val result = bgu4uRepository.syncTranscriptAndGrades()
+            val result = bgu4uRepository.syncTranscriptAndGrades(forceRelogin = hadError)
             result.fold(
                 onSuccess = {
                     localControls.update {
@@ -293,13 +296,21 @@ class Bgu4uViewModel(
 
     fun openDistribution(course: Bgu4uCourseCardModel) {
         if (!course.canShowDistribution) return
-        val initialSheet = DistributionSheetUiState(
+        val draft = DistributionSheetUiState(
             course = course,
             cohort = DistributionCohort.ALL,
             gradeType = DistributionGradeType.FINAL,
             isLoading = true,
         )
-        localControls.update { it.copy(distributionSheet = initialSheet) }
+        val (score, scoreLabel) = resolveMatchingStudentScore(course, draft)
+        localControls.update {
+            it.copy(
+                distributionSheet = draft.copy(
+                    previewStudentScore = score,
+                    previewStudentScoreLabel = scoreLabel,
+                ),
+            )
+        }
         loadActiveDistribution(forceRefresh = false)
     }
 
@@ -311,13 +322,18 @@ class Bgu4uViewModel(
     fun selectDistributionCohort(cohort: DistributionCohort) {
         val current = localControls.value.distributionSheet ?: return
         if (current.cohort == cohort) return
+        val next = current.copy(
+            cohort = cohort,
+            isLoading = true,
+            isUnavailable = false,
+            errorMessage = null,
+        )
+        val (score, scoreLabel) = resolveMatchingStudentScore(current.course, next)
         localControls.update {
             it.copy(
-                distributionSheet = current.copy(
-                    cohort = cohort,
-                    isLoading = true,
-                    isUnavailable = false,
-                    errorMessage = null,
+                distributionSheet = next.copy(
+                    previewStudentScore = score,
+                    previewStudentScoreLabel = scoreLabel,
                 ),
             )
         }
@@ -327,13 +343,18 @@ class Bgu4uViewModel(
     fun selectDistributionGradeType(gradeType: DistributionGradeType) {
         val current = localControls.value.distributionSheet ?: return
         if (current.cohort == DistributionCohort.ALL || current.gradeType == gradeType) return
+        val next = current.copy(
+            gradeType = gradeType,
+            isLoading = true,
+            isUnavailable = false,
+            errorMessage = null,
+        )
+        val (score, scoreLabel) = resolveMatchingStudentScore(current.course, next)
         localControls.update {
             it.copy(
-                distributionSheet = current.copy(
-                    gradeType = gradeType,
-                    isLoading = true,
-                    isUnavailable = false,
-                    errorMessage = null,
+                distributionSheet = next.copy(
+                    previewStudentScore = score,
+                    previewStudentScoreLabel = scoreLabel,
                 ),
             )
         }
@@ -341,6 +362,9 @@ class Bgu4uViewModel(
     }
 
     fun retryDistribution() {
+        if (localControls.value.distributionSheet?.errorMessage != null) {
+            bgu4uRepository.clearSession()
+        }
         loadActiveDistribution(forceRefresh = true)
     }
 
@@ -465,11 +489,14 @@ class Bgu4uViewModel(
             result.fold(
                 onSuccess = { entity ->
                     val display = entity?.let { toDisplayModel(it, course, sheet) }
+                    val (resolvedScore, resolvedLabel) = resolveMatchingStudentScore(course, sheet)
                     localControls.update {
                         it.copy(
                             distributionSheet = it.distributionSheet?.copy(
                                 isLoading = false,
                                 distribution = display,
+                                previewStudentScore = resolvedScore,
+                                previewStudentScoreLabel = resolvedLabel,
                                 isUnavailable = display == null,
                                 errorMessage = null,
                             ),
@@ -550,12 +577,19 @@ class Bgu4uViewModel(
                 }
             }
             DistributionGradeType.EXAM -> {
-                val targetMoedMarker = if (sheet.cohort == DistributionCohort.MOED_B) "ב" else "א"
+                val moedNum = if (sheet.cohort == DistributionCohort.MOED_B) 2 else 1
+                val targetMoedMarker = if (moedNum == 2) "ב" else "א"
                 val gezerExam = course.matchedGezerExams.firstOrNull {
                     it.moed.contains(targetMoedMarker) && it.examGradeValue != null
                 }
-                val label = if (sheet.cohort == DistributionCohort.MOED_B) "בחינה (מועד ב')" else "בחינה (מועד א')"
-                gezerExam?.examGradeValue to label
+                val page22Exam = bgu4uRepository.getCachedPage22ExamGrade(
+                    courseCode = course.entity.courseCode,
+                    year = course.entity.year,
+                    semester = course.entity.semester,
+                    moedNumber = moedNum,
+                )
+                val label = if (moedNum == 2) "בחינה (מועד ב')" else "בחינה (מועד א')"
+                (page22Exam ?: gezerExam?.examGradeValue) to label
             }
         }
     }
