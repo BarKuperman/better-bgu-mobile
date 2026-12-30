@@ -89,6 +89,7 @@ import com.betterbgu.app.feature.coursehub.CourseSection
 import com.betterbgu.app.feature.courses.CoursesScreen
 import com.betterbgu.app.feature.courses.CoursesViewModel
 import com.betterbgu.app.feature.downloads.DownloadsViewModel
+import com.betterbgu.app.feature.bgu4u.Bgu4uViewModel
 import com.betterbgu.app.feature.exams.ExamsScreen
 import com.betterbgu.app.feature.exams.ExamsViewModel
 import com.betterbgu.app.feature.grades.CourseGradesViewModel
@@ -687,8 +688,17 @@ private fun AuthenticatedGraph(
                                             pdfManager = appContainer.gezerExamPdfManager,
                                         ),
                                     )
+                                    val bgu4uVm: Bgu4uViewModel = viewModel(
+                                        factory = Bgu4uViewModel.Factory(
+                                            credentialStore = appContainer.credentialStore,
+                                            bgu4uRepository = appContainer.bgu4uRepository,
+                                            moodleRepository = appContainer.repository,
+                                            gezerRepository = appContainer.gezerRepository,
+                                        ),
+                                    )
                                     ExamsScreen(
                                         viewModel = examsVm,
+                                        bgu4uViewModel = bgu4uVm,
                                         onOpenCourse = { courseId -> openCourse(courseId) },
                                         onOpenSettings = {
                                             navController.navigate(Routes.SETTINGS) { launchSingleTop = true }

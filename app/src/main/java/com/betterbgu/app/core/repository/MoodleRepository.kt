@@ -2221,6 +2221,9 @@ class MoodleRepository(
             quizDao.clearAllAttemptDetails()
             zoomMeetingDao.clearAll()
             database.examDao().clearAll()
+            database.bgu4uDao().clearSummaries()
+            database.bgu4uDao().clearCourses()
+            database.bgu4uDao().clearDistributions()
         }
     }
 

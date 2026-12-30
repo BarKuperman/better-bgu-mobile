@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 enum class ExamsTab {
     UPCOMING,
     GRADES,
+    BGU4U,
 }
 
 data class ExamCardModel(

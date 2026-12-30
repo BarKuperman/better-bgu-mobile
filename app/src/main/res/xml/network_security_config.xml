@@ -5,4 +5,13 @@
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <!-- BGU4U and Reports4U chain to HARICA TLS RSA Root CA 2021, which older Android 8-13 devices may omit -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">bgu4u22.bgu.ac.il</domain>
+        <domain includeSubdomains="false">reports4u22.bgu.ac.il</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/harica_tls_rsa_root_2021" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>

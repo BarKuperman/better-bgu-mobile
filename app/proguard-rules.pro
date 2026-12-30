@@ -24,3 +24,9 @@
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
 -dontwarn org.jsoup.**
+
+# Keep PDFBox Android font/encoding tables & suppress optional BouncyCastle warnings
+-keep class com.tom_roush.pdfbox.pdmodel.font.encoding.** { *; }
+-keep class com.tom_roush.fontbox.cmap.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn java.awt.**

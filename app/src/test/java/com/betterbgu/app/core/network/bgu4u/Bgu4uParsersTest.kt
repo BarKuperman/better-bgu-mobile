@@ -1,0 +1,186 @@
+package com.betterbgu.app.core.network.bgu4u
+
+import com.betterbgu.app.core.network.LogRedactor
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class Bgu4uParsersTest {
+
+    @Test
+    fun parseApexFormTokens_decodesHexHtmlEntitiesAndDataForChecksum() {
+        val html = """
+            <html>
+            <head><base href="/apex/" /></head>
+            <body>
+            <form id="wwvFlowForm" action="wwv_flow.accept" method="post">
+              <input type="hidden" id="pFlowId" name="p_flow_id" value="1004" />
+              <input type="hidden" id="pFlowStepId" name="p_flow_step_id" value="101" />
+              <input type="hidden" id="pInstance" name="p_instance" value="9988776655" />
+              <input type="hidden" id="pPageSubmissionId" name="p_page_submission_id" value="11223344" />
+              <input type="hidden" id="pReloadOnSubmit" name="p_reload_on_submit" value="A" />
+              <input type="hidden" id="pSalt" value="salt123" />
+              <input type="hidden" id="pPageFormRegionChecksums" value="&#x5B;&#x5D;" />
+              <input type="hidden" id="pPageItemsRowVersion" value="" />
+              <input type="hidden" id="pPageItemsProtected" value="ABC&#x2F;DEF" />
+              <input type="hidden" name="P0_LANG" value="he" />
+              <input type="hidden" name="P101_PATH" value="" />
+              <input type="hidden" data-for="P101_PATH" value="CK1&#x2F;CK2" />
+              <input type="text" id="P101_X1" name="P101_X1" value="" />
+              <input type="password" id="P101_X2" name="P101_X2" value="" />
+              <input type="text" id="P101_X3" name="P101_X3" value="" />
+            </form>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val tokens = Bgu4uParsers.parseApexFormTokens(html)
+        assertNotNull(tokens)
+        tokens!!
+        assertEquals("1004", tokens.flowId)
+        assertEquals("101", tokens.stepId)
+        assertEquals("A", tokens.reloadOnSubmit)
+        assertEquals("[]", tokens.formRegionChecksumsRaw)
+        assertEquals("ABC/DEF", tokens.protectedItems)
+
+        val pJson = Bgu4uParsers.buildApexSubmitJson(
+            tokens = tokens,
+            itemOverrides = mapOf(
+                "P101_X1" to "user1",
+                "P101_X2" to "pass1",
+                "P101_X3" to "123456789",
+            ),
+        )
+        assertTrue(pJson.contains("\"protected\":\"ABC/DEF\""))
+        assertTrue(pJson.contains("\"ck\":\"CK1/CK2\""))
+        assertFalse(pJson.contains("&#x2F;"))
+        assertTrue(pJson.contains("\"formRegionChecksums\":[]"))
+    }
+
+    @Test
+    fun extractKioskSidebarLinks_andPKey_handlesJsonUnicodeEscapes() {
+        val kioskHtml = """
+            <script>
+            var menu = [
+              {"link":"\u002Fapex\u002F10g\u002Fr\u002Ff_kiosk1009\u002F22?p0_lang=he\u0026session=12345\u0026cs=AAA111"},
+              {"link":"\u002Fapex\u002F10g\u002Fr\u002Ff_kiosk1009\u002F16?p0_lang=he\u0026session=12345\u0026cs=BBB222"}
+            ];
+            </script>
+        """.trimIndent()
+        val links = Bgu4uParsers.extractKioskSidebarLinks(kioskHtml)
+        assertEquals("/apex/10g/r/f_kiosk1009/22?p0_lang=he&session=12345&cs=AAA111", links.page22Href)
+        assertEquals("/apex/10g/r/f_kiosk1009/16?p0_lang=he&session=12345&cs=BBB222", links.page16Href)
+
+        val page22Script = """
+            window.open('https://reports4u22.bgu.ac.il/GeneratePDF.php?server=aristo4stu419c/report=SCRR016w/p_key=0123456789ABCDEF0123456789ABCDEF/p_year=2026')
+        """.trimIndent()
+        assertEquals("0123456789ABCDEF0123456789ABCDEF", Bgu4uParsers.extractPKey(page22Script))
+    }
+
+    @Test
+    fun parsePage22ExamRows_extractsDaEventExamIdsAndSkipsEmptyAnchors() {
+        val html = """
+            <table id="my_published_grades">
+              <tbody>
+                <tr>
+                  <td>1(א')</td>
+                  <td>01/02/2026</td>
+                  <td>84.5</td>
+                  <td>88</td>
+                  <td><a href="javascript:${'$'}.event.trigger('DAEvent', [['1000001',1]]);">התפלגות ציוני בחינה/עבודה</a></td>
+                  <td><a href="javascript:${'$'}.event.trigger('DAEvent', [['1000001',2]]);">התפלגות ציונים סופיים</a></td>
+                  <td><a href="javascript:alert('בונוס תרגילים');">הערה</a></td>
+                </tr>
+                <tr>
+                  <td>2(ב')</td>
+                  <td>25/02/2026</td>
+                  <td></td>
+                  <td></td>
+                  <td><a href="javascript:${'$'}.event.trigger('DAEvent', [['1000002',1]]);"></a></td>
+                  <td><a href="javascript:${'$'}.event.trigger('DAEvent', [['1000002',2]]);">התפלגות ציונים סופיים</a></td>
+                  <td><a href="javascript:alert('');"></a></td>
+                </tr>
+              </tbody>
+            </table>
+        """.trimIndent()
+
+        val rows = Bgu4uParsers.parsePage22ExamRows(html)
+        assertEquals(2, rows.size)
+
+        assertEquals(1, rows[0].moedNumber)
+        assertEquals("01/02/2026", rows[0].examDate)
+        assertEquals(84.5, rows[0].examGrade!!, 0.001)
+        assertEquals(88.0, rows[0].finalGrade!!, 0.001)
+        assertEquals("1000001", rows[0].examDistributionId)
+        assertEquals("1000001", rows[0].finalDistributionId)
+        assertEquals("בונוס תרגילים", rows[0].lecturerNote)
+
+        assertEquals(2, rows[1].moedNumber)
+        assertNull(rows[1].examDistributionId)
+        assertEquals("1000002", rows[1].finalDistributionId)
+        assertNull(rows[1].lecturerNote)
+    }
+
+    @Test
+    fun parsePage35HtmlAndChartJson_zeroFillsMissingBuckets() {
+        val html = """
+            <span id="P35_COURSE_DETAILS">101.1.2031-קורס לדוגמה (מועד 1)</span>
+            <span id="P35_EXAM_DATE">01/02/2026</span>
+            <span id="P35_SYSDATE">01/03/2026</span>
+            <span id="P35_AVG_1">78.50</span>
+            <span id="P35_STD_1">12.40</span>
+            <input type="hidden" id="pSalt" value="SALT_VAL" />
+            <script>
+              apex.widget.jetChart("R999602730319569417",{"ajaxIdentifier":"UkVHSU9O\u002FTOKEN123"});
+            </script>
+        """.trimIndent()
+
+        val meta = Bgu4uParsers.parsePage35Html(html, type = 1)
+        assertEquals(78.50, meta.mean!!, 0.001)
+        assertEquals(12.40, meta.stdDev!!, 0.001)
+        assertEquals("UkVHSU9O/TOKEN123", meta.chartAjaxIdentifier)
+
+        val jetJson = """
+            {
+              "series": [{
+                "name": "התפלגות ציונים",
+                "items": [
+                  {"id":"1","value":12,"name":"0-55"},
+                  {"id":"2","value":18,"name":"70-74"},
+                  {"id":"3","value":10,"name":"94<"}
+                ]
+              }]
+            }
+        """.trimIndent()
+
+        val dist = Bgu4uParsers.parsePage35ChartJson(jetJson, pageMeta = meta)
+        assertNotNull(dist)
+        dist!!
+        assertEquals(10, dist.buckets.size)
+        assertEquals(40, dist.totalExaminees)
+        assertEquals(12, dist.buckets[0].count)
+        assertEquals(0, dist.buckets[1].count) // 56-59 omitted -> zero-filled
+        assertEquals(18, dist.buckets[4].count) // 70-74
+        assertEquals(10, dist.buckets[9].count) // 94<
+    }
+
+    @Test
+    fun logRedactor_scrubsBgu4uTokensCookiesAndCredentials() {
+        val raw = "GET GeneratePDF.php?p_key=0123456789ABCDEF0123456789ABCDEF&session=99887766&cs=XYZ123456 " +
+            "Cookie: BGU_SC=secret_sc; BIGipServerp_bgu4u22=pool123; TS010fd5f8=wafcookie123 " +
+            """{"n":"P101_X2","v":"mySecretPass","salt":"somesalt","protected":"prot/val"}"""
+        val redacted = LogRedactor.redact(raw, maxLength = 2000)
+
+        assertFalse(redacted.contains("0123456789ABCDEF"))
+        assertFalse(redacted.contains("99887766"))
+        assertFalse(redacted.contains("XYZ123456"))
+        assertFalse(redacted.contains("secret_sc"))
+        assertFalse(redacted.contains("wafcookie123"))
+        assertFalse(redacted.contains("mySecretPass"))
+        assertFalse(redacted.contains("somesalt"))
+        assertFalse(redacted.contains("prot/val"))
+    }
+}

@@ -66,6 +66,7 @@ class AppContainer(context: Context) {
             onClearTokenCache = {
                 mobileClient.clearCachedToken()
                 gezerClient.clearSession()
+                bgu4uClient.clearSession()
             },
             onAccountSwitchCleanup = { signOutCoordinator.clearLocalAccountData().getOrThrow() },
         )
@@ -107,6 +108,46 @@ class AppContainer(context: Context) {
             gezerClient = gezerClient,
             pdfManager = gezerExamPdfManager,
             credentialProvider = credentialStore,
+            onIdCleared = { bgu4uRepository.clearAllLocalData() },
+        )
+    }
+
+    val bgu4uCookieJar: MoodleCookieJar by lazy {
+        MoodleCookieJar(
+            SharedPrefsCookiePersistence(
+                context = appContext,
+                prefsName = "better_bgu_bgu4u_cookies",
+            ),
+        )
+    }
+
+    val bgu4uHttpClient: OkHttpClient by lazy {
+        com.betterbgu.app.core.network.bgu4u.Bgu4uClient.createHttpClient(bgu4uCookieJar)
+    }
+
+    val bgu4uClient: com.betterbgu.app.core.network.bgu4u.Bgu4uClient by lazy {
+        com.betterbgu.app.core.network.bgu4u.Bgu4uClient(
+            httpClient = bgu4uHttpClient,
+            cookieJar = bgu4uCookieJar,
+            credentialProvider = credentialStore,
+            errorSink = apiErrorLogger,
+        )
+    }
+
+    val pdfTextExtractor: com.betterbgu.app.core.network.bgu4u.PdfTextExtractor by lazy {
+        com.betterbgu.app.core.network.bgu4u.AndroidPdfBoxTextExtractor(appContext)
+    }
+
+    val bgu4uPdfManager: com.betterbgu.app.core.bgu4u.Bgu4uPdfManager by lazy {
+        com.betterbgu.app.core.bgu4u.Bgu4uPdfManager(appContext)
+    }
+
+    val bgu4uRepository: com.betterbgu.app.core.bgu4u.Bgu4uRepository by lazy {
+        com.betterbgu.app.core.bgu4u.Bgu4uRepository(
+            database = database,
+            client = bgu4uClient,
+            pdfTextExtractor = pdfTextExtractor,
+            pdfManager = bgu4uPdfManager,
         )
     }
 
@@ -310,6 +351,7 @@ class AppContainer(context: Context) {
                         httpClient.dispatcher.cancelAll()
                         imageHttpClient.dispatcher.cancelAll()
                         gezerHttpClient.dispatcher.cancelAll()
+                        bgu4uHttpClient.dispatcher.cancelAll()
                     }
                     announcementNotificationScheduler.cancelAndAwait()
                     assignmentReminderScheduler.cancelAndAwait()
@@ -322,6 +364,7 @@ class AppContainer(context: Context) {
                     downloadCoordinator.deleteAllDownloads()
                     courseFileManager.clearAllOfflineFiles()
                     gezerExamPdfManager.clearAllExamPdfs()
+                    bgu4uPdfManager.clearAllBgu4uPdfs()
                     storageManager.clearTemporaryCache()
                     runCatching {
                         val imageLoader = coil3.SingletonImageLoader.get(appContext)
@@ -339,6 +382,7 @@ class AppContainer(context: Context) {
                 override suspend fun clearAuthState() {
                     mobileClient.clearCachedToken()
                     gezerClient.clearSession()
+                    bgu4uClient.clearSession()
                     authManager.logout()
                     authSessionController.onSignedOut()
                 }

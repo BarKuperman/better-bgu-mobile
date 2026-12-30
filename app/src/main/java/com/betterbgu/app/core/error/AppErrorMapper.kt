@@ -6,6 +6,7 @@ import com.betterbgu.app.core.network.AuthenticationException
 import com.betterbgu.app.core.network.IncompleteDeadlineResponse
 import com.betterbgu.app.core.network.LogRedactor
 import com.betterbgu.app.core.network.MoodleRestException
+import com.betterbgu.app.core.network.bgu4u.Bgu4uAuthException
 import com.betterbgu.app.core.network.gezer.GezerAuthException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
@@ -102,6 +103,41 @@ object AppErrorMapper {
                 tone = AppErrorTone.ERROR,
                 isRetryable = true,
             )
+        }
+
+        chain.firstNotNullOfOrNull { it as? Bgu4uAuthException }?.let { err ->
+            val cleaned = sanitizeUserMessage(err.message)
+            return when {
+                err.isMissingId -> AppError(
+                    kind = AppErrorKind.INVALID_CREDENTIALS,
+                    message = cleaned.ifBlank { "Please enter your ID or passport number." },
+                    tone = AppErrorTone.ERROR,
+                    isRetryable = false,
+                    needsCredentialUpdate = true,
+                )
+                err.isInvalidCredentials -> AppError(
+                    kind = AppErrorKind.INVALID_CREDENTIALS,
+                    message = if (isSafeUserMessage(cleaned)) {
+                        cleaned
+                    } else {
+                        "Invalid ID, username, or password."
+                    },
+                    tone = AppErrorTone.ERROR,
+                    isRetryable = false,
+                    needsCredentialUpdate = true,
+                )
+                else -> AppError(
+                    kind = AppErrorKind.AUTH_EXPIRED,
+                    message = if (isSafeUserMessage(cleaned)) {
+                        cleaned
+                    } else {
+                        "BGU4U session expired. Check your ID and password or try again."
+                    },
+                    tone = AppErrorTone.ERROR,
+                    isRetryable = true,
+                    needsCredentialUpdate = true,
+                )
+            }
         }
 
         chain.firstNotNullOfOrNull { it as? GezerAuthException }?.let { err ->

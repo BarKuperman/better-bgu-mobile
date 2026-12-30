@@ -22,6 +22,7 @@ class GezerRepository(
     private val gezerClient: GezerClient,
     private val pdfManager: GezerExamPdfManager,
     private val credentialProvider: CredentialProvider,
+    private val onIdCleared: suspend () -> Unit = {},
 ) {
     private val examDao = database.examDao()
 
@@ -61,6 +62,7 @@ class GezerRepository(
         credentialProvider.clearGezerId()
         pdfManager.clearAllExamPdfs()
         examDao.clearAll()
+        onIdCleared()
     }
 
     private suspend fun persistSemestersTransactional(semesters: List<ParsedGezerSemester>): Int {

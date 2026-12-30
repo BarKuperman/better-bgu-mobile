@@ -1,0 +1,322 @@
+package com.betterbgu.app.core.bgu4u
+
+import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
+import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
+import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
+import com.betterbgu.app.core.network.bgu4u.Bgu4uParsers
+import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.math.roundToInt
+
+enum class DistributionKind(
+    val displayTitleHe: String,
+    val sourceSubtitleHe: String,
+    val badgeHe: String,
+    val isExamGrade: Boolean,
+) {
+    FINAL_ALL(
+        displayTitleHe = "ציון סופי · כלל הנבחנים",
+        sourceSubtitleHe = "מנהל תלמידים · דוח רשמי (PDF)",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
+    FINAL_MOED_A(
+        displayTitleHe = "ציון סופי · מועד א'",
+        sourceSubtitleHe = "מנהל תלמידים · דוח רשמי (PDF)",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
+    FINAL_MOED_B(
+        displayTitleHe = "ציון סופי · מועד ב'",
+        sourceSubtitleHe = "מנהל תלמידים · דוח רשמי (PDF)",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
+    EXAM_MOED_A(
+        displayTitleHe = "ציון בחינה/עבודה · מועד א'",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · התפלגות בחינה",
+        badgeHe = "ציון בחינה",
+        isExamGrade = true,
+    ),
+    EXAM_MOED_B(
+        displayTitleHe = "ציון בחינה/עבודה · מועד ב'",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · התפלגות בחינה",
+        badgeHe = "ציון בחינה",
+        isExamGrade = true,
+    ),
+    LECTURER_FINAL_MOED_A(
+        displayTitleHe = "ציון סופי · מועד א' (מרצה)",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · ציונים סופיים",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
+    LECTURER_FINAL_MOED_B(
+        displayTitleHe = "ציון סופי · מועד ב' (מרצה)",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · ציונים סופיים",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
+}
+
+enum class DistributionSource {
+    REGISTRAR_PDF,
+    LECTURER_JSON,
+}
+
+@Serializable
+data class StoredDistributionBucket(
+    val label: String,
+    val count: Int,
+)
+
+data class Bgu4uSemesterKey(
+    val year: Int,
+    val semester: Int,
+) {
+    val id: String get() = if (year == 0 && semester == 0) "EXEMPT" else "$year-$semester"
+    val displayLabelHe: String get() = Bgu4uRules.formatSemesterLabelHe(year, semester)
+}
+
+data class Bgu4uSemesterSummary(
+    val key: Bgu4uSemesterKey,
+    val totalCredits: Double,
+    val gradedCredits: Double,
+    val weightedAverage: Double?,
+    val gradedCourseCount: Int,
+)
+
+data class StudentDistributionPosition(
+    val score: Double,
+    val bucketIndex: Int,
+    val deltaFromMean: Double?,
+    val estimatedPercentile: Int?,
+)
+
+/**
+ * Pure-JVM rules for BGU4U course-code bridging, Hebrew/English title resolution,
+ * semester labeling, weighted semester averages, and distribution math.
+ */
+object Bgu4uRules {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    private val digits8Regex = Regex("""\b(\d{8})\b""")
+    private val dottedCodeRegex = Regex("""\b(\d{3})\.(\d)\.(\d{4})\b""")
+
+    /**
+     * Converts a 3-part BGU course code (`101.1.2031`) to the 8-digit code (`10112031`) used by
+     * Gezer and Moodle.
+     */
+    fun toCourseNumber8(courseCode: String): String {
+        val m = dottedCodeRegex.find(courseCode.trim()) ?: return courseCode.filter { it.isDigit() }
+        return "${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]}"
+    }
+
+    fun buildCourseRecordId(year: Int, semester: Int, courseCode: String, rowIndex: Int): String {
+        val base = if (year == 0 && semester == 0) "EXEMPT_${courseCode.trim()}" else "${year}_${semester}_${courseCode.trim()}"
+        return if (rowIndex == 0) base else "${base}_$rowIndex"
+    }
+
+    fun buildDistributionCacheKey(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+        kind: DistributionKind,
+    ): String = "${courseCode.trim()}_${year}_${semester}_${kind.name}"
+
+    fun matchMoodleCourse(courseNumber8: String, moodleCourses: List<CourseEntity>): CourseEntity? {
+        if (courseNumber8.length != 8) return null
+        return moodleCourses.firstOrNull { course ->
+            extractCourseNumber8(course.shortname) == courseNumber8 ||
+                extractCourseNumber8(course.fullname) == courseNumber8 ||
+                course.shortname.contains(courseNumber8) ||
+                course.fullname.contains(courseNumber8)
+        }
+    }
+
+    private fun extractCourseNumber8(text: String): String? {
+        dottedCodeRegex.find(text)?.let { m ->
+            return "${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]}"
+        }
+        return digits8Regex.find(text)?.groupValues?.getOrNull(1)
+    }
+
+    /**
+     * Title resolution priority:
+     * 1. Hebrew title from `SCRR031W`
+     * 2. Matched Gezer Hebrew course title
+     * 3. Matched Moodle course fullname (cleaned of leading course code)
+     * 4. English title from `SCRRE31W`
+     */
+    fun resolveDisplayTitle(
+        record: Bgu4uCourseRecordEntity,
+        matchedMoodle: CourseEntity?,
+        matchedGezerExams: List<ExamRecordEntity>,
+    ): String {
+        record.titleHe?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        matchedGezerExams.firstOrNull()?.courseName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        matchedMoodle?.fullname?.trim()?.takeIf { it.isNotEmpty() }?.let { full ->
+            val stripped = full
+                .replace(Regex("""^\s*\d{3}\.\d\.\d{4}\s*[-–:]?\s*"""), "")
+                .replace(Regex("""^\s*\d{8}\s*[-–:]?\s*"""), "")
+                .trim()
+            if (stripped.isNotEmpty()) return stripped
+        }
+        return record.titleEn.ifBlank { record.courseCode }
+    }
+
+    fun resolveDisplayLecturer(record: Bgu4uCourseRecordEntity): String {
+        return record.lecturerHe?.trim()?.takeIf { it.isNotEmpty() }
+            ?: record.lecturerEn.trim()
+    }
+
+    fun formatSemesterLabelHe(year: Int, semester: Int): String {
+        if (year == 0 && semester == 0) return "פטורים"
+        val hebrewYear = formatHebrewAcademicYear(year)
+        val semName = when (semester) {
+            1 -> "א'"
+            2 -> "ב'"
+            3 -> "קיץ"
+            else -> semester.toString()
+        }
+        return if (hebrewYear != null) "$hebrewYear · $semName" else "$year · $semName"
+    }
+
+    /**
+     * Maps Gregorian academic year (e.g. 2026 -> תשפ"ו, 2027 -> תשפ"ז) for compact Hebrew chip labels.
+     */
+    fun formatHebrewAcademicYear(gregorianYear: Int): String? {
+        if (gregorianYear !in 2020..2035) return null
+        val ones = arrayOf("", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט")
+        val hebrewNum = gregorianYear + 3760 // 2026 -> 5786 (תשפ"ו), 2027 -> 5787 (תשפ"ז)
+        val rem = hebrewNum % 100
+        return when (rem) {
+            in 80..89 -> {
+                val u = rem - 80
+                if (u == 0) "תש\"פ" else "תשפ\"${ones[u]}"
+            }
+            in 90..99 -> {
+                val u = rem - 90
+                if (u == 0) "תש\"צ" else "תשצ\"${ones[u]}"
+            }
+            else -> null
+        }
+    }
+
+    fun computeSemesterSummary(
+        key: Bgu4uSemesterKey,
+        courses: List<Bgu4uCourseRecordEntity>,
+    ): Bgu4uSemesterSummary {
+        var totalCredits = 0.0
+        var gradedCredits = 0.0
+        var weightedSum = 0.0
+        var gradedCount = 0
+        for (c in courses) {
+            totalCredits += c.credits
+            if (c.gradeStatus == Bgu4uGradeStatus.GRADED.name && c.numericGrade != null && c.credits > 0.0) {
+                weightedSum += c.numericGrade * c.credits
+                gradedCredits += c.credits
+                gradedCount++
+            }
+        }
+        return Bgu4uSemesterSummary(
+            key = key,
+            totalCredits = totalCredits,
+            gradedCredits = gradedCredits,
+            weightedAverage = if (gradedCredits > 0.0) weightedSum / gradedCredits else null,
+            gradedCourseCount = gradedCount,
+        )
+    }
+
+    fun bucketIndexForGrade(score: Double?): Int {
+        if (score == null) return -1
+        return when {
+            score <= 55.0 -> 0
+            score <= 59.0 -> 1
+            score <= 64.0 -> 2
+            score <= 69.0 -> 3
+            score <= 74.0 -> 4
+            score <= 79.0 -> 5
+            score <= 84.0 -> 6
+            score <= 89.0 -> 7
+            score <= 94.0 -> 8
+            else -> 9
+        }
+    }
+
+    fun computePassRatePercent(buckets: List<GradeDistributionBucket>, totalExaminees: Int): Double? {
+        val total = if (totalExaminees > 0) totalExaminees else buckets.sumOf { it.count }
+        if (total <= 0) return null
+        val failCount = buckets.firstOrNull { it.label == "0-55" }?.count ?: 0
+        return ((total - failCount).coerceAtLeast(0) * 100.0) / total.toDouble()
+    }
+
+    fun computeStudentPosition(
+        score: Double?,
+        buckets: List<GradeDistributionBucket>,
+        totalExaminees: Int,
+        mean: Double?,
+    ): StudentDistributionPosition? {
+        if (score == null) return null
+        val idx = bucketIndexForGrade(score)
+        val total = if (totalExaminees > 0) totalExaminees else buckets.sumOf { it.count }
+        val percentile = if (idx in buckets.indices && total > 0) {
+            val below = buckets.take(idx).sumOf { it.count }
+            val halfOwn = buckets[idx].count / 2.0
+            (((below + halfOwn) / total.toDouble()) * 100.0).roundToInt().coerceIn(1, 99)
+        } else {
+            null
+        }
+        return StudentDistributionPosition(
+            score = score,
+            bucketIndex = idx,
+            deltaFromMean = mean?.let { score - it },
+            estimatedPercentile = percentile,
+        )
+    }
+
+    fun encodeMoedGrades(moeds: List<Bgu4uMoedGrade>): String = json.encodeToString(moeds)
+
+    fun decodeMoedGrades(raw: String): List<Bgu4uMoedGrade> {
+        if (raw.isBlank() || raw == "[]") return emptyList()
+        return runCatching { json.decodeFromString<List<Bgu4uMoedGrade>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun encodeBuckets(buckets: List<GradeDistributionBucket>): String {
+        val stored = buckets.map { StoredDistributionBucket(it.label, it.count) }
+        return json.encodeToString(stored)
+    }
+
+    fun decodeBuckets(raw: String): List<GradeDistributionBucket> {
+        if (raw.isBlank()) return Bgu4uParsers.normalizeBuckets(emptyMap())
+        val stored = runCatching { json.decodeFromString<List<StoredDistributionBucket>>(raw) }
+            .getOrDefault(emptyList())
+        return Bgu4uParsers.normalizeBuckets(stored.associate { it.label to it.count })
+    }
+
+    fun formatBucketShortLabel(canonicalLabel: String): String = when (canonicalLabel) {
+        "0-55" -> "≤55"
+        "56-59" -> "56"
+        "60-64" -> "60"
+        "65-69" -> "65"
+        "70-74" -> "70"
+        "75-79" -> "75"
+        "80-84" -> "80"
+        "85-89" -> "85"
+        "90-94" -> "90"
+        "94<" -> "95+"
+        else -> canonicalLabel
+    }
+
+    fun formatBucketDisplayRange(canonicalLabel: String): String = when (canonicalLabel) {
+        "94<" -> "95-100"
+        else -> canonicalLabel
+    }
+}

@@ -94,6 +94,10 @@ import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.exams.ExamMoedOption
 import com.betterbgu.app.core.exams.GezerExamRules
 import com.betterbgu.app.core.exams.SemesterGradeSummary
+import com.betterbgu.app.feature.bgu4u.Bgu4uGradesContent
+import com.betterbgu.app.feature.bgu4u.Bgu4uViewModel
+import com.betterbgu.app.feature.bgu4u.GradeDistributionSheet
+import com.betterbgu.app.feature.bgu4u.TranscriptExportSheet
 import com.betterbgu.app.ui.theme.AppErrorBanner
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
@@ -164,17 +168,25 @@ private fun rememberGradeToneColors(score: Double?): GradeToneColors {
 @Composable
 fun ExamsScreen(
     viewModel: ExamsViewModel,
+    bgu4uViewModel: Bgu4uViewModel,
     onOpenCourse: (Long) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val bgu4uState by bgu4uViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showExportCalendarSheet by rememberSaveable { mutableStateOf(false) }
+    var showTranscriptExportSheet by rememberSaveable { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+    val isBgu4uTab = uiState.selectedTab == ExamsTab.BGU4U
+    val activeLastSyncedMs = if (isBgu4uTab) bgu4uState.lastSyncedAtMs else uiState.lastSyncedAtMs
+    val activeIsRefreshing = if (isBgu4uTab) bgu4uState.isRefreshing else uiState.isRefreshing
+
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
+    AppSnackbarEffect(bgu4uState.snackbarEvent, bgu4uViewModel::consumeSnackbar, snackbarHostState)
 
     LaunchedEffect(uiState.isInitialLoading, uiState.hasGezerId) {
         if (!uiState.isInitialLoading) {
@@ -182,13 +194,20 @@ fun ExamsScreen(
                 viewModel.onScreenVisible()
             } else {
                 viewModel.onGezerDisconnected()
+                bgu4uViewModel.onDisconnected()
             }
         }
     }
 
-    LaunchedEffect(uiState.lastSyncedAtMs) {
+    LaunchedEffect(uiState.selectedTab, bgu4uState.isInitialLoading, bgu4uState.hasId) {
+        if (uiState.selectedTab == ExamsTab.BGU4U && !bgu4uState.isInitialLoading && bgu4uState.hasId) {
+            bgu4uViewModel.onTabSelected()
+        }
+    }
+
+    LaunchedEffect(activeLastSyncedMs) {
         nowMs = System.currentTimeMillis()
-        if (uiState.lastSyncedAtMs <= 0L) return@LaunchedEffect
+        if (activeLastSyncedMs <= 0L) return@LaunchedEffect
         while (true) {
             delay(60_000L)
             nowMs = System.currentTimeMillis()
@@ -224,12 +243,12 @@ fun ExamsScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "Gezer",
+                            text = "Exams & Grades",
                             style = MaterialTheme.typography.headlineLarge,
                         )
-                        if (!uiState.isInitialLoading && uiState.hasGezerId && uiState.lastSyncedAtMs > 0L) {
+                        if (!uiState.isInitialLoading && uiState.hasGezerId && activeLastSyncedMs > 0L) {
                             Text(
-                                text = "Updated ${formatLastUpdated(uiState.lastSyncedAtMs, nowMs)}",
+                                text = "Updated ${formatLastUpdated(activeLastSyncedMs, nowMs)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -237,7 +256,7 @@ fun ExamsScreen(
                             )
                         }
                     }
-                    if (uiState.hasGezerId && uiState.upcomingMoedOptions.isNotEmpty()) {
+                    if (uiState.hasGezerId && !isBgu4uTab && uiState.upcomingMoedOptions.isNotEmpty()) {
                         IconButton(onClick = { showExportCalendarSheet = true }) {
                             Icon(
                                 imageVector = Icons.Outlined.EventAvailable,
@@ -245,14 +264,24 @@ fun ExamsScreen(
                             )
                         }
                     }
+                    if (uiState.hasGezerId && isBgu4uTab) {
+                        IconButton(onClick = { showTranscriptExportSheet = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.PictureAsPdf,
+                                contentDescription = "Official transcript PDF",
+                            )
+                        }
+                    }
                     if (uiState.hasGezerId) {
                         IconButton(
-                            onClick = viewModel::refresh,
-                            enabled = !uiState.isRefreshing,
+                            onClick = {
+                                if (isBgu4uTab) bgu4uViewModel.refresh() else viewModel.refresh()
+                            },
+                            enabled = !activeIsRefreshing,
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "Refresh exams",
+                                contentDescription = if (isBgu4uTab) "Refresh BGU4U grades" else "Refresh exams",
                             )
                         }
                     }
@@ -271,9 +300,14 @@ fun ExamsScreen(
                                 onClick = { viewModel.selectTab(ExamsTab.UPCOMING) },
                             )
                             StudyTab(
-                                label = "Grades",
+                                label = "Gezer",
                                 selected = uiState.selectedTab == ExamsTab.GRADES,
                                 onClick = { viewModel.selectTab(ExamsTab.GRADES) },
+                            )
+                            StudyTab(
+                                label = "BGU4U",
+                                selected = uiState.selectedTab == ExamsTab.BGU4U,
+                                onClick = { viewModel.selectTab(ExamsTab.BGU4U) },
                             )
                         }
                     }
@@ -301,6 +335,24 @@ fun ExamsScreen(
                     onInputChanged = viewModel::clearIdInputError,
                     onConnect = viewModel::connectWithId,
                 )
+            } else if (isBgu4uTab) {
+                AppRefreshBox(
+                    isRefreshing = bgu4uState.isRefreshing,
+                    onRefresh = bgu4uViewModel::refresh,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Bgu4uGradesContent(
+                        uiState = bgu4uState,
+                        gridColumns = gridColumns,
+                        onSelectSemester = bgu4uViewModel::selectSemester,
+                        onOpenDistribution = bgu4uViewModel::openDistribution,
+                        onOpenTranscriptSheet = { showTranscriptExportSheet = true },
+                        onOpenCourse = onOpenCourse,
+                        onRefresh = bgu4uViewModel::refresh,
+                        onDismissError = bgu4uViewModel::dismissError,
+                        onOpenSettings = onOpenSettings,
+                    )
+                }
             } else {
                 AppRefreshBox(
                     isRefreshing = uiState.isRefreshing,
@@ -346,6 +398,33 @@ fun ExamsScreen(
                 showExportCalendarSheet = false
                 viewModel.exportSelectedExamsToCalendar(context, selectedMoeds)
             },
+        )
+    }
+
+    if (showTranscriptExportSheet) {
+        TranscriptExportSheet(
+            isExporting = bgu4uState.isExportingTranscript,
+            onDismiss = { showTranscriptExportSheet = false },
+            onExport = { report, includeMoeds, share ->
+                showTranscriptExportSheet = false
+                bgu4uViewModel.exportTranscriptPdf(
+                    activityContext = context,
+                    report = report,
+                    includeMoeds = includeMoeds,
+                    share = share,
+                )
+            },
+        )
+    }
+
+    bgu4uState.distributionSheet?.let { distSheet ->
+        GradeDistributionSheet(
+            state = distSheet,
+            onDismiss = bgu4uViewModel::dismissDistribution,
+            onSelectCohort = bgu4uViewModel::selectDistributionCohort,
+            onSelectGradeType = bgu4uViewModel::selectDistributionGradeType,
+            onRetry = bgu4uViewModel::retryDistribution,
+            onOpenOfficialPdf = { bgu4uViewModel.openRegistrarDistributionPdf(context) },
         )
     }
 }
@@ -735,6 +814,8 @@ private fun ExamsRtlTabListContent(
                     }
                 }
             }
+
+            ExamsTab.BGU4U -> Unit
         }
 
         item(key = "bottom_spacer") {

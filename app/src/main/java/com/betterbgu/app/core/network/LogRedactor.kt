@@ -7,16 +7,19 @@ package com.betterbgu.app.core.network
  */
 object LogRedactor {
     private val querySecretRegex = Regex(
-        """(?i)(\b(?:wstoken|token|privatetoken|password|pass|sesskey|logintoken|id|expars|username|userid|idnumber|email|fullname)\s*=\s*)([^&\s"',;}\]]+)""",
+        """(?i)(\b(?:wstoken|token|privatetoken|password|pass|sesskey|logintoken|id|expars|username|userid|idnumber|email|fullname|p_key|session|cs|p_instance|p_page_submission_id|pSalt|pPageItemsProtected|P101_X1|P101_X2|P101_X3)\s*=\s*)([^&\s"',;}\]/]+)""",
     )
     private val jsonStringSecretRegex = Regex(
-        """(?i)("(?:wstoken|token|privatetoken|password|pass|sesskey|logintoken|id|expars|username|fullname|firstname|lastname|userfullname|email|idnumber|userpictureurl)"\s*:\s*")((?:\\.|[^"\\])+)(")""",
+        """(?i)("(?:wstoken|token|privatetoken|password|pass|sesskey|logintoken|id|expars|username|fullname|firstname|lastname|userfullname|email|idnumber|userpictureurl|p_key|salt|protected|ck)"\s*:\s*")((?:\\.|[^"\\])+)(")""",
+    )
+    private val apexItemSecretRegex = Regex(
+        """(?i)("n"\s*:\s*"P101_X[123]"\s*,\s*"v"\s*:\s*")((?:\\.|[^"\\])*)(")""",
     )
     private val jsonNumericPiiRegex = Regex(
         """(?i)("(?:userid|idnumber)"\s*:\s*)(\d+)""",
     )
     private val cookieSecretRegex = Regex(
-        """(?i)(\b(?:MoodleSession[A-Za-z0-9_-]*|MOODLEID1_[A-Za-z0-9_-]*|PHPSESSID|ak_bmsc|bm_sz)\s*=\s*)([^;\s"',]+)""",
+        """(?i)(\b(?:MoodleSession[A-Za-z0-9_-]*|MOODLEID1_[A-Za-z0-9_-]*|PHPSESSID|ak_bmsc|bm_sz|BGU_SC|BIGipServerp_bgu4u22|TS01[A-Za-z0-9_-]*)\s*=\s*)([^;\s"',]+)""",
     )
     private val authHeaderRegex = Regex(
         """(?i)(\bAuthorization\s*:\s*(?:Bearer|Basic|Token)\s+)([^\r\n\s"',;]+)""",
@@ -33,6 +36,7 @@ object LogRedactor {
         val scrubbed = input
             .replace(querySecretRegex, "$1[REDACTED]")
             .replace(jsonStringSecretRegex, "$1[REDACTED]$3")
+            .replace(apexItemSecretRegex, "$1[REDACTED]$3")
             .replace(jsonNumericPiiRegex, "$1\"[REDACTED]\"")
             .replace(cookieSecretRegex, "$1[REDACTED]")
             .replace(authHeaderRegex, "$1[REDACTED]")

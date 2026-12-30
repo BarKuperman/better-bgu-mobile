@@ -591,5 +591,73 @@ data class ExamRecordEntity(
     val lastSyncedAt: Long,
 )
 
+@Entity(
+    tableName = "bgu4u_transcript_summary",
+)
+data class Bgu4uTranscriptSummaryEntity(
+    @PrimaryKey val degreeCode: String,
+    val degreeTitleHe: String?,
+    val degreeTitleEn: String?,
+    val departmentName: String?,
+    val officialGpa: Double?,
+    val officialCredits: Double?,
+    val lastSyncedAt: Long,
+)
+
+@Entity(
+    tableName = "bgu4u_course_records",
+    indices = [
+        Index(value = ["year", "semester"]),
+        Index(value = ["courseNumber8"]),
+    ],
+)
+data class Bgu4uCourseRecordEntity(
+    @PrimaryKey val id: String,
+    val degreeCode: String,
+    val year: Int,
+    val semester: Int,
+    val rowOrder: Int,
+    val courseCode: String,
+    val courseNumber8: String,
+    val groupNumber: String,
+    val titleHe: String?,
+    val titleEn: String,
+    val lecturerHe: String?,
+    val lecturerEn: String,
+    val courseType: String,
+    val gradeRaw: String,
+    val numericGrade: Int?,
+    val gradeStatus: String,
+    val credits: Double,
+    val hours: Double,
+    val moedGradesJson: String,
+    val lastSyncedAt: Long,
+)
+
+@Entity(
+    tableName = "bgu4u_grade_distributions",
+    indices = [
+        Index(value = ["courseCode", "year", "semester"]),
+    ],
+)
+data class Bgu4uGradeDistributionEntity(
+    @PrimaryKey val cacheKey: String,
+    val courseCode: String,
+    val year: Int,
+    val semester: Int,
+    val kind: String,
+    val source: String,
+    val displayTitle: String,
+    val sourceSubtitle: String,
+    val bucketsJson: String,
+    val totalExaminees: Int,
+    val mean: Double?,
+    val stdDev: Double?,
+    val examDate: String?,
+    val dataDate: String?,
+    val localPdfPath: String?,
+    val fetchedAt: Long,
+)
+
 
 

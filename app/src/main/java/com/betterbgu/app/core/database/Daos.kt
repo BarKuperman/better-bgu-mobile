@@ -910,5 +910,57 @@ interface ExamDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface Bgu4uDao {
+    @Query("SELECT * FROM bgu4u_transcript_summary ORDER BY degreeCode ASC LIMIT 1")
+    fun observePrimarySummary(): Flow<Bgu4uTranscriptSummaryEntity?>
+
+    @Query("SELECT * FROM bgu4u_transcript_summary ORDER BY degreeCode ASC LIMIT 1")
+    suspend fun getPrimarySummaryOnce(): Bgu4uTranscriptSummaryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSummary(summary: Bgu4uTranscriptSummaryEntity)
+
+    @Query("DELETE FROM bgu4u_transcript_summary")
+    suspend fun clearSummaries()
+
+    @Query("SELECT * FROM bgu4u_course_records ORDER BY year DESC, semester DESC, rowOrder ASC, courseCode ASC")
+    fun observeAllCourses(): Flow<List<Bgu4uCourseRecordEntity>>
+
+    @Query("SELECT * FROM bgu4u_course_records ORDER BY year DESC, semester DESC, rowOrder ASC, courseCode ASC")
+    suspend fun getAllCoursesOnce(): List<Bgu4uCourseRecordEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllCourses(courses: List<Bgu4uCourseRecordEntity>)
+
+    @Query("DELETE FROM bgu4u_course_records")
+    suspend fun clearCourses()
+
+    @Query(
+        """
+        SELECT * FROM bgu4u_grade_distributions
+        WHERE courseCode = :courseCode AND year = :year AND semester = :semester
+        ORDER BY kind ASC
+        """,
+    )
+    fun observeDistributionsForCourse(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+    ): Flow<List<Bgu4uGradeDistributionEntity>>
+
+    @Query("SELECT * FROM bgu4u_grade_distributions WHERE cacheKey = :cacheKey LIMIT 1")
+    suspend fun getDistribution(cacheKey: String): Bgu4uGradeDistributionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDistribution(distribution: Bgu4uGradeDistributionEntity)
+
+    @Query("UPDATE bgu4u_grade_distributions SET localPdfPath = NULL")
+    suspend fun clearAllDistributionPdfPaths()
+
+    @Query("DELETE FROM bgu4u_grade_distributions")
+    suspend fun clearDistributions()
+}
+
 
 
