@@ -10,6 +10,7 @@ import com.betterbgu.app.core.bgu4u.Bgu4uSemesterKey
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterSummary
 import com.betterbgu.app.core.bgu4u.Bgu4uSittingChip
 import com.betterbgu.app.core.bgu4u.DistributionKind
+import com.betterbgu.app.core.bgu4u.DistributionSharePayload
 import com.betterbgu.app.core.bgu4u.DistributionSource
 import com.betterbgu.app.core.bgu4u.StudentDistributionPosition
 import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
@@ -125,6 +126,7 @@ data class DistributionSheetUiState(
     val gradeType: DistributionGradeType = DistributionGradeType.FINAL,
     val isLoading: Boolean = false,
     val isOpeningPdf: Boolean = false,
+    val isSharing: Boolean = false,
     val distribution: Bgu4uDistributionDisplay? = null,
     val previewStudentScore: Double? = null,
     val previewStudentScoreLabel: String? = null,
@@ -506,6 +508,94 @@ class Bgu4uViewModel(
                     localControls.update {
                         it.copy(
                             distributionSheet = it.distributionSheet?.copy(isOpeningPdf = false),
+                            snackbarEvent = AppSnackbarEvent(message = mapped.message),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun shareDistributionImage(activityContext: Context) {
+        val sheet = localControls.value.distributionSheet ?: return
+        val dist = sheet.distribution ?: return
+        if (sheet.isSharing) return
+        viewModelScope.launch {
+            localControls.update {
+                it.copy(distributionSheet = it.distributionSheet?.copy(isSharing = true))
+            }
+            val payload = DistributionSharePayload(
+                courseTitle = sheet.course.displayTitle,
+                courseCode = sheet.course.entity.courseCode,
+                semesterLabel = Bgu4uRules.formatSemesterLabelHe(
+                    sheet.course.entity.year,
+                    sheet.course.entity.semester,
+                ),
+                displayTitle = dist.displayTitle,
+                sourceSubtitle = dist.sourceSubtitle,
+                isExamGrade = dist.kind.isExamGrade,
+                buckets = dist.buckets,
+                totalExaminees = dist.totalExaminees,
+                mean = dist.mean,
+                stdDev = dist.stdDev,
+                passRatePercent = dist.passRatePercent,
+                examDate = dist.examDate,
+            )
+            val result = bgu4uRepository.shareDistributionImage(activityContext, payload)
+            result.fold(
+                onSuccess = {
+                    localControls.update {
+                        it.copy(distributionSheet = it.distributionSheet?.copy(isSharing = false))
+                    }
+                },
+                onFailure = { err ->
+                    val mapped = AppErrorMapper.from(
+                        throwable = err,
+                        fallback = "לא ניתן לשתף את תמונת ההתפלגות.",
+                        source = ErrorSource.GEZER,
+                    )
+                    localControls.update {
+                        it.copy(
+                            distributionSheet = it.distributionSheet?.copy(isSharing = false),
+                            snackbarEvent = AppSnackbarEvent(message = mapped.message),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun shareRegistrarDistributionPdf(activityContext: Context) {
+        val sheet = localControls.value.distributionSheet ?: return
+        val term = sheet.activeTerm ?: return
+        if (sheet.isSharing) return
+        viewModelScope.launch {
+            localControls.update {
+                it.copy(distributionSheet = it.distributionSheet?.copy(isSharing = true))
+            }
+            val result = bgu4uRepository.shareRegistrarDistributionPdf(
+                activityContext = activityContext,
+                courseCode = sheet.course.entity.courseCode,
+                year = sheet.course.entity.year,
+                semester = sheet.course.entity.semester,
+                term = term,
+                title = "${sheet.course.displayTitle} — התפלגות ציונים (PDF)",
+            )
+            result.fold(
+                onSuccess = {
+                    localControls.update {
+                        it.copy(distributionSheet = it.distributionSheet?.copy(isSharing = false))
+                    }
+                },
+                onFailure = { err ->
+                    val mapped = AppErrorMapper.from(
+                        throwable = err,
+                        fallback = "לא ניתן לשתף את דוח ההתפלגות הרשמי.",
+                        source = ErrorSource.GEZER,
+                    )
+                    localControls.update {
+                        it.copy(
+                            distributionSheet = it.distributionSheet?.copy(isSharing = false),
                             snackbarEvent = AppSnackbarEvent(message = mapped.message),
                         )
                     }

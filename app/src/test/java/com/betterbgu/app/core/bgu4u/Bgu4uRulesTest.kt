@@ -122,6 +122,26 @@ class Bgu4uRulesTest {
         assertEquals(Bgu4uSittingChip("בוחן 2", "55.7", Bgu4uSittingChipKind.MIDTERM), chips[3])
     }
 
+    @Test
+    fun buildDistributionShareCaption_formatsStatsWithoutPersonalData() {
+        val caption = Bgu4uRules.buildDistributionShareCaption(
+            courseTitle = "קורס לדוגמה",
+            courseCode = "101.1.2031",
+            semesterLabel = "תשפ\"ו · ב'",
+            displayTitle = "ציון בחינה/עבודה · מועד א'",
+            mean = 75.5,
+            stdDev = 12.25,
+            totalExaminees = 180,
+            passRatePercent = 88.9,
+        )
+        assertEquals(
+            "קורס לדוגמה (101.1.2031 · תשפ\"ו · ב')\n" +
+                "ציון בחינה/עבודה · מועד א'\n" +
+                "ממוצע 75.50 · סטיית תקן 12.25 · 180 נבחנים · 88.9% עוברים",
+            caption,
+        )
+    }
+
     private fun sampleGezerExam(
         courseNumber: String,
         semesterTitle: String,

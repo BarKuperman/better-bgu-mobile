@@ -533,4 +533,39 @@ object Bgu4uRules {
         "94<" -> "95-100"
         else -> canonicalLabel
     }
+
+    /**
+     * Pure-JVM helper building a privacy-safe Hebrew share caption for a grade distribution
+     * (never includes personal student grade or student PII).
+     */
+    fun buildDistributionShareCaption(
+        courseTitle: String,
+        courseCode: String,
+        semesterLabel: String,
+        displayTitle: String,
+        mean: Double?,
+        stdDev: Double?,
+        totalExaminees: Int,
+        passRatePercent: Double?,
+    ): String {
+        val stats = buildList {
+            mean?.let { add("ממוצע ${String.format(java.util.Locale.US, "%.2f", it)}") }
+            stdDev?.let { add("סטיית תקן ${String.format(java.util.Locale.US, "%.2f", it)}") }
+            if (totalExaminees > 0) add("$totalExaminees נבחנים")
+            passRatePercent?.let { add("${String.format(java.util.Locale.US, "%.1f", it)}% עוברים") }
+        }.joinToString(" · ")
+        return buildString {
+            append(courseTitle)
+            append(" (")
+            append(courseCode)
+            append(" · ")
+            append(semesterLabel)
+            append(")\n")
+            append(displayTitle)
+            if (stats.isNotEmpty()) {
+                append("\n")
+                append(stats)
+            }
+        }
+    }
 }

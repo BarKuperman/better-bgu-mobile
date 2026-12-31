@@ -425,6 +425,8 @@ fun ExamsScreen(
             onSelectGradeType = bgu4uViewModel::selectDistributionGradeType,
             onRetry = bgu4uViewModel::retryDistribution,
             onOpenOfficialPdf = { bgu4uViewModel.openRegistrarDistributionPdf(context) },
+            onShareImage = { bgu4uViewModel.shareDistributionImage(context) },
+            onShareOfficialPdf = { bgu4uViewModel.shareRegistrarDistributionPdf(context) },
         )
     }
 }

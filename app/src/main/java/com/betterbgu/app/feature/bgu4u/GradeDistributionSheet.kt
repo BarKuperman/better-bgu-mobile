@@ -29,9 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,10 +88,13 @@ fun GradeDistributionSheet(
     onSelectGradeType: (DistributionGradeType) -> Unit,
     onRetry: () -> Unit,
     onOpenOfficialPdf: () -> Unit,
+    onShareImage: () -> Unit,
+    onShareOfficialPdf: () -> Unit,
 ) {
     var selectedBucketIndex by remember(state.cohort.id, state.effectiveGradeType, state.course.entity.id) {
         mutableStateOf<Int?>(null)
     }
+    var showShareMenu by remember { mutableStateOf(false) }
 
     val expectedKind = expectedKindForSelection(state)
     val isExamIntent = expectedKind.isExamGrade
@@ -197,6 +204,83 @@ fun GradeDistributionSheet(
                                                 softWrap = false,
                                             )
                                         }
+                                    }
+                                }
+                            }
+
+                            // Compact Share Button (1-tap PNG on exam/midterm views; PNG/PDF menu on registrar views)
+                            if (state.distribution != null) {
+                                val canSharePdf = state.activeTerm != null && !state.distribution.kind.isExamGrade
+                                Box(modifier = Modifier.padding(end = 6.dp)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                        ),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable(enabled = !state.isSharing) {
+                                                if (canSharePdf) {
+                                                    showShareMenu = true
+                                                } else {
+                                                    onShareImage()
+                                                }
+                                            },
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (state.isSharing) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Share,
+                                                    contentDescription = "שתף התפלגות",
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = showShareMenu,
+                                        onDismissRequest = { showShareMenu = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("שתף כתמונה (PNG)") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Image,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                showShareMenu = false
+                                                onShareImage()
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("שתף דוח PDF רשמי") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.PictureAsPdf,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                showShareMenu = false
+                                                onShareOfficialPdf()
+                                            },
+                                        )
                                     }
                                 }
                             }

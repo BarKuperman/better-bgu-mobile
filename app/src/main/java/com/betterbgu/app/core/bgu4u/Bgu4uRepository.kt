@@ -470,6 +470,59 @@ class Bgu4uRepository(
         }
     }
 
+    suspend fun shareRegistrarDistributionPdf(
+        activityContext: Context,
+        courseCode: String,
+        year: Int,
+        semester: Int,
+        term: Bgu4uDistributionTerm,
+        title: String,
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatchingCancellable {
+            val kind = when (term) {
+                Bgu4uDistributionTerm.ALL -> DistributionKind.FINAL_ALL
+                Bgu4uDistributionTerm.MOED_A -> DistributionKind.FINAL_MOED_A
+                Bgu4uDistributionTerm.MOED_B -> DistributionKind.FINAL_MOED_B
+                Bgu4uDistributionTerm.MOED_C -> DistributionKind.FINAL_MOED_C
+                Bgu4uDistributionTerm.MOED_D -> DistributionKind.FINAL_MOED_D
+            }
+            val cacheKey = Bgu4uRules.buildDistributionCacheKey(courseCode, year, semester, kind)
+            val cachedFile = pdfManager.getValidCachedFile(dao.getDistribution(cacheKey)?.localPdfPath)
+            val file = cachedFile ?: run {
+                val bytes = client.fetchRegistrarDistributionPdfBytes(courseCode, year, semester, term)
+                    ?: throw IOException("לא קיים דוח התפלגות רשמי עבור מועד זה")
+                pdfManager.saveDistributionPdf(courseCode, year, semester, term, bytes)
+            }
+            pdfManager.sharePdf(activityContext, file, title)
+            file
+        }
+    }
+
+    suspend fun shareDistributionImage(
+        activityContext: Context,
+        payload: DistributionSharePayload,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatchingCancellable {
+            val pngBytes = Bgu4uDistributionShareRenderer.renderPngBytes(payload)
+            val caption = Bgu4uRules.buildDistributionShareCaption(
+                courseTitle = payload.courseTitle,
+                courseCode = payload.courseCode,
+                semesterLabel = payload.semesterLabel,
+                displayTitle = payload.displayTitle,
+                mean = payload.mean,
+                stdDev = payload.stdDev,
+                totalExaminees = payload.totalExaminees,
+                passRatePercent = payload.passRatePercent,
+            )
+            pdfManager.saveAndShareDistributionPng(
+                activityContext = activityContext,
+                pngBytes = pngBytes,
+                title = "${payload.courseTitle} — ${payload.displayTitle}",
+                caption = caption,
+            )
+        }
+    }
+
     suspend fun exportTranscriptPdf(
         activityContext: Context,
         report: Bgu4uTranscriptReport,

@@ -1,6 +1,7 @@
 package com.betterbgu.app.core.bgu4u
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -91,12 +92,43 @@ class Bgu4uPdfManager(
             type = MIME_PDF
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, title)
+            clipData = ClipData.newRawUri(title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(shareIntent, title).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         activityContext.startActivity(chooser)
+    }
+
+    suspend fun saveAndShareDistributionPng(
+        activityContext: Context,
+        pngBytes: ByteArray,
+        title: String,
+        caption: String,
+    ) {
+        val pngFile = withContext(Dispatchers.IO) {
+            writeAtomically("distribution_share.png", pngBytes)
+        }
+        withContext(Dispatchers.Main) {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                pngFile,
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = MIME_PNG
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, caption)
+                clipData = ClipData.newRawUri(title, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activityContext.startActivity(chooser)
+        }
     }
 
     suspend fun clearAllBgu4uPdfs() = withContext(Dispatchers.IO) {
@@ -127,5 +159,6 @@ class Bgu4uPdfManager(
     companion object {
         const val BGU4U_PDFS_SUBDIR = "bgu4u_pdfs"
         private const val MIME_PDF = "application/pdf"
+        private const val MIME_PNG = "image/png"
     }
 }
