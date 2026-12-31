@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Download
@@ -177,6 +178,7 @@ fun ExamsScreen(
     bgu4uViewModel: Bgu4uViewModel,
     onOpenCourse: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val bgu4uState by bgu4uViewModel.uiState.collectAsStateWithLifecycle()
@@ -248,16 +250,33 @@ fun ExamsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 76.dp)
-                        .padding(start = 20.dp, end = 8.dp),
+                        .padding(start = if (onNavigateBack != null) 8.dp else 20.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
+                    }
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = if (onNavigateBack != null) 4.dp else 0.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
                             text = "Exams & Grades",
-                            style = MaterialTheme.typography.headlineLarge,
+                            style = if (onNavigateBack != null) {
+                                MaterialTheme.typography.headlineSmall
+                            } else {
+                                MaterialTheme.typography.headlineLarge
+                            },
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         if (!uiState.isInitialLoading && uiState.hasGezerId && activeLastSyncedMs > 0L) {
                             Text(
@@ -442,6 +461,9 @@ fun ExamsScreen(
             onDismiss = bgu4uViewModel::dismissDistribution,
             onSelectCohort = bgu4uViewModel::selectDistributionCohort,
             onSelectGradeType = bgu4uViewModel::selectDistributionGradeType,
+            onSelectTerm = bgu4uViewModel::selectDistributionTerm,
+            onStepTerm = bgu4uViewModel::stepDistributionTerm,
+            onToggleMultiYearComparison = bgu4uViewModel::toggleMultiYearComparison,
             onRetry = bgu4uViewModel::retryDistribution,
             onOpenOfficialPdf = { bgu4uViewModel.openRegistrarDistributionPdf(context) },
             onShareImage = { bgu4uViewModel.shareDistributionImage(context) },

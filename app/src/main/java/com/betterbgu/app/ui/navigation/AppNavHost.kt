@@ -26,8 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
@@ -89,10 +91,13 @@ import com.betterbgu.app.feature.coursehub.CourseSection
 import com.betterbgu.app.feature.courses.CoursesScreen
 import com.betterbgu.app.feature.courses.CoursesViewModel
 import com.betterbgu.app.feature.downloads.DownloadsViewModel
+import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.feature.bgu4u.Bgu4uViewModel
+import com.betterbgu.app.feature.bgu4u.HistoricalDistributionSearchScreen
 import com.betterbgu.app.feature.exams.ExamsScreen
 import com.betterbgu.app.feature.exams.ExamsViewModel
 import com.betterbgu.app.feature.grades.CourseGradesViewModel
+import com.betterbgu.app.feature.more.MoreScreen
 import com.betterbgu.app.feature.overview.AcademicOverviewScreen
 import com.betterbgu.app.feature.overview.AcademicOverviewViewModel
 import com.betterbgu.app.feature.overview.DeadlineUrgencyRules
@@ -123,6 +128,8 @@ sealed interface DeepLinkRequest {
 private object Routes {
     const val MAIN_TABS = "main_tabs"
     const val SETTINGS = "settings"
+    const val EXAMS = "exams"
+    const val HISTORICAL_DISTRIBUTIONS = "historical_distributions"
     const val ALL_ANNOUNCEMENTS = "all_announcements?tab={tab}"
     const val STORAGE_MANAGER = "storage_manager"
     const val API_ERROR_LOGS = "api_error_logs"
@@ -170,8 +177,8 @@ private object Routes {
 private fun MainTab.icon(selected: Boolean): ImageVector = when (this) {
     MainTab.COURSES -> if (selected) Icons.Filled.School else Icons.Outlined.School
     MainTab.DEADLINES -> if (selected) Icons.AutoMirrored.Filled.EventNote else Icons.AutoMirrored.Outlined.EventNote
-    MainTab.EXAMS -> if (selected) com.betterbgu.app.ui.theme.GezerIcons.CarrotFilled else com.betterbgu.app.ui.theme.GezerIcons.CarrotOutlined
     MainTab.SAVED -> if (selected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
+    MainTab.MORE -> if (selected) Icons.Filled.GridView else Icons.Outlined.GridView
 }
 
 @Composable
@@ -679,33 +686,6 @@ private fun AuthenticatedGraph(
                                     )
                                 }
 
-                                MainTab.EXAMS -> {
-                                    val examsVm: ExamsViewModel = viewModel(
-                                        factory = ExamsViewModel.Factory(
-                                            credentialStore = appContainer.credentialStore,
-                                            gezerRepository = appContainer.gezerRepository,
-                                            moodleRepository = appContainer.repository,
-                                            pdfManager = appContainer.gezerExamPdfManager,
-                                        ),
-                                    )
-                                    val bgu4uVm: Bgu4uViewModel = viewModel(
-                                        factory = Bgu4uViewModel.Factory(
-                                            credentialStore = appContainer.credentialStore,
-                                            bgu4uRepository = appContainer.bgu4uRepository,
-                                            moodleRepository = appContainer.repository,
-                                            gezerRepository = appContainer.gezerRepository,
-                                        ),
-                                    )
-                                    ExamsScreen(
-                                        viewModel = examsVm,
-                                        bgu4uViewModel = bgu4uVm,
-                                        onOpenCourse = { courseId -> openCourse(courseId) },
-                                        onOpenSettings = {
-                                            navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
-                                        },
-                                    )
-                                }
-
                                 MainTab.SAVED -> {
                                     val watchlistVm: WatchlistViewModel = viewModel(
                                         factory = WatchlistViewModel.Factory(
@@ -750,11 +730,77 @@ private fun AuthenticatedGraph(
                                         },
                                     )
                                 }
+
+                                MainTab.MORE -> {
+                                    val activeCampus by appContainer.settingsRepository.activeHistoricalCampusFlow
+                                        .collectAsStateWithLifecycle(initialValue = BguCampus.BEER_SHEVA)
+                                    MoreScreen(
+                                        activeCampus = activeCampus,
+                                        onOpenExamsAndGrades = {
+                                            navController.navigate(Routes.EXAMS) { launchSingleTop = true }
+                                        },
+                                        onOpenHistoricalDistributions = {
+                                            navController.navigate(Routes.HISTORICAL_DISTRIBUTIONS) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+
+        composable(Routes.EXAMS) {
+            val examsVm: ExamsViewModel = viewModel(
+                factory = ExamsViewModel.Factory(
+                    credentialStore = appContainer.credentialStore,
+                    gezerRepository = appContainer.gezerRepository,
+                    moodleRepository = appContainer.repository,
+                    pdfManager = appContainer.gezerExamPdfManager,
+                ),
+            )
+            val bgu4uVm: Bgu4uViewModel = viewModel(
+                factory = Bgu4uViewModel.Factory(
+                    credentialStore = appContainer.credentialStore,
+                    bgu4uRepository = appContainer.bgu4uRepository,
+                    moodleRepository = appContainer.repository,
+                    gezerRepository = appContainer.gezerRepository,
+                    settingsRepository = appContainer.settingsRepository,
+                    catalogRepository = appContainer.bguCourseCatalogRepository,
+                ),
+            )
+            ExamsScreen(
+                viewModel = examsVm,
+                bgu4uViewModel = bgu4uVm,
+                onOpenCourse = { courseId -> openCourse(courseId) },
+                onOpenSettings = {
+                    navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                },
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.HISTORICAL_DISTRIBUTIONS) {
+            val bgu4uVm: Bgu4uViewModel = viewModel(
+                factory = Bgu4uViewModel.Factory(
+                    credentialStore = appContainer.credentialStore,
+                    bgu4uRepository = appContainer.bgu4uRepository,
+                    moodleRepository = appContainer.repository,
+                    gezerRepository = appContainer.gezerRepository,
+                    settingsRepository = appContainer.settingsRepository,
+                    catalogRepository = appContainer.bguCourseCatalogRepository,
+                ),
+            )
+            HistoricalDistributionSearchScreen(
+                bgu4uViewModel = bgu4uVm,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenSettings = {
+                    navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                },
+            )
         }
 
         composable(Routes.SETTINGS) {

@@ -9,6 +9,13 @@ import com.betterbgu.app.core.bgu4u.Bgu4uRules
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterKey
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterSummary
 import com.betterbgu.app.core.bgu4u.Bgu4uSittingChip
+import com.betterbgu.app.core.bgu4u.BguCampus
+import com.betterbgu.app.core.bgu4u.BguCampusCatalog
+import com.betterbgu.app.core.bgu4u.BguCatalogDepartmentOption
+import com.betterbgu.app.core.bgu4u.BguCatalogSearchHit
+import com.betterbgu.app.core.bgu4u.BguCatalogTerm
+import com.betterbgu.app.core.bgu4u.BguCourseCatalogRepository
+import com.betterbgu.app.core.bgu4u.BguCourseCatalogRules
 import com.betterbgu.app.core.bgu4u.DistributionCohortOption
 import com.betterbgu.app.core.bgu4u.DistributionKind
 import com.betterbgu.app.core.bgu4u.DistributionSharePayload
@@ -33,17 +40,25 @@ import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.core.network.bgu4u.ParsedPage22ExamRow
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
+import com.betterbgu.app.core.settings.SettingsRepository
 import com.betterbgu.app.ui.theme.AppSnackbarEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
 
 enum class DistributionGradeType {
     FINAL,
@@ -84,8 +99,36 @@ data class Bgu4uDistributionDisplay(
     val studentScoreLabel: String?,
 )
 
+data class MultiYearComparisonRow(
+    val term: BguCatalogTerm,
+    val mean: Double? = null,
+    val passRatePercent: Double? = null,
+    val totalExaminees: Int? = null,
+    val isLoading: Boolean = false,
+    val isUnavailable: Boolean = false,
+)
+
+data class MultiYearComparisonUiState(
+    val isExpanded: Boolean = false,
+    val isLoading: Boolean = false,
+    val rows: List<MultiYearComparisonRow> = emptyList(),
+    val errorMessage: String? = null,
+)
+
 data class DistributionSheetUiState(
-    val course: Bgu4uCourseCardModel,
+    val courseCode: String,
+    val primaryCourseCode: String = courseCode,
+    val linkedCodes: List<String> = listOf(courseCode),
+    val termCourseCodes: Map<BguCatalogTerm, String> = emptyMap(),
+    val displayTitle: String,
+    val departmentNameHe: String? = null,
+    val campus: BguCampus = BguCampus.BEER_SHEVA,
+    val year: Int,
+    val semester: Int,
+    val offeredTerms: List<BguCatalogTerm> = emptyList(),
+    val enrolledCourse: Bgu4uCourseCardModel? = null,
+    val knownEnrolledCourses: List<Bgu4uCourseCardModel> = emptyList(),
+    val enrolledTerms: List<BguCatalogTerm> = emptyList(),
     val availableCohorts: List<DistributionCohortOption> = listOf(
         DistributionCohortOption.ALL,
         DistributionCohortOption.MOED_A,
@@ -101,9 +144,26 @@ data class DistributionSheetUiState(
     val previewStudentScoreLabel: String? = null,
     val isUnavailable: Boolean = false,
     val errorMessage: String? = null,
+    val multiYearComparison: MultiYearComparisonUiState = MultiYearComparisonUiState(),
 ) {
+    val activeCatalogTerm: BguCatalogTerm get() = BguCatalogTerm(year = year, semester = semester)
+
+    fun resolveCodeForTerm(term: BguCatalogTerm): String {
+        termCourseCodes[term]?.let { return it }
+        if (linkedCodes.size <= 1) return primaryCourseCode
+        val ownEarliest = offeredTerms.lastOrNull { (termCourseCodes[it] ?: primaryCourseCode) == primaryCourseCode }
+        return if (ownEarliest != null && term < ownEarliest) {
+            linkedCodes.last()
+        } else {
+            primaryCourseCode
+        }
+    }
+
+    val isEnrolledSitting: Boolean get() = enrolledCourse != null
+
     val effectiveGradeType: DistributionGradeType
         get() = when {
+            enrolledCourse == null -> DistributionGradeType.FINAL
             cohort.isAll -> DistributionGradeType.FINAL
             cohort.isMidterm -> DistributionGradeType.EXAM
             else -> gradeType
@@ -120,8 +180,26 @@ data class DistributionSheetUiState(
         }
 
     val matchedGezerExam: ExamRecordEntity?
-        get() = Bgu4uRules.findGezerExamForDistributionCohort(course.matchedGezerExams, cohort)
+        get() = enrolledCourse?.let {
+            Bgu4uRules.findGezerExamForDistributionCohort(it.matchedGezerExams, cohort)
+        }
 }
+
+data class HistoricalSearchUiState(
+    val isOpen: Boolean = false,
+    val campus: BguCampus = BguCampus.BEER_SHEVA,
+    val isLoadingCatalog: Boolean = false,
+    val catalogCourseCount: Int = 0,
+    val catalogYearRange: String? = null,
+    val query: String = "",
+    val selectedDepartmentCode: String? = null,
+    val topDepartments: List<BguCatalogDepartmentOption> = emptyList(),
+    val recentCourses: List<BguCatalogSearchHit> = emptyList(),
+    val enrolledCoursesOnCampus: List<Bgu4uCourseCardModel> = emptyList(),
+    val searchResults: List<BguCatalogSearchHit> = emptyList(),
+    val directCodeCandidate: String? = null,
+    val catalogError: String? = null,
+)
 
 data class Bgu4uUiState(
     val isInitialLoading: Boolean = true,
@@ -139,7 +217,19 @@ data class Bgu4uUiState(
     val error: AppError? = null,
     val needsCredentialUpdate: Boolean = false,
     val distributionSheet: DistributionSheetUiState? = null,
+    val historicalSearch: HistoricalSearchUiState = HistoricalSearchUiState(),
     val snackbarEvent: AppSnackbarEvent? = null,
+)
+
+private data class HistoricalLocalControls(
+    val isOpen: Boolean = false,
+    val isLoadingCatalog: Boolean = false,
+    val catalog: BguCampusCatalog? = null,
+    val query: String = "",
+    val selectedDepartmentCode: String? = null,
+    val searchResults: List<BguCatalogSearchHit> = emptyList(),
+    val directCodeCandidate: String? = null,
+    val catalogError: String? = null,
 )
 
 private data class Bgu4uLocalControls(
@@ -149,14 +239,18 @@ private data class Bgu4uLocalControls(
     val error: AppError? = null,
     val needsCredentialUpdate: Boolean = false,
     val distributionSheet: DistributionSheetUiState? = null,
+    val historical: HistoricalLocalControls = HistoricalLocalControls(),
     val snackbarEvent: AppSnackbarEvent? = null,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class Bgu4uViewModel(
     private val credentialStore: CredentialStore,
     private val bgu4uRepository: Bgu4uRepository,
     moodleRepository: MoodleRepository,
     private val gezerRepository: GezerRepository,
+    private val settingsRepository: SettingsRepository,
+    private val catalogRepository: BguCourseCatalogRepository,
 ) : ViewModel() {
 
     private val localControls = MutableStateFlow(Bgu4uLocalControls())
@@ -164,7 +258,34 @@ class Bgu4uViewModel(
     private var gezerBackgroundSyncJob: Job? = null
     private var distributionJob: Job? = null
     private var sittingsDiscoveryJob: Job? = null
+    private var multiYearComparisonJob: Job? = null
+    private var catalogLoadJob: Job? = null
+    private var catalogRefreshJob: Job? = null
+    private var searchJob: Job? = null
     private var hasAutoSyncedThisSession = false
+
+    @Volatile
+    private var latestCardModels: List<Bgu4uCourseCardModel> = emptyList()
+
+    @Volatile
+    private var latestDetectedStudentCampus: BguCampus? = null
+
+    @Volatile
+    private var latestActiveSearchCampus: BguCampus = BguCampus.BEER_SHEVA
+
+    private val campusPrefsFlow = combine(
+        settingsRepository.activeHistoricalCampusFlow,
+        settingsRepository.detectedBgu4uCampusFlow,
+        settingsRepository.activeHistoricalCampusFlow.flatMapLatest { campus ->
+            settingsRepository.observeHistoricalRecents(campus)
+        },
+    ) { activeCampus, detectedCampus, recents ->
+        CampusPrefsSnapshot(
+            activeSearchCampus = activeCampus,
+            detectedStudentCampus = detectedCampus,
+            recents = recents,
+        )
+    }
 
     private val dataFlow = combine(
         credentialStore.hasGezerIdFlow,
@@ -184,8 +305,9 @@ class Bgu4uViewModel(
 
     val uiState: StateFlow<Bgu4uUiState> = combine(
         dataFlow,
+        campusPrefsFlow,
         localControls,
-    ) { data, controls ->
+    ) { data, campusPrefs, controls ->
         val cardModels = data.bguCourses.map { record ->
             val matchedMoodle = Bgu4uRules.matchMoodleCourse(record.courseNumber8, data.moodleCourses)
             val matchedGezer = Bgu4uRules.matchGezerExamsForCourse(record, data.gezerExams)
@@ -203,6 +325,9 @@ class Bgu4uViewModel(
                 matchedGezerExams = matchedGezer,
             )
         }
+        latestCardModels = cardModels
+        latestDetectedStudentCampus = campusPrefs.detectedStudentCampus
+        latestActiveSearchCampus = campusPrefs.activeSearchCampus
 
         // Group distinct semesters (newest academic year/semester first, exemptions last)
         val semesterKeys = cardModels
@@ -238,6 +363,57 @@ class Bgu4uViewModel(
             Bgu4uRules.computeSemesterSummary(key, visibleCourses.map { it.entity })
         }
 
+        // Build strictly single-campus Historical Search UI state
+        val hist = controls.historical
+        val activeCatalog = hist.catalog?.takeIf { it.campus == campusPrefs.activeSearchCampus }
+        val recentHits = if (activeCatalog != null) {
+            campusPrefs.recents.mapNotNull { code ->
+                activeCatalog.coursesByCode[code]?.let { course ->
+                    BguCatalogSearchHit(
+                        course = course,
+                        departmentNameHe = activeCatalog.departments[course.departmentCode],
+                        matchedAlias = null,
+                        matchedPreviousCode = course.previousCodes.firstOrNull(),
+                        activeYearRangeHe = BguCourseCatalogRules.formatActiveYearRangeHe(course.terms),
+                    )
+                }
+            }.distinctBy { it.course.courseCode }
+        } else {
+            emptyList()
+        }
+
+        // Only surface the student's own courses in Historical Search when browsing THEIR campus
+        // (never combine Beer-Sheva enrolled courses into Eilat search or vice versa).
+        val effectiveStudentCampus = campusPrefs.detectedStudentCampus ?: campusPrefs.activeSearchCampus
+        val enrolledOnActiveCampus = if (campusPrefs.activeSearchCampus == effectiveStudentCampus) {
+            cardModels
+                .filter { it.entity.year > 0 && it.entity.semester > 0 }
+                .distinctBy { it.entity.courseCode }
+                .take(12)
+        } else {
+            emptyList()
+        }
+
+        val catalogRange = activeCatalog?.takeIf { it.minYear > 0 && it.maxYear > 0 }?.let {
+            "${it.minYear}–${it.maxYear}"
+        }
+
+        val historicalUi = HistoricalSearchUiState(
+            isOpen = hist.isOpen,
+            campus = campusPrefs.activeSearchCampus,
+            isLoadingCatalog = hist.isLoadingCatalog || (hist.isOpen && activeCatalog == null && hist.catalogError == null),
+            catalogCourseCount = activeCatalog?.courses?.size ?: 0,
+            catalogYearRange = catalogRange,
+            query = hist.query,
+            selectedDepartmentCode = hist.selectedDepartmentCode,
+            topDepartments = activeCatalog?.topDepartments?.take(16).orEmpty(),
+            recentCourses = recentHits,
+            enrolledCoursesOnCampus = enrolledOnActiveCampus,
+            searchResults = if (activeCatalog != null) hist.searchResults else emptyList(),
+            directCodeCandidate = hist.directCodeCandidate,
+            catalogError = hist.catalogError,
+        )
+
         Bgu4uUiState(
             isInitialLoading = false,
             hasId = data.hasId,
@@ -254,6 +430,7 @@ class Bgu4uViewModel(
             error = controls.error,
             needsCredentialUpdate = controls.needsCredentialUpdate,
             distributionSheet = controls.distributionSheet,
+            historicalSearch = historicalUi,
             snackbarEvent = controls.snackbarEvent,
         )
     }.stateIn(
@@ -284,6 +461,10 @@ class Bgu4uViewModel(
         gezerBackgroundSyncJob?.cancel()
         distributionJob?.cancel()
         sittingsDiscoveryJob?.cancel()
+        multiYearComparisonJob?.cancel()
+        catalogLoadJob?.cancel()
+        catalogRefreshJob?.cancel()
+        searchJob?.cancel()
         localControls.value = Bgu4uLocalControls()
     }
 
@@ -354,28 +535,437 @@ class Bgu4uViewModel(
         }
     }
 
+    // ---- Historical Grade Distribution Search (strictly single-campus) ----
+
+    fun openHistoricalSearch() {
+        val campus = latestActiveSearchCampus
+        val campusChanged = localControls.value.historical.catalog?.campus != campus
+        localControls.update {
+            it.copy(
+                historical = it.historical.copy(
+                    isOpen = true,
+                    selectedDepartmentCode = if (campusChanged) null else it.historical.selectedDepartmentCode,
+                    catalog = if (campusChanged) null else it.historical.catalog,
+                    searchResults = if (campusChanged) emptyList() else it.historical.searchResults,
+                    catalogError = null,
+                ),
+            )
+        }
+        loadCatalogForCampus(campus, triggerCdnCheck = true)
+    }
+
+    fun dismissHistoricalSearch() {
+        searchJob?.cancel()
+        localControls.update {
+            it.copy(
+                historical = it.historical.copy(
+                    isOpen = false,
+                ),
+            )
+        }
+    }
+
+    fun selectHistoricalCampus(campus: BguCampus) {
+        if (latestActiveSearchCampus == campus && localControls.value.historical.catalog?.campus == campus) {
+            return
+        }
+        latestActiveSearchCampus = campus
+        searchJob?.cancel()
+        localControls.update {
+            it.copy(
+                historical = it.historical.copy(
+                    selectedDepartmentCode = null,
+                    catalog = null,
+                    searchResults = emptyList(),
+                    isLoadingCatalog = true,
+                    catalogError = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            settingsRepository.setSelectedHistoricalCampus(campus)
+        }
+        loadCatalogForCampus(campus, triggerCdnCheck = true)
+    }
+
+    fun updateHistoricalQuery(query: String) {
+        localControls.update {
+            it.copy(historical = it.historical.copy(query = query))
+        }
+        runCatalogSearch()
+    }
+
+    fun selectHistoricalDepartment(departmentCode: String?) {
+        localControls.update {
+            val next = if (it.historical.selectedDepartmentCode == departmentCode) null else departmentCode
+            it.copy(historical = it.historical.copy(selectedDepartmentCode = next))
+        }
+        runCatalogSearch()
+    }
+
+    fun clearHistoricalRecents() {
+        val campus = latestActiveSearchCampus
+        viewModelScope.launch {
+            settingsRepository.clearHistoricalRecents(campus)
+        }
+    }
+
+    fun openHistoricalCatalogCourse(hit: BguCatalogSearchHit) {
+        val campus = latestActiveSearchCampus
+        val course = hit.course
+        viewModelScope.launch {
+            settingsRepository.recordHistoricalRecent(campus, course.courseCode)
+        }
+
+        val matchingEnrolled = findEnrolledCoursesForCodesOnCampus(course.allCodes, campus)
+        val latestPublished = currentLikelyPublishedTerm()
+        val initialTerm = matchingEnrolled
+            .firstOrNull { it.canShowDistribution }
+            ?.let { BguCatalogTerm(it.entity.year, it.entity.semester) }
+            ?: BguCourseCatalogRules.resolveDefaultHistoricalTerm(
+                offeredTerms = course.terms,
+                latestLikelyPublished = latestPublished,
+            )
+
+        openDistributionForTarget(
+            primaryCourseCode = course.courseCode,
+            linkedCodes = course.allCodes,
+            termCourseCodes = course.termCourseCodes,
+            displayTitle = course.nameHe,
+            departmentNameHe = hit.departmentNameHe,
+            campus = campus,
+            year = initialTerm.year,
+            semester = initialTerm.semester,
+            offeredTerms = mergeTermsWithEnrolled(course.terms, matchingEnrolled),
+        )
+    }
+
+    /**
+     * Opens Historical Grade Distribution for any enrolled course shown in Historical Search's
+     * "Your Courses" list — including currently ongoing/ungraded courses (e.g. `232.1.2081`,
+     * `232.1.3051`) by resolving their unified catalog lineage (including predecessor `202.*`
+     * terms) and defaulting straight to the latest published historical semester when the
+     * enrolled semester does not have grades yet.
+     */
+    fun openHistoricalEnrolledCourse(course: Bgu4uCourseCardModel) {
+        val campus = latestActiveSearchCampus
+        val cachedCatalog = localControls.value.historical.catalog?.takeIf { it.campus == campus }
+        val catalogEntry = cachedCatalog?.coursesByCode?.get(course.entity.courseCode)
+
+        val primaryCode = catalogEntry?.courseCode ?: course.entity.courseCode
+        val linkedCodes = catalogEntry?.allCodes ?: listOf(course.entity.courseCode)
+        val termCourseCodes = catalogEntry?.termCourseCodes.orEmpty()
+        val matchingEnrolled = findEnrolledCoursesForCodesOnCampus(linkedCodes, campus)
+        val mergedTerms = mergeTermsWithEnrolled(catalogEntry?.terms.orEmpty(), matchingEnrolled)
+        val deptName = catalogEntry?.let { cachedCatalog.departments[it.departmentCode] }
+
+        val targetTerm = if (course.canShowDistribution) {
+            BguCatalogTerm(course.entity.year, course.entity.semester)
+        } else {
+            BguCourseCatalogRules.resolveDefaultHistoricalTerm(
+                offeredTerms = mergedTerms,
+                latestLikelyPublished = currentLikelyPublishedTerm(),
+            )
+        }
+
+        openDistributionForTarget(
+            primaryCourseCode = primaryCode,
+            linkedCodes = linkedCodes,
+            termCourseCodes = termCourseCodes,
+            displayTitle = catalogEntry?.nameHe ?: course.displayTitle,
+            departmentNameHe = deptName,
+            campus = campus,
+            year = targetTerm.year,
+            semester = targetTerm.semester,
+            offeredTerms = mergedTerms,
+            explicitEnrolledCourse = course.takeIf {
+                it.entity.year == targetTerm.year && it.entity.semester == targetTerm.semester
+            },
+        )
+    }
+
+    fun openHistoricalDirectCode(courseCode: String) {
+        val normalized = BguCourseCatalogRules.normalizeDirectCourseCode(courseCode) ?: return
+        val campus = latestActiveSearchCampus
+        val catalog = localControls.value.historical.catalog?.takeIf { it.campus == campus }
+        val existing = catalog?.coursesByCode?.get(normalized)
+        if (existing != null) {
+            openHistoricalCatalogCourse(
+                BguCatalogSearchHit(
+                    course = existing,
+                    departmentNameHe = catalog.departments[existing.departmentCode],
+                    matchedAlias = null,
+                    matchedPreviousCode = existing.previousCodes.firstOrNull(),
+                    activeYearRangeHe = BguCourseCatalogRules.formatActiveYearRangeHe(existing.terms),
+                ),
+            )
+            return
+        }
+
+        val matchingEnrolled = findEnrolledCoursesForCodesOnCampus(listOf(normalized), campus)
+        val latestPublished = currentLikelyPublishedTerm()
+        val initialTerm = matchingEnrolled
+            .firstOrNull { it.canShowDistribution }
+            ?.let { BguCatalogTerm(it.entity.year, it.entity.semester) }
+            ?: latestPublished
+        val deptCode = normalized.substringBefore('.')
+        val deptName = catalog?.departments?.get(deptCode)
+
+        openDistributionForTarget(
+            primaryCourseCode = normalized,
+            linkedCodes = listOf(normalized),
+            termCourseCodes = emptyMap(),
+            displayTitle = matchingEnrolled.firstOrNull()?.displayTitle ?: "קורס $normalized",
+            departmentNameHe = deptName,
+            campus = campus,
+            year = initialTerm.year,
+            semester = initialTerm.semester,
+            offeredTerms = mergeTermsWithEnrolled(emptyList(), matchingEnrolled),
+        )
+    }
+
+    private fun loadCatalogForCampus(campus: BguCampus, triggerCdnCheck: Boolean) {
+        catalogLoadJob?.cancel()
+        catalogLoadJob = viewModelScope.launch {
+            localControls.update {
+                it.copy(
+                    historical = it.historical.copy(
+                        isLoadingCatalog = true,
+                        catalogError = null,
+                    ),
+                )
+            }
+            val result = runCatching { catalogRepository.loadCatalog(campus) }
+            result.fold(
+                onSuccess = { loaded ->
+                    if (latestActiveSearchCampus != campus) return@fold
+                    localControls.update {
+                        it.copy(
+                            historical = it.historical.copy(
+                                isLoadingCatalog = false,
+                                catalog = loaded,
+                                catalogError = null,
+                            ),
+                        )
+                    }
+                    runCatalogSearch()
+                    if (triggerCdnCheck) {
+                        scheduleLazyCdnRefresh(campus)
+                    }
+                },
+                onFailure = { err ->
+                    if (latestActiveSearchCampus != campus) return@fold
+                    localControls.update {
+                        it.copy(
+                            historical = it.historical.copy(
+                                isLoadingCatalog = false,
+                                catalogError = err.message ?: "לא ניתן לטעון את קטלוג הקורסים.",
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    private fun scheduleLazyCdnRefresh(campus: BguCampus) {
+        catalogRefreshJob?.cancel()
+        catalogRefreshJob = viewModelScope.launch {
+            val updated = catalogRepository.refreshCatalogIfStale(campus)
+            if (updated != null && latestActiveSearchCampus == campus) {
+                localControls.update {
+                    it.copy(
+                        historical = it.historical.copy(catalog = updated),
+                    )
+                }
+                runCatalogSearch()
+            }
+        }
+    }
+
+    private fun runCatalogSearch() {
+        searchJob?.cancel()
+        val hist = localControls.value.historical
+        val catalog = hist.catalog ?: return
+        val query = hist.query
+        val dept = hist.selectedDepartmentCode
+        searchJob = viewModelScope.launch {
+            val (hits, directCode) = withContext(Dispatchers.Default) {
+                val results = BguCourseCatalogRules.search(
+                    catalog = catalog,
+                    query = query,
+                    departmentCode = dept,
+                    limit = 60,
+                )
+                val normalized = BguCourseCatalogRules.normalizeDirectCourseCode(query)
+                val candidate = normalized?.takeIf { code ->
+                    results.none { it.course.courseCode == code || code in it.course.previousCodes }
+                }
+                results to candidate
+            }
+            localControls.update {
+                if (it.historical.query != query || it.historical.selectedDepartmentCode != dept || it.historical.catalog?.campus != catalog.campus) {
+                    it
+                } else {
+                    it.copy(
+                        historical = it.historical.copy(
+                            searchResults = hits,
+                            directCodeCandidate = directCode,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- Unified Grade Distribution Sheet (Enrolled + Historical + Term Switcher) ----
+
     fun openDistribution(course: Bgu4uCourseCardModel) {
         if (!course.canShowDistribution) return
-        val cachedPage22 = bgu4uRepository.getCachedPage22Sittings(
-            courseCode = course.entity.courseCode,
+        val campus = latestActiveSearchCampus
+        val cachedCatalog = localControls.value.historical.catalog?.takeIf { it.campus == campus }
+        val catalogEntry = cachedCatalog?.coursesByCode?.get(course.entity.courseCode)
+        val primaryCode = catalogEntry?.courseCode ?: course.entity.courseCode
+        val linkedCodes = catalogEntry?.allCodes ?: listOf(course.entity.courseCode)
+        val termCourseCodes = catalogEntry?.termCourseCodes.orEmpty()
+        val matchingEnrolled = findEnrolledCoursesForCodesOnCampus(linkedCodes, campus)
+        val initialOffered = mergeTermsWithEnrolled(catalogEntry?.terms.orEmpty(), matchingEnrolled)
+
+        openDistributionForTarget(
+            primaryCourseCode = primaryCode,
+            linkedCodes = linkedCodes,
+            termCourseCodes = termCourseCodes,
+            displayTitle = course.displayTitle,
+            departmentNameHe = catalogEntry?.let { cachedCatalog.departments[it.departmentCode] },
+            campus = campus,
             year = course.entity.year,
             semester = course.entity.semester,
-        ).orEmpty()
-        val cohorts = buildAvailableCohorts(course, cachedPage22)
-        val initialCohort = Bgu4uRules.resolveInitialCohort(course.status, cohorts)
-        val initialType = if (initialCohort.isMidterm || (course.status == Bgu4uGradeStatus.PENDING && !initialCohort.isAll)) {
+            offeredTerms = initialOffered,
+            explicitEnrolledCourse = course,
+        )
+
+        // Hydrate catalog offered-terms, lineage links, & department metadata asynchronously
+        // (for smooth ‹/› stepping across prior years & 202<->232 renumberings!) without delaying chart load.
+        if (catalogEntry == null) {
+            viewModelScope.launch {
+                val loaded = runCatching { catalogRepository.loadCatalog(campus) }.getOrNull() ?: return@launch
+                val entry = loaded.coursesByCode[course.entity.courseCode] ?: return@launch
+                val allEnrolled = findEnrolledCoursesForCodesOnCampus(entry.allCodes, campus)
+                val mergedTerms = mergeTermsWithEnrolled(entry.terms, allEnrolled)
+                val deptName = loaded.departments[entry.departmentCode]
+                localControls.update { ctrl ->
+                    val sheet = ctrl.distributionSheet
+                    if (sheet != null &&
+                        (sheet.courseCode == course.entity.courseCode || course.entity.courseCode in sheet.linkedCodes) &&
+                        sheet.campus == campus
+                    ) {
+                        val combinedEnrolled = (sheet.knownEnrolledCourses + allEnrolled)
+                            .distinctBy { it.entity.id }
+                        ctrl.copy(
+                            distributionSheet = sheet.copy(
+                                primaryCourseCode = entry.courseCode,
+                                linkedCodes = entry.allCodes,
+                                termCourseCodes = entry.termCourseCodes,
+                                offeredTerms = mergedTerms,
+                                knownEnrolledCourses = combinedEnrolled,
+                                enrolledTerms = combinedEnrolled
+                                    .map { BguCatalogTerm(it.entity.year, it.entity.semester) }
+                                    .distinct()
+                                    .sortedDescending(),
+                                departmentNameHe = sheet.departmentNameHe ?: deptName,
+                            ),
+                        )
+                    } else {
+                        ctrl
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openDistributionForTarget(
+        primaryCourseCode: String,
+        linkedCodes: List<String>,
+        termCourseCodes: Map<BguCatalogTerm, String>,
+        displayTitle: String,
+        departmentNameHe: String?,
+        campus: BguCampus,
+        year: Int,
+        semester: Int,
+        offeredTerms: List<BguCatalogTerm>,
+        explicitEnrolledCourse: Bgu4uCourseCardModel? = null,
+    ) {
+        multiYearComparisonJob?.cancel()
+        val activeTerm = BguCatalogTerm(year = year, semester = semester)
+        val effectiveCode = explicitEnrolledCourse?.entity?.courseCode
+            ?: termCourseCodes[activeTerm]
+            ?: run {
+                val ownEarliest = offeredTerms.lastOrNull { (termCourseCodes[it] ?: primaryCourseCode) == primaryCourseCode }
+                if (linkedCodes.size > 1 && ownEarliest != null && activeTerm < ownEarliest) {
+                    linkedCodes.last()
+                } else {
+                    primaryCourseCode
+                }
+            }
+
+        val matchingEnrolledList = buildList {
+            if (explicitEnrolledCourse != null) add(explicitEnrolledCourse)
+            addAll(findEnrolledCoursesForCodesOnCampus(linkedCodes, campus))
+        }.distinctBy { it.entity.id }
+        val enrolledForTerm = matchingEnrolledList.firstOrNull {
+            it.entity.year == year && it.entity.semester == semester
+        }
+        val enrolledTerms = matchingEnrolledList
+            .map { BguCatalogTerm(it.entity.year, it.entity.semester) }
+            .distinct()
+            .sortedDescending()
+
+        val cohorts = if (enrolledForTerm != null) {
+            val cachedPage22 = bgu4uRepository.getCachedPage22Sittings(
+                courseCode = effectiveCode,
+                year = year,
+                semester = semester,
+                institution = campus.institutionCode,
+            ).orEmpty()
+            buildAvailableCohorts(enrolledForTerm, cachedPage22)
+        } else {
+            REGISTRAR_DEFAULT_COHORTS
+        }
+
+        val initialCohort = if (enrolledForTerm != null) {
+            Bgu4uRules.resolveInitialCohort(enrolledForTerm.status, cohorts)
+        } else {
+            DistributionCohortOption.ALL
+        }
+        val initialType = if (
+            enrolledForTerm != null &&
+            (initialCohort.isMidterm || (enrolledForTerm.status == Bgu4uGradeStatus.PENDING && !initialCohort.isAll))
+        ) {
             DistributionGradeType.EXAM
         } else {
             DistributionGradeType.FINAL
         }
+
         val draft = DistributionSheetUiState(
-            course = course,
+            courseCode = effectiveCode,
+            primaryCourseCode = primaryCourseCode,
+            linkedCodes = linkedCodes,
+            termCourseCodes = termCourseCodes,
+            displayTitle = displayTitle,
+            departmentNameHe = departmentNameHe,
+            campus = campus,
+            year = year,
+            semester = semester,
+            offeredTerms = offeredTerms,
+            enrolledCourse = enrolledForTerm,
+            knownEnrolledCourses = matchingEnrolledList,
+            enrolledTerms = enrolledTerms,
             availableCohorts = cohorts,
             cohort = initialCohort,
             gradeType = initialType,
             isLoading = true,
         )
-        val (score, scoreLabel) = resolveMatchingStudentScore(course, draft)
+        val (score, scoreLabel) = resolveMatchingStudentScore(draft)
         localControls.update {
             it.copy(
                 distributionSheet = draft.copy(
@@ -385,12 +975,206 @@ class Bgu4uViewModel(
             )
         }
         loadActiveDistribution(forceRefresh = false)
-        discoverPage22SittingsInBackground(course)
+        if (enrolledForTerm != null) {
+            discoverPage22SittingsInBackground(enrolledForTerm, campus)
+        } else {
+            sittingsDiscoveryJob?.cancel()
+        }
+    }
+
+    fun selectDistributionTerm(year: Int, semester: Int) {
+        val current = localControls.value.distributionSheet ?: return
+        if (current.year == year && current.semester == semester) return
+        val nextTerm = BguCatalogTerm(year = year, semester = semester)
+        val matchingEnrolledList = (current.knownEnrolledCourses +
+            findEnrolledCoursesForCodesOnCampus(current.linkedCodes, current.campus))
+            .distinctBy { it.entity.id }
+        val enrolledForTerm = matchingEnrolledList.firstOrNull {
+            it.entity.year == year && it.entity.semester == semester
+        }
+        val nextCourseCode = enrolledForTerm?.entity?.courseCode ?: current.resolveCodeForTerm(nextTerm)
+
+        val cohorts = if (enrolledForTerm != null) {
+            val cachedPage22 = bgu4uRepository.getCachedPage22Sittings(
+                courseCode = nextCourseCode,
+                year = year,
+                semester = semester,
+                institution = current.campus.institutionCode,
+            ).orEmpty()
+            buildAvailableCohorts(enrolledForTerm, cachedPage22)
+        } else {
+            REGISTRAR_DEFAULT_COHORTS
+        }
+        val (nextCohort, nextGradeType) = resolveCohortAndGradeTypeForTermSwitch(
+            enrolledForTerm = enrolledForTerm,
+            cohorts = cohorts,
+            previousCohort = current.cohort,
+            previousGradeType = current.gradeType,
+        )
+
+        val next = current.copy(
+            courseCode = nextCourseCode,
+            year = year,
+            semester = semester,
+            enrolledCourse = enrolledForTerm,
+            knownEnrolledCourses = matchingEnrolledList,
+            enrolledTerms = matchingEnrolledList
+                .map { BguCatalogTerm(it.entity.year, it.entity.semester) }
+                .distinct()
+                .sortedDescending(),
+            availableCohorts = cohorts,
+            cohort = nextCohort,
+            gradeType = nextGradeType,
+            isLoading = true,
+            isUnavailable = false,
+            errorMessage = null,
+        )
+        val (score, scoreLabel) = resolveMatchingStudentScore(next)
+        localControls.update {
+            it.copy(
+                distributionSheet = next.copy(
+                    previewStudentScore = score,
+                    previewStudentScoreLabel = scoreLabel,
+                ),
+            )
+        }
+        loadActiveDistribution(forceRefresh = false)
+        if (enrolledForTerm != null) {
+            discoverPage22SittingsInBackground(enrolledForTerm, current.campus)
+        } else {
+            sittingsDiscoveryJob?.cancel()
+        }
+    }
+
+    fun stepDistributionTerm(delta: Int) {
+        val current = localControls.value.distributionSheet ?: return
+        val maxYear = maxOf(
+            current.offeredTerms.firstOrNull()?.year ?: 0,
+            currentLikelyPublishedTerm().year + 1,
+        )
+        val nextTerm = BguCourseCatalogRules.stepTerm(
+            current = current.activeCatalogTerm,
+            delta = delta,
+            offeredTerms = current.offeredTerms,
+            minYear = MIN_PICKER_YEAR,
+            maxYear = maxYear,
+        ) ?: return
+        selectDistributionTerm(nextTerm.year, nextTerm.semester)
+    }
+
+    fun toggleMultiYearComparison() {
+        val sheet = localControls.value.distributionSheet ?: return
+        val existing = sheet.multiYearComparison
+        if (existing.isExpanded) {
+            multiYearComparisonJob?.cancel()
+            localControls.update {
+                it.copy(
+                    distributionSheet = it.distributionSheet?.copy(
+                        multiYearComparison = existing.copy(isExpanded = false, isLoading = false),
+                    ),
+                )
+            }
+            return
+        }
+
+        // Reuse already-loaded rows for this course if available
+        if (existing.rows.isNotEmpty() && existing.rows.none { it.isLoading }) {
+            localControls.update {
+                it.copy(
+                    distributionSheet = it.distributionSheet?.copy(
+                        multiYearComparison = existing.copy(isExpanded = true),
+                    ),
+                )
+            }
+            return
+        }
+
+        val targetTerms = BguCourseCatalogRules.selectMultiYearComparisonTerms(
+            offeredTerms = sheet.offeredTerms,
+            activeTerm = sheet.activeCatalogTerm,
+            latestLikelyPublished = currentLikelyPublishedTerm(),
+            maxTerms = MULTI_YEAR_MAX_TERMS,
+        )
+        val initialRows = targetTerms.map { term ->
+            MultiYearComparisonRow(term = term, isLoading = true)
+        }
+        localControls.update {
+            it.copy(
+                distributionSheet = it.distributionSheet?.copy(
+                    multiYearComparison = MultiYearComparisonUiState(
+                        isExpanded = true,
+                        isLoading = true,
+                        rows = initialRows,
+                        errorMessage = null,
+                    ),
+                ),
+            )
+        }
+
+        val primaryCode = sheet.primaryCourseCode
+        val campus = sheet.campus
+        val snapshotSheet = sheet
+        multiYearComparisonJob?.cancel()
+        multiYearComparisonJob = viewModelScope.launch {
+            val rows = initialRows.toMutableList()
+            for (idx in targetTerms.indices) {
+                val term = targetTerms[idx]
+                val termCode = snapshotSheet.resolveCodeForTerm(term)
+                val res = bgu4uRepository.fetchRegistrarDistribution(
+                    courseCode = termCode,
+                    year = term.year,
+                    semester = term.semester,
+                    term = Bgu4uDistributionTerm.ALL,
+                    institution = campus.institutionCode,
+                    allowLecturerFallback = false,
+                    forceRefresh = false,
+                )
+                val updatedRow = res.fold(
+                    onSuccess = { entity ->
+                        if (entity == null) {
+                            MultiYearComparisonRow(term = term, isUnavailable = true)
+                        } else {
+                            val buckets = Bgu4uRules.decodeBuckets(entity.bucketsJson)
+                            MultiYearComparisonRow(
+                                term = term,
+                                mean = entity.mean,
+                                passRatePercent = Bgu4uRules.computePassRatePercent(buckets, entity.totalExaminees),
+                                totalExaminees = entity.totalExaminees,
+                            )
+                        }
+                    },
+                    onFailure = {
+                        MultiYearComparisonRow(term = term, isUnavailable = true)
+                    },
+                )
+                rows[idx] = updatedRow
+                val finished = idx == targetTerms.lastIndex
+                localControls.update { ctrl ->
+                    val currentSheet = ctrl.distributionSheet
+                    if (currentSheet != null && currentSheet.primaryCourseCode == primaryCode && currentSheet.campus == campus) {
+                        ctrl.copy(
+                            distributionSheet = currentSheet.copy(
+                                multiYearComparison = currentSheet.multiYearComparison.copy(
+                                    isLoading = !finished,
+                                    rows = rows.toList(),
+                                ),
+                            ),
+                        )
+                    } else {
+                        ctrl
+                    }
+                }
+                if (!finished) {
+                    delay(MULTI_YEAR_PACING_MS)
+                }
+            }
+        }
     }
 
     fun dismissDistribution() {
         distributionJob?.cancel()
         sittingsDiscoveryJob?.cancel()
+        multiYearComparisonJob?.cancel()
         localControls.update { it.copy(distributionSheet = null) }
     }
 
@@ -398,6 +1182,7 @@ class Bgu4uViewModel(
         val current = localControls.value.distributionSheet ?: return
         if (current.cohort.id == cohort.id) return
         val nextGradeType = when {
+            !current.isEnrolledSitting -> DistributionGradeType.FINAL
             cohort.isAll -> DistributionGradeType.FINAL
             cohort.isMidterm -> DistributionGradeType.EXAM
             current.cohort.isMidterm -> DistributionGradeType.FINAL
@@ -410,7 +1195,7 @@ class Bgu4uViewModel(
             isUnavailable = false,
             errorMessage = null,
         )
-        val (score, scoreLabel) = resolveMatchingStudentScore(current.course, next)
+        val (score, scoreLabel) = resolveMatchingStudentScore(next)
         localControls.update {
             it.copy(
                 distributionSheet = next.copy(
@@ -424,14 +1209,16 @@ class Bgu4uViewModel(
 
     fun selectDistributionGradeType(gradeType: DistributionGradeType) {
         val current = localControls.value.distributionSheet ?: return
-        if (current.cohort.isAll || current.cohort.isMidterm || current.gradeType == gradeType) return
+        if (!current.isEnrolledSitting || current.cohort.isAll || current.cohort.isMidterm || current.gradeType == gradeType) {
+            return
+        }
         val next = current.copy(
             gradeType = gradeType,
             isLoading = true,
             isUnavailable = false,
             errorMessage = null,
         )
-        val (score, scoreLabel) = resolveMatchingStudentScore(current.course, next)
+        val (score, scoreLabel) = resolveMatchingStudentScore(next)
         localControls.update {
             it.copy(
                 distributionSheet = next.copy(
@@ -460,10 +1247,11 @@ class Bgu4uViewModel(
             }
             val result = bgu4uRepository.openRegistrarDistributionPdf(
                 activityContext = activityContext,
-                courseCode = sheet.course.entity.courseCode,
-                year = sheet.course.entity.year,
-                semester = sheet.course.entity.semester,
+                courseCode = sheet.courseCode,
+                year = sheet.year,
+                semester = sheet.semester,
                 term = term,
+                institution = sheet.campus.institutionCode,
             )
             result.fold(
                 onSuccess = {
@@ -496,13 +1284,16 @@ class Bgu4uViewModel(
             localControls.update {
                 it.copy(distributionSheet = it.distributionSheet?.copy(isSharing = true))
             }
+            val semLabel = buildString {
+                append(Bgu4uRules.formatSemesterLabelHe(sheet.year, sheet.semester))
+                if (sheet.campus == BguCampus.EILAT) {
+                    append(" · קמפוס אילת")
+                }
+            }
             val payload = DistributionSharePayload(
-                courseTitle = sheet.course.displayTitle,
-                courseCode = sheet.course.entity.courseCode,
-                semesterLabel = Bgu4uRules.formatSemesterLabelHe(
-                    sheet.course.entity.year,
-                    sheet.course.entity.semester,
-                ),
+                courseTitle = sheet.displayTitle,
+                courseCode = sheet.courseCode,
+                semesterLabel = semLabel,
                 displayTitle = dist.displayTitle,
                 sourceSubtitle = dist.sourceSubtitle,
                 isExamGrade = dist.kind.isExamGrade,
@@ -547,11 +1338,12 @@ class Bgu4uViewModel(
             }
             val result = bgu4uRepository.shareRegistrarDistributionPdf(
                 activityContext = activityContext,
-                courseCode = sheet.course.entity.courseCode,
-                year = sheet.course.entity.year,
-                semester = sheet.course.entity.semester,
+                courseCode = sheet.courseCode,
+                year = sheet.year,
+                semester = sheet.semester,
                 term = term,
-                title = "${sheet.course.displayTitle} — התפלגות ציונים (PDF)",
+                title = "${sheet.displayTitle} — התפלגות ציונים (PDF)",
+                institution = sheet.campus.institutionCode,
             )
             result.fold(
                 onSuccess = {
@@ -634,27 +1426,29 @@ class Bgu4uViewModel(
                 )
             }
 
-            val course = sheet.course
             val result: Result<Bgu4uGradeDistributionEntity?> = when (sheet.effectiveGradeType) {
                 DistributionGradeType.FINAL -> {
                     val term = sheet.activeTerm ?: Bgu4uDistributionTerm.ALL
                     bgu4uRepository.fetchRegistrarDistribution(
-                        courseCode = course.entity.courseCode,
-                        year = course.entity.year,
-                        semester = course.entity.semester,
+                        courseCode = sheet.courseCode,
+                        year = sheet.year,
+                        semester = sheet.semester,
                         term = term,
+                        institution = sheet.campus.institutionCode,
+                        allowLecturerFallback = sheet.isEnrolledSitting,
                         forceRefresh = forceRefresh,
                     )
                 }
                 DistributionGradeType.EXAM -> {
                     val sittingType = sheet.cohort.sittingType ?: Bgu4uSittingType.MOED_A
                     bgu4uRepository.fetchLecturerExamDistribution(
-                        courseCode = course.entity.courseCode,
-                        year = course.entity.year,
-                        semester = course.entity.semester,
+                        courseCode = sheet.courseCode,
+                        year = sheet.year,
+                        semester = sheet.semester,
                         sittingType = sittingType,
                         midtermNumber = sheet.cohort.midtermNumber,
                         customLabelHe = sheet.cohort.label,
+                        institution = sheet.campus.institutionCode,
                         forceRefresh = forceRefresh,
                     )
                 }
@@ -662,20 +1456,33 @@ class Bgu4uViewModel(
 
             result.fold(
                 onSuccess = { entity ->
-                    val refreshedPage22 = bgu4uRepository.getCachedPage22Sittings(
-                        courseCode = course.entity.courseCode,
-                        year = course.entity.year,
-                        semester = course.entity.semester,
-                    ).orEmpty()
-                    val updatedCohorts = buildAvailableCohorts(course, refreshedPage22)
-                    val display = entity?.let { toDisplayModel(it, course, sheet) }
-                    val (resolvedScore, resolvedLabel) = resolveMatchingStudentScore(course, sheet)
+                    val updatedCohorts = if (sheet.enrolledCourse != null) {
+                        val refreshedPage22 = bgu4uRepository.getCachedPage22Sittings(
+                            courseCode = sheet.courseCode,
+                            year = sheet.year,
+                            semester = sheet.semester,
+                            institution = sheet.campus.institutionCode,
+                        ).orEmpty()
+                        buildAvailableCohorts(sheet.enrolledCourse, refreshedPage22)
+                    } else {
+                        REGISTRAR_DEFAULT_COHORTS
+                    }
+                    val display = entity?.let { toDisplayModel(it, sheet) }
+                    val (resolvedScore, resolvedLabel) = resolveMatchingStudentScore(sheet)
                     localControls.update {
-                        val activeCohort = it.distributionSheet?.cohort?.takeIf { c ->
+                        val current = it.distributionSheet ?: return@update it
+                        if (current.courseCode != sheet.courseCode ||
+                            current.year != sheet.year ||
+                            current.semester != sheet.semester ||
+                            current.campus != sheet.campus
+                        ) {
+                            return@update it
+                        }
+                        val activeCohort = current.cohort.takeIf { c ->
                             updatedCohorts.any { opt -> opt.id == c.id }
                         } ?: updatedCohorts.firstOrNull() ?: DistributionCohortOption.ALL
                         it.copy(
-                            distributionSheet = it.distributionSheet?.copy(
+                            distributionSheet = current.copy(
                                 availableCohorts = updatedCohorts,
                                 cohort = activeCohort,
                                 isLoading = false,
@@ -709,9 +1516,18 @@ class Bgu4uViewModel(
         }
     }
 
-    private fun discoverPage22SittingsInBackground(course: Bgu4uCourseCardModel) {
+    private fun discoverPage22SittingsInBackground(
+        course: Bgu4uCourseCardModel,
+        campus: BguCampus,
+    ) {
         sittingsDiscoveryJob?.cancel()
-        if (bgu4uRepository.getCachedPage22Sittings(course.entity.courseCode, course.entity.year, course.entity.semester) != null) {
+        if (bgu4uRepository.getCachedPage22Sittings(
+                courseCode = course.entity.courseCode,
+                year = course.entity.year,
+                semester = course.entity.semester,
+                institution = campus.institutionCode,
+            ) != null
+        ) {
             return
         }
         sittingsDiscoveryJob = viewModelScope.launch {
@@ -719,13 +1535,19 @@ class Bgu4uViewModel(
                 courseCode = course.entity.courseCode,
                 year = course.entity.year,
                 semester = course.entity.semester,
+                institution = campus.institutionCode,
             ).onSuccess { rows ->
                 if (rows.isEmpty()) return@onSuccess
                 val updatedCohorts = buildAvailableCohorts(course, rows)
                 localControls.update { ctrl ->
                     val current = ctrl.distributionSheet
-                    if (current != null && current.course.entity.id == course.entity.id) {
-                        val (score, label) = resolveMatchingStudentScore(course, current)
+                    if (current != null &&
+                        current.enrolledCourse?.entity?.id == course.entity.id &&
+                        current.year == course.entity.year &&
+                        current.semester == course.entity.semester &&
+                        current.campus == campus
+                    ) {
+                        val (score, label) = resolveMatchingStudentScore(current)
                         ctrl.copy(
                             distributionSheet = current.copy(
                                 availableCohorts = updatedCohorts,
@@ -741,6 +1563,40 @@ class Bgu4uViewModel(
         }
     }
 
+    private fun findEnrolledCoursesForCodesOnCampus(
+        courseCodes: Collection<String>,
+        campus: BguCampus,
+    ): List<Bgu4uCourseCardModel> {
+        val studentCampus = latestDetectedStudentCampus
+        if (studentCampus != null && campus != studentCampus) return emptyList()
+        val codeSet = courseCodes.toSet()
+        return latestCardModels.filter {
+            it.entity.courseCode in codeSet && it.entity.year > 0 && it.entity.semester > 0
+        }
+    }
+
+    private fun mergeTermsWithEnrolled(
+        catalogTerms: List<BguCatalogTerm>,
+        enrolledCourses: List<Bgu4uCourseCardModel>,
+    ): List<BguCatalogTerm> {
+        val merged = LinkedHashSet<BguCatalogTerm>(catalogTerms.size + enrolledCourses.size)
+        merged.addAll(catalogTerms)
+        for (c in enrolledCourses) {
+            if (c.entity.year > 0 && c.entity.semester > 0) {
+                merged.add(BguCatalogTerm(c.entity.year, c.entity.semester))
+            }
+        }
+        return merged.sortedDescending()
+    }
+
+    private fun currentLikelyPublishedTerm(): BguCatalogTerm {
+        val today = LocalDate.now(ZoneId.of("Asia/Jerusalem"))
+        return BguCourseCatalogRules.latestLikelyPublishedTerm(
+            calendarYear = today.year,
+            calendarMonth1To12 = today.monthValue,
+        )
+    }
+
     private fun buildAvailableCohorts(
         course: Bgu4uCourseCardModel,
         page22Rows: List<ParsedPage22ExamRow>,
@@ -753,7 +1609,6 @@ class Bgu4uViewModel(
 
     private fun toDisplayModel(
         entity: Bgu4uGradeDistributionEntity,
-        course: Bgu4uCourseCardModel,
         sheet: DistributionSheetUiState,
     ): Bgu4uDistributionDisplay {
         val kind = runCatching { DistributionKind.valueOf(entity.kind) }
@@ -763,7 +1618,7 @@ class Bgu4uViewModel(
         val buckets = Bgu4uRules.decodeBuckets(entity.bucketsJson)
         val passRate = Bgu4uRules.computePassRatePercent(buckets, entity.totalExaminees)
 
-        val (studentScore, scoreLabel) = resolveMatchingStudentScore(course, sheet)
+        val (studentScore, scoreLabel) = resolveMatchingStudentScore(sheet)
         val position = Bgu4uRules.computeStudentPosition(
             score = studentScore,
             buckets = buckets,
@@ -789,9 +1644,9 @@ class Bgu4uViewModel(
     }
 
     private fun resolveMatchingStudentScore(
-        course: Bgu4uCourseCardModel,
         sheet: DistributionSheetUiState,
     ): Pair<Double?, String?> {
+        val course = sheet.enrolledCourse ?: return null to null
         val cohort = sheet.cohort
         return when (sheet.effectiveGradeType) {
             DistributionGradeType.FINAL -> when (cohort.sittingType) {
@@ -836,6 +1691,7 @@ class Bgu4uViewModel(
                     semester = course.entity.semester,
                     sittingType = sittingType,
                     midtermNumber = cohort.midtermNumber,
+                    institution = sheet.campus.institutionCode,
                 )
                 val label = when (sittingType) {
                     Bgu4uSittingType.MIDTERM -> cohort.label
@@ -845,6 +1701,12 @@ class Bgu4uViewModel(
             }
         }
     }
+
+    private data class CampusPrefsSnapshot(
+        val activeSearchCampus: BguCampus,
+        val detectedStudentCampus: BguCampus?,
+        val recents: List<String>,
+    )
 
     private data class Bgu4uDataSnapshot(
         val hasId: Boolean,
@@ -859,6 +1721,8 @@ class Bgu4uViewModel(
         private val bgu4uRepository: Bgu4uRepository,
         private val moodleRepository: MoodleRepository,
         private val gezerRepository: GezerRepository,
+        private val settingsRepository: SettingsRepository,
+        private val catalogRepository: BguCourseCatalogRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -867,11 +1731,59 @@ class Bgu4uViewModel(
                 bgu4uRepository = bgu4uRepository,
                 moodleRepository = moodleRepository,
                 gezerRepository = gezerRepository,
+                settingsRepository = settingsRepository,
+                catalogRepository = catalogRepository,
             ) as T
         }
     }
 
     companion object {
         private const val STALE_SYNC_MS = 15 * 60 * 1_000L
+        private const val MIN_PICKER_YEAR = 1998
+        private const val MULTI_YEAR_MAX_TERMS = 5
+        private const val MULTI_YEAR_PACING_MS = 150L
+        private val REGISTRAR_DEFAULT_COHORTS = listOf(
+            DistributionCohortOption.ALL,
+            DistributionCohortOption.MOED_A,
+            DistributionCohortOption.MOED_B,
+        )
+
+        /**
+         * Resolves the active cohort & grade type when switching semesters inside
+         * [GradeDistributionSheet]:
+         * - Switching to a non-enrolled historical term uses Registrar `FINAL` (`ALL` if the
+         *   previous cohort was a midterm or not present in Registrar defaults).
+         * - Returning to an enrolled ongoing (`PENDING`) sitting (e.g. a course with only `בוחן 1`
+         *   graded so far) restores its active sitting via [Bgu4uRules.resolveInitialCohort] and
+         *   switches to `EXAM` instead of getting stuck on unavailable `ALL`/`FINAL`.
+         */
+        internal fun resolveCohortAndGradeTypeForTermSwitch(
+            enrolledForTerm: Bgu4uCourseCardModel?,
+            cohorts: List<DistributionCohortOption>,
+            previousCohort: DistributionCohortOption,
+            previousGradeType: DistributionGradeType,
+        ): Pair<DistributionCohortOption, DistributionGradeType> {
+            if (enrolledForTerm == null) {
+                val nextCohort = previousCohort.takeIf { prev -> cohorts.any { it.id == prev.id } }
+                    ?: cohorts.firstOrNull()
+                    ?: DistributionCohortOption.ALL
+                return nextCohort to DistributionGradeType.FINAL
+            }
+
+            val nextCohort = when {
+                enrolledForTerm.status == Bgu4uGradeStatus.PENDING ->
+                    Bgu4uRules.resolveInitialCohort(enrolledForTerm.status, cohorts)
+                cohorts.any { it.id == previousCohort.id } -> previousCohort
+                else -> Bgu4uRules.resolveInitialCohort(enrolledForTerm.status, cohorts)
+            }
+            val nextGradeType = when {
+                nextCohort.isAll -> DistributionGradeType.FINAL
+                nextCohort.isMidterm -> DistributionGradeType.EXAM
+                enrolledForTerm.status == Bgu4uGradeStatus.PENDING -> DistributionGradeType.EXAM
+                previousCohort.isMidterm -> DistributionGradeType.FINAL
+                else -> previousGradeType
+            }
+            return nextCohort to nextGradeType
+        }
     }
 }
