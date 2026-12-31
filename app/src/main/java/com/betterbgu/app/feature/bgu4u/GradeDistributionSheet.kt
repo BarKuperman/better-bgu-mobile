@@ -176,15 +176,16 @@ fun GradeDistributionSheet(
                                     modifier = Modifier.padding(end = 6.dp),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         Text(
-                                            text = "הציון שלך",
+                                            text = "שלך",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = tone.content.copy(alpha = 0.85f),
                                             maxLines = 1,
+                                            softWrap = false,
                                         )
                                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                             Text(
@@ -193,6 +194,7 @@ fun GradeDistributionSheet(
                                                 fontWeight = FontWeight.Bold,
                                                 color = tone.content,
                                                 maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
@@ -263,6 +265,7 @@ fun GradeDistributionSheet(
                                                 label = option.label,
                                                 selected = state.cohort.id == option.id,
                                                 useTertiary = option.isMidterm,
+                                                compactHorizontalPadding = true,
                                                 onClick = { onSelectCohort(option) },
                                                 modifier = Modifier.weight(1f),
                                             )
@@ -281,6 +284,7 @@ fun GradeDistributionSheet(
                                                 label = option.label,
                                                 selected = state.cohort.id == option.id,
                                                 useTertiary = option.isMidterm,
+                                                compactHorizontalPadding = false,
                                                 onClick = { onSelectCohort(option) },
                                             )
                                         }
@@ -294,7 +298,7 @@ fun GradeDistributionSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 GradeTypePill(
-                                    label = "ציון סופי בקורס",
+                                    label = "ציון סופי",
                                     selected = !isExamIntent,
                                     enabled = !finalDisabled,
                                     useTertiary = false,
@@ -302,7 +306,7 @@ fun GradeDistributionSheet(
                                     modifier = Modifier.weight(1f),
                                 )
                                 GradeTypePill(
-                                    label = if (examDisabled) "ציון בחינה (בחר מועד)" else "ציון בחינה / עבודה",
+                                    label = "ציון בחינה",
                                     selected = isExamIntent,
                                     enabled = !examDisabled,
                                     useTertiary = true,
@@ -675,7 +679,7 @@ private fun CompactSourceStrip(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = content,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -863,6 +867,7 @@ private fun CohortSegment(
     label: String,
     selected: Boolean,
     useTertiary: Boolean = false,
+    compactHorizontalPadding: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -892,7 +897,9 @@ private fun CohortSegment(
                 color = if (selected) selectedFg else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 10.dp),
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = if (compactHorizontalPadding) 6.dp else 12.dp),
             )
         }
     }
@@ -934,6 +941,7 @@ private fun GradeTypePill(
                 color = fg,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )

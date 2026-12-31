@@ -56,7 +56,7 @@ data class DistributionCohortOption(
     val supportsExamGrade: Boolean get() = !isAll
 
     companion object {
-        val ALL = DistributionCohortOption("ALL", "כלל הנבחנים", null)
+        val ALL = DistributionCohortOption("ALL", "כללי", null)
         val MOED_A = DistributionCohortOption("MOED_A", "מועד א'", Bgu4uSittingType.MOED_A)
         val MOED_B = DistributionCohortOption("MOED_B", "מועד ב'", Bgu4uSittingType.MOED_B)
         val MOED_C = DistributionCohortOption("MOED_C", "מועד ג'", Bgu4uSittingType.MOED_C)
