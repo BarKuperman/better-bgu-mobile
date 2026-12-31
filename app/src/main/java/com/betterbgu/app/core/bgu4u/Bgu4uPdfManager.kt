@@ -104,8 +104,6 @@ class Bgu4uPdfManager(
     suspend fun saveAndShareDistributionPng(
         activityContext: Context,
         pngBytes: ByteArray,
-        title: String,
-        caption: String,
     ) {
         val pngFile = withContext(Dispatchers.IO) {
             writeAtomically("distribution_share.png", pngBytes)
@@ -119,12 +117,10 @@ class Bgu4uPdfManager(
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = MIME_PNG
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, title)
-                putExtra(Intent.EXTRA_TEXT, caption)
-                clipData = ClipData.newRawUri(title, uri)
+                clipData = ClipData.newRawUri(null, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(shareIntent, title).apply {
+            val chooser = Intent.createChooser(shareIntent, null).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             activityContext.startActivity(chooser)

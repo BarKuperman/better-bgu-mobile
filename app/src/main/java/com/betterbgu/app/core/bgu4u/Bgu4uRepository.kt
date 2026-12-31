@@ -504,21 +504,9 @@ class Bgu4uRepository(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val pngBytes = Bgu4uDistributionShareRenderer.renderPngBytes(payload)
-            val caption = Bgu4uRules.buildDistributionShareCaption(
-                courseTitle = payload.courseTitle,
-                courseCode = payload.courseCode,
-                semesterLabel = payload.semesterLabel,
-                displayTitle = payload.displayTitle,
-                mean = payload.mean,
-                stdDev = payload.stdDev,
-                totalExaminees = payload.totalExaminees,
-                passRatePercent = payload.passRatePercent,
-            )
             pdfManager.saveAndShareDistributionPng(
                 activityContext = activityContext,
                 pngBytes = pngBytes,
-                title = "${payload.courseTitle} — ${payload.displayTitle}",
-                caption = caption,
             )
         }
     }

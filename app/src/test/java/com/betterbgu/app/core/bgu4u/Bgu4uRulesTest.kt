@@ -224,6 +224,31 @@ class Bgu4uRulesTest {
         assertEquals(listOf("ALL", "MOED_A", "MOED_B"), noSpuriousMoedC.map { it.id })
     }
 
+    @Test
+    fun formatShareBannerText_removesLecturerAttributionAndKeepsRest() {
+        assertEquals(
+            "ציון בחינה/עבודה · מועד א' · התפלגות בחינה",
+            Bgu4uRules.formatShareBannerText(
+                displayTitle = "ציון בחינה/עבודה · מועד א'",
+                sourceSubtitle = "כפי שדווח ע\"י המרצה · התפלגות בחינה",
+            ),
+        )
+        assertEquals(
+            "ציון בחינה · בוחן 1 · התפלגות בוחן",
+            Bgu4uRules.formatShareBannerText(
+                displayTitle = "ציון בחינה · בוחן 1",
+                sourceSubtitle = "כפי שדווח ע\"י המרצה · התפלגות בוחן",
+            ),
+        )
+        assertEquals(
+            "ציון סופי · כלל הנבחנים · מנהל תלמידים · דוח רשמי (PDF)",
+            Bgu4uRules.formatShareBannerText(
+                displayTitle = "ציון סופי · כלל הנבחנים",
+                sourceSubtitle = "מנהל תלמידים · דוח רשמי (PDF)",
+            ),
+        )
+    }
+
     private fun sampleGezerExam(
         courseNumber: String,
         semesterTitle: String,

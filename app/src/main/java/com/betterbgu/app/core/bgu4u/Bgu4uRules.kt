@@ -668,6 +668,27 @@ object Bgu4uRules {
     }
 
     /**
+     * Formats the banner line drawn on the shared distribution PNG card, removing the verbose
+     * lecturer attribution (`כפי שדווח ע"י המרצה`) while keeping all other scope/source details.
+     */
+    fun formatShareBannerText(displayTitle: String, sourceSubtitle: String): String {
+        val cleanedSubtitle = sourceSubtitle
+            .split("·")
+            .map { it.trim() }
+            .filter { part ->
+                part.isNotEmpty() &&
+                    !part.contains("כפי שדווח ע\"י המרצה") &&
+                    !part.contains("כפי שדווח על ידי המרצה")
+            }
+            .joinToString(" · ")
+        return if (cleanedSubtitle.isNotEmpty()) {
+            "$displayTitle · $cleanedSubtitle"
+        } else {
+            displayTitle
+        }
+    }
+
+    /**
      * Pure-JVM helper building a privacy-safe Hebrew share caption for a grade distribution
      * (never includes personal student grade or student PII).
      */

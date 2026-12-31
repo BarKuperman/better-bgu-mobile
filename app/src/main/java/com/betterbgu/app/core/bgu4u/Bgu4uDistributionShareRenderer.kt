@@ -114,7 +114,7 @@ object Bgu4uDistributionShareRenderer {
         }
         drawRtlText(
             canvas = canvas,
-            text = "${payload.displayTitle} · ${payload.sourceSubtitle}",
+            text = Bgu4uRules.formatShareBannerText(payload.displayTitle, payload.sourceSubtitle),
             paint = bannerTextPaint,
             left = pad + 24f,
             top = y + 20f,
