@@ -69,6 +69,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -182,8 +183,9 @@ fun ExamsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val bgu4uListState = rememberLazyListState()
+    val upcomingListState = rememberLazyListState()
     val gezerListState = rememberLazyListState()
+    val bgu4uListState = rememberLazyListState()
     var showExportCalendarSheet by rememberSaveable { mutableStateOf(false) }
     var showTranscriptExportSheet by rememberSaveable { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -385,7 +387,8 @@ fun ExamsScreen(
                                 uiState = uiState,
                                 gridColumns = gridColumns,
                                 useCompactSummary = useCompactSummary,
-                                listState = gezerListState,
+                                upcomingListState = upcomingListState,
+                                gezerListState = gezerListState,
                                 onScrollHandled = viewModel::consumeScrollToExam,
                                 onHighlightFinished = viewModel::clearExamHighlight,
                                 onDismissError = viewModel::dismissError,
@@ -613,7 +616,8 @@ private fun ExamsRtlTabListContent(
     uiState: ExamsUiState,
     gridColumns: Int,
     useCompactSummary: Boolean,
-    listState: LazyListState,
+    upcomingListState: LazyListState,
+    gezerListState: LazyListState,
     onScrollHandled: () -> Unit,
     onHighlightFinished: () -> Unit,
     onDismissError: () -> Unit,
@@ -627,6 +631,7 @@ private fun ExamsRtlTabListContent(
     onRefresh: () -> Unit,
 ) {
     val horizontalPadding = if (gridColumns > 1) 24.dp else 16.dp
+    val activeListState = if (uiState.selectedTab == ExamsTab.UPCOMING) upcomingListState else gezerListState
 
     val semesterSections = remember(uiState.gradeCourseGroups) {
         val sections = mutableListOf<Pair<String, MutableList<CourseGradeCardModel>>>()
@@ -639,6 +644,16 @@ private fun ExamsRtlTabListContent(
             }
         }
         sections
+    }
+
+    // Keep Upcoming anchored at the earliest month (index 0) when the top month changes
+    // (e.g. initial load, sync prepending an earlier month, or changing moed filters) so
+    // Compose's item-key anchoring never lands the list scrolled down on a later month.
+    val firstUpcomingMonthKey = uiState.upcomingMonthGroups.firstOrNull()?.monthLabel
+    LaunchedEffect(firstUpcomingMonthKey, uiState.selectedUpcomingMoeds) {
+        if (firstUpcomingMonthKey != null) {
+            upcomingListState.scrollToItem(0)
+        }
     }
 
     LaunchedEffect(uiState.scrollToExamId, uiState.selectedTab, semesterSections, gridColumns) {
@@ -672,7 +687,7 @@ private fun ExamsRtlTabListContent(
             if (foundIdx != null) break
         }
         if (foundIdx != null) {
-            listState.animateScrollToItem(foundIdx)
+            gezerListState.animateScrollToItem(foundIdx)
         }
         onScrollHandled()
     }
@@ -684,12 +699,13 @@ private fun ExamsRtlTabListContent(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    key(uiState.selectedTab) {
+        LazyColumn(
+            state = activeListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         uiState.error?.let { err ->
             item(key = "gezer_error") {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -894,6 +910,7 @@ private fun ExamsRtlTabListContent(
         item(key = "bottom_spacer") {
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
     }
 }
 
