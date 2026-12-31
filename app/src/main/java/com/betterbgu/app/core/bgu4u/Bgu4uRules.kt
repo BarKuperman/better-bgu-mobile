@@ -6,6 +6,7 @@ import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
 import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
 import com.betterbgu.app.core.network.bgu4u.Bgu4uParsers
+import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -36,6 +37,18 @@ enum class DistributionKind(
         badgeHe = "ציון סופי",
         isExamGrade = false,
     ),
+    FINAL_MOED_C(
+        displayTitleHe = "ציון סופי · מועד ג'",
+        sourceSubtitleHe = "מנהל תלמידים · דוח רשמי (PDF)",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
+    FINAL_MOED_D(
+        displayTitleHe = "ציון סופי · מועד ד'",
+        sourceSubtitleHe = "מנהל תלמידים · דוח רשמי (PDF)",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
     EXAM_MOED_A(
         displayTitleHe = "ציון בחינה/עבודה · מועד א'",
         sourceSubtitleHe = "כפי שדווח ע\"י המרצה · התפלגות בחינה",
@@ -48,6 +61,24 @@ enum class DistributionKind(
         badgeHe = "ציון בחינה",
         isExamGrade = true,
     ),
+    EXAM_MOED_C(
+        displayTitleHe = "ציון בחינה/עבודה · מועד ג'",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · התפלגות בחינה",
+        badgeHe = "ציון בחינה",
+        isExamGrade = true,
+    ),
+    EXAM_MOED_D(
+        displayTitleHe = "ציון בחינה/עבודה · מועד ד'",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · התפלגות בחינה",
+        badgeHe = "ציון בחינה",
+        isExamGrade = true,
+    ),
+    EXAM_MIDTERM(
+        displayTitleHe = "ציון בחינה · בוחן",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · התפלגות בוחן",
+        badgeHe = "בוחן",
+        isExamGrade = true,
+    ),
     LECTURER_FINAL_MOED_A(
         displayTitleHe = "ציון סופי · מועד א' (מרצה)",
         sourceSubtitleHe = "כפי שדווח ע\"י המרצה · ציונים סופיים",
@@ -56,6 +87,18 @@ enum class DistributionKind(
     ),
     LECTURER_FINAL_MOED_B(
         displayTitleHe = "ציון סופי · מועד ב' (מרצה)",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · ציונים סופיים",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
+    LECTURER_FINAL_MOED_C(
+        displayTitleHe = "ציון סופי · מועד ג' (מרצה)",
+        sourceSubtitleHe = "כפי שדווח ע\"י המרצה · ציונים סופיים",
+        badgeHe = "ציון סופי",
+        isExamGrade = false,
+    ),
+    LECTURER_FINAL_MOED_D(
+        displayTitleHe = "ציון סופי · מועד ד' (מרצה)",
         sourceSubtitleHe = "כפי שדווח ע\"י המרצה · ציונים סופיים",
         badgeHe = "ציון סופי",
         isExamGrade = false,
@@ -129,7 +172,87 @@ object Bgu4uRules {
         year: Int,
         semester: Int,
         kind: DistributionKind,
-    ): String = "${courseCode.trim()}_${year}_${semester}_${kind.name}"
+        qualifier: String? = null,
+    ): String {
+        val base = "${courseCode.trim()}_${year}_${semester}_${kind.name}"
+        return if (qualifier.isNullOrBlank()) base else "${base}_${qualifier.trim()}"
+    }
+
+    private val gezerYearRegex = Regex("""תש([פצ])["'״׳]{0,2}([א-ט])?""")
+
+    /**
+     * Parses a Gezer semester header such as `שנה"ל תשפ''ו סמסטר ב'` or `שנה"ל תשפ''ה סמסטר קיץ`
+     * into `(gregorianAcademicYear, semesterNumber)` matching BGU4U transcript coordinates.
+     */
+    fun parseGezerSemesterTitle(semesterTitle: String): Pair<Int, Int>? {
+        val yearMatch = gezerYearRegex.find(semesterTitle) ?: return null
+        val tens = when (yearMatch.groupValues[1]) {
+            "פ" -> 80
+            "צ" -> 90
+            else -> return null
+        }
+        val onesChar = yearMatch.groupValues[2]
+        val ones = when (onesChar) {
+            "" -> 0
+            "א" -> 1
+            "ב" -> 2
+            "ג" -> 3
+            "ד" -> 4
+            "ה" -> 5
+            "ו" -> 6
+            "ז" -> 7
+            "ח" -> 8
+            "ט" -> 9
+            else -> return null
+        }
+        val hebrewYear = 5700 + tens + ones
+        val gregorianYear = hebrewYear - 3760
+
+        val semester = when {
+            semesterTitle.contains("קיץ") -> 3
+            semesterTitle.contains("סמסטר ב") -> 2
+            semesterTitle.contains("סמסטר א") -> 1
+            else -> return null
+        }
+        return gregorianYear to semester
+    }
+
+    /**
+     * Matches Gezer exam records to a specific BGU4U course record by 8-digit course number AND
+     * `(year, semester)` when available, preventing retakes across different semesters from colliding.
+     */
+    fun matchGezerExamsForCourse(
+        record: Bgu4uCourseRecordEntity,
+        allGezerExams: List<ExamRecordEntity>,
+    ): List<ExamRecordEntity> {
+        val byCourse = allGezerExams.filter { it.courseNumber.trim() == record.courseNumber8 }
+        if (byCourse.isEmpty() || record.year <= 0 || record.semester <= 0) return byCourse
+
+        val parsedPairs = byCourse.map { it to parseGezerSemesterTitle(it.semesterTitle) }
+        if (parsedPairs.none { it.second != null }) return byCourse
+
+        return parsedPairs
+            .filter { it.second == (record.year to record.semester) }
+            .map { it.first }
+    }
+
+    /**
+     * Finds the Gezer exam row matching a specific sitting type (and optional midterm number),
+     * using strict sitting classification so `בוחן` never collides with Moed B.
+     */
+    fun findMatchingGezerExam(
+        gezerExams: List<ExamRecordEntity>,
+        sittingType: Bgu4uSittingType,
+        midtermNumber: Int? = null,
+    ): ExamRecordEntity? {
+        return gezerExams.firstOrNull { exam ->
+            val classified = Bgu4uParsers.classifySittingLabel(exam.moed)
+            classified.type == sittingType &&
+                (sittingType != Bgu4uSittingType.MIDTERM ||
+                    midtermNumber == null ||
+                    classified.midtermNumber == midtermNumber)
+        }
+    }
 
     fun matchMoodleCourse(courseNumber8: String, moodleCourses: List<CourseEntity>): CourseEntity? {
         if (courseNumber8.length != 8) return null

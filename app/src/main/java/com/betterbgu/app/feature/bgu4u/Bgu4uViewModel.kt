@@ -24,8 +24,11 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uAuthException
 import com.betterbgu.app.core.network.bgu4u.Bgu4uDistributionTerm
 import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
 import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
+import com.betterbgu.app.core.network.bgu4u.Bgu4uParsers
+import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.Bgu4uTranscriptReport
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
+import com.betterbgu.app.core.network.bgu4u.ParsedPage22ExamRow
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
 import com.betterbgu.app.ui.theme.AppSnackbarEvent
@@ -38,10 +41,35 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class DistributionCohort {
-    ALL,
-    MOED_A,
-    MOED_B,
+data class DistributionCohortOption(
+    val id: String,
+    val label: String,
+    val sittingType: Bgu4uSittingType?,
+    val midtermNumber: Int? = null,
+) {
+    val isAll: Boolean get() = sittingType == null
+    val isMidterm: Boolean get() = sittingType == Bgu4uSittingType.MIDTERM
+    val supportsFinalGrade: Boolean get() = !isMidterm
+    val supportsExamGrade: Boolean get() = !isAll
+
+    companion object {
+        val ALL = DistributionCohortOption("ALL", "כלל הנבחנים", null)
+        val MOED_A = DistributionCohortOption("MOED_A", "מועד א'", Bgu4uSittingType.MOED_A)
+        val MOED_B = DistributionCohortOption("MOED_B", "מועד ב'", Bgu4uSittingType.MOED_B)
+        val MOED_C = DistributionCohortOption("MOED_C", "מועד ג'", Bgu4uSittingType.MOED_C)
+        val MOED_D = DistributionCohortOption("MOED_D", "מועד ד'", Bgu4uSittingType.MOED_D)
+
+        fun midterm(number: Int?, label: String? = null): DistributionCohortOption {
+            val resolvedLabel = label?.takeIf { it.isNotBlank() }
+                ?: if (number != null) "בוחן $number" else "בוחן"
+            return DistributionCohortOption(
+                id = "MIDTERM_${number ?: 0}",
+                label = resolvedLabel,
+                sittingType = Bgu4uSittingType.MIDTERM,
+                midtermNumber = number,
+            )
+        }
+    }
 }
 
 enum class DistributionGradeType {
@@ -60,12 +88,17 @@ data class Bgu4uCourseCardModel(
 ) {
     val canShowDistribution: Boolean
         get() = entity.year > 0 && entity.semester > 0 &&
-            (status == Bgu4uGradeStatus.GRADED || status == Bgu4uGradeStatus.FAILED || moedGrades.isNotEmpty())
+            (status == Bgu4uGradeStatus.GRADED ||
+                status == Bgu4uGradeStatus.FAILED ||
+                moedGrades.isNotEmpty() ||
+                matchedGezerExams.any { it.examGradeValue != null || it.finalGradeValue != null })
 }
 
 data class Bgu4uDistributionDisplay(
     val kind: DistributionKind,
     val source: DistributionSource,
+    val displayTitle: String,
+    val sourceSubtitle: String,
     val buckets: List<GradeDistributionBucket>,
     val totalExaminees: Int,
     val mean: Double?,
@@ -79,7 +112,12 @@ data class Bgu4uDistributionDisplay(
 
 data class DistributionSheetUiState(
     val course: Bgu4uCourseCardModel,
-    val cohort: DistributionCohort = DistributionCohort.ALL,
+    val availableCohorts: List<DistributionCohortOption> = listOf(
+        DistributionCohortOption.ALL,
+        DistributionCohortOption.MOED_A,
+        DistributionCohortOption.MOED_B,
+    ),
+    val cohort: DistributionCohortOption = DistributionCohortOption.ALL,
     val gradeType: DistributionGradeType = DistributionGradeType.FINAL,
     val isLoading: Boolean = false,
     val isOpeningPdf: Boolean = false,
@@ -90,13 +128,20 @@ data class DistributionSheetUiState(
     val errorMessage: String? = null,
 ) {
     val effectiveGradeType: DistributionGradeType
-        get() = if (cohort == DistributionCohort.ALL) DistributionGradeType.FINAL else gradeType
+        get() = when {
+            cohort.isAll -> DistributionGradeType.FINAL
+            cohort.isMidterm -> DistributionGradeType.EXAM
+            else -> gradeType
+        }
 
-    val activeTerm: Bgu4uDistributionTerm
-        get() = when (cohort) {
-            DistributionCohort.ALL -> Bgu4uDistributionTerm.ALL
-            DistributionCohort.MOED_A -> Bgu4uDistributionTerm.MOED_A
-            DistributionCohort.MOED_B -> Bgu4uDistributionTerm.MOED_B
+    val activeTerm: Bgu4uDistributionTerm?
+        get() = when (cohort.sittingType) {
+            null -> Bgu4uDistributionTerm.ALL
+            Bgu4uSittingType.MOED_A -> Bgu4uDistributionTerm.MOED_A
+            Bgu4uSittingType.MOED_B -> Bgu4uDistributionTerm.MOED_B
+            Bgu4uSittingType.MOED_C -> Bgu4uDistributionTerm.MOED_C
+            Bgu4uSittingType.MOED_D -> Bgu4uDistributionTerm.MOED_D
+            Bgu4uSittingType.MIDTERM, Bgu4uSittingType.OTHER -> null
         }
 }
 
@@ -138,6 +183,7 @@ class Bgu4uViewModel(
     private val localControls = MutableStateFlow(Bgu4uLocalControls())
     private var syncJob: Job? = null
     private var distributionJob: Job? = null
+    private var sittingsDiscoveryJob: Job? = null
     private var hasAutoSyncedThisSession = false
 
     private val dataFlow = combine(
@@ -160,11 +206,9 @@ class Bgu4uViewModel(
         dataFlow,
         localControls,
     ) { data, controls ->
-        val gezerByCourse8 = data.gezerExams.groupBy { it.courseNumber.trim() }
-
         val cardModels = data.bguCourses.map { record ->
             val matchedMoodle = Bgu4uRules.matchMoodleCourse(record.courseNumber8, data.moodleCourses)
-            val matchedGezer = gezerByCourse8[record.courseNumber8].orEmpty()
+            val matchedGezer = Bgu4uRules.matchGezerExamsForCourse(record, data.gezerExams)
             val status = runCatching { Bgu4uGradeStatus.valueOf(record.gradeStatus) }
                 .getOrDefault(Bgu4uGradeStatus.PENDING)
             Bgu4uCourseCardModel(
@@ -250,6 +294,7 @@ class Bgu4uViewModel(
         hasAutoSyncedThisSession = false
         syncJob?.cancel()
         distributionJob?.cancel()
+        sittingsDiscoveryJob?.cancel()
         localControls.value = Bgu4uLocalControls()
     }
 
@@ -296,10 +341,23 @@ class Bgu4uViewModel(
 
     fun openDistribution(course: Bgu4uCourseCardModel) {
         if (!course.canShowDistribution) return
+        val cachedPage22 = bgu4uRepository.getCachedPage22Sittings(
+            courseCode = course.entity.courseCode,
+            year = course.entity.year,
+            semester = course.entity.semester,
+        ).orEmpty()
+        val cohorts = buildAvailableCohorts(course, cachedPage22)
+        val initialCohort = if (course.status == Bgu4uGradeStatus.PENDING) {
+            cohorts.firstOrNull { it.isMidterm } ?: DistributionCohortOption.ALL
+        } else {
+            DistributionCohortOption.ALL
+        }
+        val initialType = if (initialCohort.isMidterm) DistributionGradeType.EXAM else DistributionGradeType.FINAL
         val draft = DistributionSheetUiState(
             course = course,
-            cohort = DistributionCohort.ALL,
-            gradeType = DistributionGradeType.FINAL,
+            availableCohorts = cohorts,
+            cohort = initialCohort,
+            gradeType = initialType,
             isLoading = true,
         )
         val (score, scoreLabel) = resolveMatchingStudentScore(course, draft)
@@ -312,18 +370,27 @@ class Bgu4uViewModel(
             )
         }
         loadActiveDistribution(forceRefresh = false)
+        discoverPage22SittingsInBackground(course)
     }
 
     fun dismissDistribution() {
         distributionJob?.cancel()
+        sittingsDiscoveryJob?.cancel()
         localControls.update { it.copy(distributionSheet = null) }
     }
 
-    fun selectDistributionCohort(cohort: DistributionCohort) {
+    fun selectDistributionCohort(cohort: DistributionCohortOption) {
         val current = localControls.value.distributionSheet ?: return
-        if (current.cohort == cohort) return
+        if (current.cohort.id == cohort.id) return
+        val nextGradeType = when {
+            cohort.isAll -> DistributionGradeType.FINAL
+            cohort.isMidterm -> DistributionGradeType.EXAM
+            current.cohort.isMidterm -> DistributionGradeType.FINAL
+            else -> current.gradeType
+        }
         val next = current.copy(
             cohort = cohort,
+            gradeType = nextGradeType,
             isLoading = true,
             isUnavailable = false,
             errorMessage = null,
@@ -342,7 +409,7 @@ class Bgu4uViewModel(
 
     fun selectDistributionGradeType(gradeType: DistributionGradeType) {
         val current = localControls.value.distributionSheet ?: return
-        if (current.cohort == DistributionCohort.ALL || current.gradeType == gradeType) return
+        if (current.cohort.isAll || current.cohort.isMidterm || current.gradeType == gradeType) return
         val next = current.copy(
             gradeType = gradeType,
             isLoading = true,
@@ -370,6 +437,7 @@ class Bgu4uViewModel(
 
     fun openRegistrarDistributionPdf(activityContext: Context) {
         val sheet = localControls.value.distributionSheet ?: return
+        val term = sheet.activeTerm ?: return
         if (sheet.isOpeningPdf) return
         viewModelScope.launch {
             localControls.update {
@@ -380,7 +448,7 @@ class Bgu4uViewModel(
                 courseCode = sheet.course.entity.courseCode,
                 year = sheet.course.entity.year,
                 semester = sheet.course.entity.semester,
-                term = sheet.activeTerm,
+                term = term,
             )
             result.fold(
                 onSuccess = {
@@ -466,21 +534,24 @@ class Bgu4uViewModel(
             val course = sheet.course
             val result: Result<Bgu4uGradeDistributionEntity?> = when (sheet.effectiveGradeType) {
                 DistributionGradeType.FINAL -> {
+                    val term = sheet.activeTerm ?: Bgu4uDistributionTerm.ALL
                     bgu4uRepository.fetchRegistrarDistribution(
                         courseCode = course.entity.courseCode,
                         year = course.entity.year,
                         semester = course.entity.semester,
-                        term = sheet.activeTerm,
+                        term = term,
                         forceRefresh = forceRefresh,
                     )
                 }
                 DistributionGradeType.EXAM -> {
-                    val moedNum = if (sheet.cohort == DistributionCohort.MOED_B) 2 else 1
+                    val sittingType = sheet.cohort.sittingType ?: Bgu4uSittingType.MOED_A
                     bgu4uRepository.fetchLecturerExamDistribution(
                         courseCode = course.entity.courseCode,
                         year = course.entity.year,
                         semester = course.entity.semester,
-                        moedNumber = moedNum,
+                        sittingType = sittingType,
+                        midtermNumber = sheet.cohort.midtermNumber,
+                        customLabelHe = sheet.cohort.label,
                         forceRefresh = forceRefresh,
                     )
                 }
@@ -488,11 +559,18 @@ class Bgu4uViewModel(
 
             result.fold(
                 onSuccess = { entity ->
+                    val refreshedPage22 = bgu4uRepository.getCachedPage22Sittings(
+                        courseCode = course.entity.courseCode,
+                        year = course.entity.year,
+                        semester = course.entity.semester,
+                    ).orEmpty()
+                    val updatedCohorts = buildAvailableCohorts(course, refreshedPage22)
                     val display = entity?.let { toDisplayModel(it, course, sheet) }
                     val (resolvedScore, resolvedLabel) = resolveMatchingStudentScore(course, sheet)
                     localControls.update {
                         it.copy(
                             distributionSheet = it.distributionSheet?.copy(
+                                availableCohorts = updatedCohorts,
                                 isLoading = false,
                                 distribution = display,
                                 previewStudentScore = resolvedScore,
@@ -524,6 +602,85 @@ class Bgu4uViewModel(
         }
     }
 
+    private fun discoverPage22SittingsInBackground(course: Bgu4uCourseCardModel) {
+        sittingsDiscoveryJob?.cancel()
+        if (bgu4uRepository.getCachedPage22Sittings(course.entity.courseCode, course.entity.year, course.entity.semester) != null) {
+            return
+        }
+        sittingsDiscoveryJob = viewModelScope.launch {
+            bgu4uRepository.fetchPage22Sittings(
+                courseCode = course.entity.courseCode,
+                year = course.entity.year,
+                semester = course.entity.semester,
+            ).onSuccess { rows ->
+                if (rows.isEmpty()) return@onSuccess
+                val updatedCohorts = buildAvailableCohorts(course, rows)
+                localControls.update { ctrl ->
+                    val current = ctrl.distributionSheet
+                    if (current != null && current.course.entity.id == course.entity.id) {
+                        val (score, label) = resolveMatchingStudentScore(course, current)
+                        ctrl.copy(
+                            distributionSheet = current.copy(
+                                availableCohorts = updatedCohorts,
+                                previewStudentScore = score,
+                                previewStudentScoreLabel = label,
+                            ),
+                        )
+                    } else {
+                        ctrl
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildAvailableCohorts(
+        course: Bgu4uCourseCardModel,
+        page22Rows: List<ParsedPage22ExamRow>,
+    ): List<DistributionCohortOption> {
+        val result = mutableListOf(
+            DistributionCohortOption.ALL,
+            DistributionCohortOption.MOED_A,
+            DistributionCohortOption.MOED_B,
+        )
+
+        val classifiedGezer = course.matchedGezerExams.map { Bgu4uParsers.classifySittingLabel(it.moed) }
+
+        val hasMoedC = course.moedGrades.any { it.moedNumber == 3 } ||
+            classifiedGezer.any { it.type == Bgu4uSittingType.MOED_C } ||
+            page22Rows.any { it.sittingType == Bgu4uSittingType.MOED_C }
+        if (hasMoedC) {
+            result.add(DistributionCohortOption.MOED_C)
+        }
+
+        val hasMoedD = course.moedGrades.any { it.moedNumber == 4 } ||
+            classifiedGezer.any { it.type == Bgu4uSittingType.MOED_D } ||
+            page22Rows.any { it.sittingType == Bgu4uSittingType.MOED_D }
+        if (hasMoedD) {
+            result.add(DistributionCohortOption.MOED_D)
+        }
+
+        val midterms = LinkedHashMap<Int, DistributionCohortOption>()
+        for (item in classifiedGezer) {
+            if (item.type == Bgu4uSittingType.MIDTERM) {
+                val key = item.midtermNumber ?: 0
+                midterms.putIfAbsent(key, DistributionCohortOption.midterm(item.midtermNumber, item.displayLabelHe))
+            }
+        }
+        for (row in page22Rows) {
+            if (row.sittingType == Bgu4uSittingType.MIDTERM) {
+                val key = row.midtermNumber ?: 0
+                val label = Bgu4uParsers.classifySittingLabel(row.moedLabel).displayLabelHe
+                midterms.putIfAbsent(key, DistributionCohortOption.midterm(row.midtermNumber, label))
+            }
+        }
+        midterms.entries
+            .sortedBy { it.key }
+            .forEach { result.add(it.value) }
+
+        return result
+    }
+
     private fun toDisplayModel(
         entity: Bgu4uGradeDistributionEntity,
         course: Bgu4uCourseCardModel,
@@ -547,6 +704,8 @@ class Bgu4uViewModel(
         return Bgu4uDistributionDisplay(
             kind = kind,
             source = source,
+            displayTitle = entity.displayTitle.ifBlank { kind.displayTitleHe },
+            sourceSubtitle = entity.sourceSubtitle.ifBlank { kind.sourceSubtitleHe },
             buckets = buckets,
             totalExaminees = entity.totalExaminees,
             mean = entity.mean,
@@ -563,32 +722,55 @@ class Bgu4uViewModel(
         course: Bgu4uCourseCardModel,
         sheet: DistributionSheetUiState,
     ): Pair<Double?, String?> {
+        val cohort = sheet.cohort
         return when (sheet.effectiveGradeType) {
-            DistributionGradeType.FINAL -> when (sheet.cohort) {
-                DistributionCohort.ALL -> course.entity.numericGrade?.toDouble() to "הציון הסופי שלך"
-                DistributionCohort.MOED_A -> {
+            DistributionGradeType.FINAL -> when (cohort.sittingType) {
+                null -> course.entity.numericGrade?.toDouble() to "הציון הסופי שלך"
+                Bgu4uSittingType.MOED_A -> {
+                    val gezerFinal = Bgu4uRules.findMatchingGezerExam(course.matchedGezerExams, Bgu4uSittingType.MOED_A)?.finalGradeValue
                     val moedA = course.moedGrades.firstOrNull { it.moedNumber == 1 }?.numericGrade?.toDouble()
+                        ?: gezerFinal
                         ?: course.entity.numericGrade?.toDouble()
                     moedA to "סופי (מועד א')"
                 }
-                DistributionCohort.MOED_B -> {
+                Bgu4uSittingType.MOED_B -> {
+                    val gezerFinal = Bgu4uRules.findMatchingGezerExam(course.matchedGezerExams, Bgu4uSittingType.MOED_B)?.finalGradeValue
                     val moedB = course.moedGrades.firstOrNull { it.moedNumber == 2 }?.numericGrade?.toDouble()
+                        ?: gezerFinal
                     moedB to "סופי (מועד ב')"
                 }
+                Bgu4uSittingType.MOED_C -> {
+                    val gezerFinal = Bgu4uRules.findMatchingGezerExam(course.matchedGezerExams, Bgu4uSittingType.MOED_C)?.finalGradeValue
+                    val moedC = course.moedGrades.firstOrNull { it.moedNumber == 3 }?.numericGrade?.toDouble()
+                        ?: gezerFinal
+                    moedC to "סופי (מועד ג')"
+                }
+                Bgu4uSittingType.MOED_D -> {
+                    val gezerFinal = Bgu4uRules.findMatchingGezerExam(course.matchedGezerExams, Bgu4uSittingType.MOED_D)?.finalGradeValue
+                    val moedD = course.moedGrades.firstOrNull { it.moedNumber == 4 }?.numericGrade?.toDouble()
+                        ?: gezerFinal
+                    moedD to "סופי (מועד ד')"
+                }
+                else -> null to null
             }
             DistributionGradeType.EXAM -> {
-                val moedNum = if (sheet.cohort == DistributionCohort.MOED_B) 2 else 1
-                val targetMoedMarker = if (moedNum == 2) "ב" else "א"
-                val gezerExam = course.matchedGezerExams.firstOrNull {
-                    it.moed.contains(targetMoedMarker) && it.examGradeValue != null
-                }
-                val page22Exam = bgu4uRepository.getCachedPage22ExamGrade(
+                val sittingType = cohort.sittingType ?: Bgu4uSittingType.MOED_A
+                val gezerExam = Bgu4uRules.findMatchingGezerExam(
+                    gezerExams = course.matchedGezerExams,
+                    sittingType = sittingType,
+                    midtermNumber = cohort.midtermNumber,
+                )
+                val page22Exam = bgu4uRepository.getCachedPage22SittingGrade(
                     courseCode = course.entity.courseCode,
                     year = course.entity.year,
                     semester = course.entity.semester,
-                    moedNumber = moedNum,
+                    sittingType = sittingType,
+                    midtermNumber = cohort.midtermNumber,
                 )
-                val label = if (moedNum == 2) "בחינה (מועד ב')" else "בחינה (מועד א')"
+                val label = when (sittingType) {
+                    Bgu4uSittingType.MIDTERM -> cohort.label
+                    else -> "בחינה (${cohort.label})"
+                }
                 (page22Exam ?: gezerExam?.examGradeValue) to label
             }
         }

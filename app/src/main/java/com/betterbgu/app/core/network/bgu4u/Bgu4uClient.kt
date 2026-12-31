@@ -31,6 +31,8 @@ enum class Bgu4uDistributionTerm(val gradeParam: Int, val hebrewLabel: String) {
     ALL(5, "כלל הנבחנים"),
     MOED_A(1, "מועד א'"),
     MOED_B(2, "מועד ב'"),
+    MOED_C(3, "מועד ג'"),
+    MOED_D(4, "מועד ד'"),
 }
 
 data class Bgu4uSessionBootstrap(

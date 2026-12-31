@@ -52,9 +52,27 @@ data class ParsedGeneratePdfForm(
     val fields: Map<String, String>,
 )
 
+enum class Bgu4uSittingType {
+    MOED_A,
+    MOED_B,
+    MOED_C,
+    MOED_D,
+    MIDTERM,
+    OTHER,
+}
+
+data class ClassifiedSitting(
+    val type: Bgu4uSittingType,
+    val moedNumber: Int?,
+    val midtermNumber: Int?,
+    val displayLabelHe: String,
+)
+
 data class ParsedPage22ExamRow(
     val moedLabel: String,
     val moedNumber: Int?,
+    val sittingType: Bgu4uSittingType = Bgu4uSittingType.OTHER,
+    val midtermNumber: Int? = null,
     val examDate: String?,
     val examGrade: Double?,
     val finalGrade: Double?,
@@ -120,6 +138,10 @@ object Bgu4uParsers {
     private val pKeyRegex = Regex("""p_key=([0-9A-Fa-f]{16,64})""")
     private val daEventRegex = Regex("""DAEvent['"]\s*,\s*\[\s*\[\s*['"]?(\d+)['"]?\s*,\s*['"]?([12])['"]?\s*]""")
     private val moedNumRegex = Regex("""(\d+)""")
+    private val moedALetterRegex = Regex("""(^|[\s(\-])א['"״׳]?([\s)\-]|$)""")
+    private val moedBLetterRegex = Regex("""(^|[\s(\-])ב['"״׳]?([\s)\-]|$)""")
+    private val moedCLetterRegex = Regex("""(^|[\s(\-])ג['"״׳]?([\s)\-]|$)""")
+    private val moedDLetterRegex = Regex("""(^|[\s(\-])ד['"״׳]?([\s)\-]|$)""")
     private val alertTextRegex = Regex("""alert\(\s*'([^']*)'\s*\)""")
     private val unicodeEscapeRegex = Regex("""\\u([0-9A-Fa-f]{4})""")
     private val page22LinkRegex = Regex("""((?:https?://[^"'\s<>]+)?(?:/apex/)?10g/r/f_kiosk1009/22\?[^"'\s<>]+)""")
@@ -330,6 +352,99 @@ object Bgu4uParsers {
         }
     }
 
+    /**
+     * Classifies a BGU4U Page 22 or Gezer sitting label (`1(א')`, `2(ב')`, `3(ג')`, `מיוחד`, `4(ד')`,
+     * `בוחן 1`, `בוחן 2`, `בוחן אמצע`, etc.). Checks midterm/quiz keywords FIRST so `בוחן` never
+     * falsely matches the letter `ב` (Moed B) or digits `1`/`2` as Moed A/B.
+     */
+    fun classifySittingLabel(rawLabel: String): ClassifiedSitting {
+        val trimmed = rawLabel.trim()
+        if (trimmed.isEmpty()) {
+            return ClassifiedSitting(Bgu4uSittingType.OTHER, null, null, "")
+        }
+
+        // 1. Midterms / Quizzes FIRST (avoid matching 'ב' inside 'בוחן' as Moed B!)
+        if (trimmed.contains("בוחן") ||
+            trimmed.contains("בחן") ||
+            trimmed.contains("אמצע") ||
+            trimmed.contains("midterm", ignoreCase = true) ||
+            trimmed.contains("quiz", ignoreCase = true)
+        ) {
+            val midNum = moedNumRegex.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: when {
+                    moedALetterRegex.containsMatchIn(trimmed) -> 1
+                    moedBLetterRegex.containsMatchIn(trimmed) -> 2
+                    moedCLetterRegex.containsMatchIn(trimmed) -> 3
+                    else -> null
+                }
+            val label = when {
+                midNum != null -> "בוחן $midNum"
+                trimmed.contains("אמצע") -> "בוחן אמצע"
+                else -> "בוחן"
+            }
+            return ClassifiedSitting(
+                type = Bgu4uSittingType.MIDTERM,
+                moedNumber = null,
+                midtermNumber = midNum,
+                displayLabelHe = label,
+            )
+        }
+
+        // 2. Moed C / Special (Gezer labels Moed 3 as "מיוחד")
+        val leadingNum = Regex("""^(\d+)""").find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val standaloneNum = Regex("""\b([1-4])\b""").find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val parsedMoedNum = leadingNum ?: standaloneNum
+
+        if (trimmed.contains("מיוחד") ||
+            moedCLetterRegex.containsMatchIn(trimmed) ||
+            parsedMoedNum == 3
+        ) {
+            return ClassifiedSitting(
+                type = Bgu4uSittingType.MOED_C,
+                moedNumber = 3,
+                midtermNumber = null,
+                displayLabelHe = "מועד ג'",
+            )
+        }
+
+        // 3. Moed D
+        if (moedDLetterRegex.containsMatchIn(trimmed) || parsedMoedNum == 4) {
+            return ClassifiedSitting(
+                type = Bgu4uSittingType.MOED_D,
+                moedNumber = 4,
+                midtermNumber = null,
+                displayLabelHe = "מועד ד'",
+            )
+        }
+
+        // 4. Moed A
+        if (moedALetterRegex.containsMatchIn(trimmed) || parsedMoedNum == 1) {
+            return ClassifiedSitting(
+                type = Bgu4uSittingType.MOED_A,
+                moedNumber = 1,
+                midtermNumber = null,
+                displayLabelHe = "מועד א'",
+            )
+        }
+
+        // 5. Moed B
+        if (moedBLetterRegex.containsMatchIn(trimmed) || parsedMoedNum == 2) {
+            return ClassifiedSitting(
+                type = Bgu4uSittingType.MOED_B,
+                moedNumber = 2,
+                midtermNumber = null,
+                displayLabelHe = "מועד ב'",
+            )
+        }
+
+        return ClassifiedSitting(
+            type = Bgu4uSittingType.OTHER,
+            moedNumber = null,
+            midtermNumber = null,
+            displayLabelHe = trimmed,
+        )
+    }
+
     fun parsePage22ExamRows(html: String): List<ParsedPage22ExamRow> {
         val doc = Jsoup.parse(html)
         val table = doc.selectFirst("table#my_published_grades")
@@ -346,13 +461,7 @@ object Bgu4uParsers {
 
             val moedLabel = cells.getOrNull(0)?.text()?.trim().orEmpty()
             if (moedLabel.isEmpty()) continue
-            val moedNum = moedNumRegex.find(moedLabel)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                ?: when {
-                    moedLabel.contains("א") -> 1
-                    moedLabel.contains("ב") -> 2
-                    moedLabel.contains("ג") -> 3
-                    else -> null
-                }
+            val classified = classifySittingLabel(moedLabel)
 
             val examDate = cells.getOrNull(1)?.text()?.trim()?.takeIf { it.isNotEmpty() }
             val examGrade = cells.getOrNull(2)?.text()?.trim()?.toDoubleOrNull()
@@ -374,7 +483,9 @@ object Bgu4uParsers {
             results.add(
                 ParsedPage22ExamRow(
                     moedLabel = moedLabel,
-                    moedNumber = moedNum,
+                    moedNumber = classified.moedNumber,
+                    sittingType = classified.type,
+                    midtermNumber = classified.midtermNumber,
                     examDate = examDate,
                     examGrade = examGrade,
                     finalGrade = finalGrade,

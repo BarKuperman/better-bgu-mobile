@@ -222,6 +222,34 @@ class Bgu4uParsersTest {
     }
 
     @Test
+    fun classifySittingLabel_distinguishesMidtermsFromMoedsAndSupportsMoedCD() {
+        val m1 = Bgu4uParsers.classifySittingLabel("בוחן 1")
+        assertEquals(Bgu4uSittingType.MIDTERM, m1.type)
+        assertNull(m1.moedNumber)
+        assertEquals(1, m1.midtermNumber)
+        assertEquals("בוחן 1", m1.displayLabelHe)
+
+        val m2 = Bgu4uParsers.classifySittingLabel("בוחן 2")
+        assertEquals(Bgu4uSittingType.MIDTERM, m2.type)
+        assertNull(m2.moedNumber)
+        assertEquals(2, m2.midtermNumber)
+
+        val mid = Bgu4uParsers.classifySittingLabel("בוחן אמצע")
+        assertEquals(Bgu4uSittingType.MIDTERM, mid.type)
+        assertNull(mid.moedNumber)
+        assertEquals("בוחן אמצע", mid.displayLabelHe)
+
+        assertEquals(Bgu4uSittingType.MOED_A, Bgu4uParsers.classifySittingLabel("1(א')").type)
+        assertEquals(Bgu4uSittingType.MOED_A, Bgu4uParsers.classifySittingLabel("א'").type)
+        assertEquals(Bgu4uSittingType.MOED_B, Bgu4uParsers.classifySittingLabel("2(ב')").type)
+        assertEquals(Bgu4uSittingType.MOED_B, Bgu4uParsers.classifySittingLabel("ב'").type)
+        assertEquals(Bgu4uSittingType.MOED_C, Bgu4uParsers.classifySittingLabel("3(ג')").type)
+        assertEquals(Bgu4uSittingType.MOED_C, Bgu4uParsers.classifySittingLabel("מיוחד").type)
+        assertEquals(Bgu4uSittingType.MOED_D, Bgu4uParsers.classifySittingLabel("4(ד')").type)
+        assertEquals(Bgu4uSittingType.MOED_D, Bgu4uParsers.classifySittingLabel("ד'").type)
+    }
+
+    @Test
     fun logRedactor_scrubsBgu4uTokensCookiesAndCredentials() {
         val raw = "GET GeneratePDF.php?p_key=0123456789ABCDEF0123456789ABCDEF&session=99887766&cs=XYZ123456 " +
             "Cookie: BGU_SC=secret_sc; BIGipServerp_bgu4u22=pool123; TS010fd5f8=wafcookie123 " +

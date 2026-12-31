@@ -1,10 +1,13 @@
 package com.betterbgu.app.core.bgu4u
 
 import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
+import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
+import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class Bgu4uRulesTest {
@@ -59,6 +62,74 @@ class Bgu4uRulesTest {
         assertEquals(13.0, pos.deltaFromMean!!, 0.01)
         assertEquals(85, pos.estimatedPercentile) // 80 below + 5 half = 85%
     }
+
+    @Test
+    fun parseGezerSemesterTitle_andMatchGezerExams_scopesBySemesterAndSitting() {
+        assertEquals(2026 to 2, Bgu4uRules.parseGezerSemesterTitle("שנה\"ל תשפ''ו סמסטר ב'"))
+        assertEquals(2026 to 1, Bgu4uRules.parseGezerSemesterTitle("שנה\"ל תשפ\"ו סמסטר א'"))
+        assertEquals(2025 to 3, Bgu4uRules.parseGezerSemesterTitle("שנה\"ל תשפ''ה סמסטר קיץ"))
+
+        val record = sampleRecord("101.1.2031", 80, 5.0, Bgu4uGradeStatus.GRADED).copy(year = 2026, semester = 2)
+        val exams = listOf(
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "א'", examGrade = 74.0, finalGrade = 80.0),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "ב'", examGrade = null, finalGrade = null),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "בוחן 1", examGrade = 88.0, finalGrade = null),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "בוחן 2", examGrade = 65.5, finalGrade = null),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "מיוחד", examGrade = null, finalGrade = null),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ה סמסטר א'", "א'", examGrade = 50.0, finalGrade = 50.0),
+        )
+
+        val matched = Bgu4uRules.matchGezerExamsForCourse(record, exams)
+        assertEquals(5, matched.size) // excludes 2025 semester retake
+
+        // Moed B must NOT match "בוחן 1" (which contains Hebrew letter 'ב')!
+        val moedB = Bgu4uRules.findMatchingGezerExam(matched, Bgu4uSittingType.MOED_B)
+        assertNotNull(moedB)
+        assertNull(moedB!!.examGradeValue)
+
+        val midterm1 = Bgu4uRules.findMatchingGezerExam(matched, Bgu4uSittingType.MIDTERM, midtermNumber = 1)
+        assertEquals(88.0, midterm1!!.examGradeValue!!, 0.01)
+
+        val midterm2 = Bgu4uRules.findMatchingGezerExam(matched, Bgu4uSittingType.MIDTERM, midtermNumber = 2)
+        assertEquals(65.5, midterm2!!.examGradeValue!!, 0.01)
+
+        val moedC = Bgu4uRules.findMatchingGezerExam(matched, Bgu4uSittingType.MOED_C)
+        assertEquals("מיוחד", moedC!!.moed)
+    }
+
+    private fun sampleGezerExam(
+        courseNumber: String,
+        semesterTitle: String,
+        moed: String,
+        examGrade: Double?,
+        finalGrade: Double?,
+    ) = ExamRecordEntity(
+        id = "${courseNumber}_${semesterTitle}_$moed",
+        semesterOrder = 0,
+        semesterTitle = semesterTitle,
+        courseNumber = courseNumber,
+        courseName = "קורס לדוגמה",
+        groupNumber = "1",
+        examPeriod = "",
+        moed = moed,
+        examDateText = "01.07.2026",
+        examDateEpochDay = null,
+        notebookStatus = "NONE",
+        notebookStatusText = "",
+        scanInputName = null,
+        scanInputValue = null,
+        examGradeText = examGrade?.toString(),
+        examGradeValue = examGrade,
+        finalGradeText = finalGrade?.toString(),
+        finalGradeValue = finalGrade,
+        gradeStatus = if (examGrade != null) "GRADED" else "NONE",
+        gradeStatusText = "",
+        publishedAtText = "",
+        publishedAtEpochMs = 0L,
+        localPdfPath = null,
+        rowOrder = 0,
+        lastSyncedAt = 1L,
+    )
 
     private fun sampleRecord(
         code: String,

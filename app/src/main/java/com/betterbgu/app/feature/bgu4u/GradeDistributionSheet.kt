@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.betterbgu.app.core.bgu4u.Bgu4uRules
 import com.betterbgu.app.core.bgu4u.DistributionKind
+import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.StudyCardShape
@@ -78,18 +80,19 @@ import java.util.Locale
 fun GradeDistributionSheet(
     state: DistributionSheetUiState,
     onDismiss: () -> Unit,
-    onSelectCohort: (DistributionCohort) -> Unit,
+    onSelectCohort: (DistributionCohortOption) -> Unit,
     onSelectGradeType: (DistributionGradeType) -> Unit,
     onRetry: () -> Unit,
     onOpenOfficialPdf: () -> Unit,
 ) {
-    var selectedBucketIndex by remember(state.cohort, state.effectiveGradeType, state.course.entity.id) {
+    var selectedBucketIndex by remember(state.cohort.id, state.effectiveGradeType, state.course.entity.id) {
         mutableStateOf<Int?>(null)
     }
 
     val expectedKind = expectedKindForSelection(state)
     val isExamIntent = expectedKind.isExamGrade
-    val examDisabled = state.cohort == DistributionCohort.ALL
+    val finalDisabled = !state.cohort.supportsFinalGrade
+    val examDisabled = !state.cohort.supportsExamGrade
 
     val activeScore = state.distribution?.studentPosition?.score ?: state.previewStudentScore
     val activeScoreLabel = state.distribution?.studentScoreLabel ?: state.previewStudentScoreLabel
@@ -196,32 +199,34 @@ fun GradeDistributionSheet(
                                 }
                             }
 
-                            // Compact PDF Action Button in Top Bar
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(enabled = !state.isOpeningPdf, onClick = onOpenOfficialPdf),
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    contentAlignment = Alignment.Center,
+                            // Compact PDF Action Button in Top Bar (available for Registrar-backed cohorts)
+                            if (state.activeTerm != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .padding(end = 4.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(enabled = !state.isOpeningPdf, onClick = onOpenOfficialPdf),
                                 ) {
-                                    if (state.isOpeningPdf) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Outlined.PictureAsPdf,
-                                            contentDescription = "פתח דוח התפלגות רשמי (PDF)",
-                                            modifier = Modifier.size(18.dp),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (state.isOpeningPdf) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Outlined.PictureAsPdf,
+                                                contentDescription = "פתח דוח התפלגות רשמי (PDF)",
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -239,36 +244,47 @@ fun GradeDistributionSheet(
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            // Row 1: Cohort Segmented Track (fixed height)
+                            // Row 1: Cohort Segmented Track (fixed height; horizontally scrollable when >3 cohorts)
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    CohortSegment(
-                                        label = "כלל הנבחנים",
-                                        selected = state.cohort == DistributionCohort.ALL,
-                                        onClick = { onSelectCohort(DistributionCohort.ALL) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    CohortSegment(
-                                        label = "מועד א'",
-                                        selected = state.cohort == DistributionCohort.MOED_A,
-                                        onClick = { onSelectCohort(DistributionCohort.MOED_A) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    CohortSegment(
-                                        label = "מועד ב'",
-                                        selected = state.cohort == DistributionCohort.MOED_B,
-                                        onClick = { onSelectCohort(DistributionCohort.MOED_B) },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                val cohorts = state.availableCohorts
+                                if (cohorts.size <= 3) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        cohorts.forEach { option ->
+                                            CohortSegment(
+                                                label = option.label,
+                                                selected = state.cohort.id == option.id,
+                                                useTertiary = option.isMidterm,
+                                                onClick = { onSelectCohort(option) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        cohorts.forEach { option ->
+                                            CohortSegment(
+                                                label = option.label,
+                                                selected = state.cohort.id == option.id,
+                                                useTertiary = option.isMidterm,
+                                                onClick = { onSelectCohort(option) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -280,7 +296,7 @@ fun GradeDistributionSheet(
                                 GradeTypePill(
                                     label = "ציון סופי בקורס",
                                     selected = !isExamIntent,
-                                    enabled = true,
+                                    enabled = !finalDisabled,
                                     useTertiary = false,
                                     onClick = { onSelectGradeType(DistributionGradeType.FINAL) },
                                     modifier = Modifier.weight(1f),
@@ -333,7 +349,21 @@ fun GradeDistributionSheet(
                     ) {
                         // Compact 1-Line Source & Type Strip
                         val shownKind = if (state.isLoading) expectedKind else (state.distribution?.kind ?: expectedKind)
-                        CompactSourceStrip(kind = shownKind)
+                        val shownTitle = if (state.isLoading) {
+                            expectedTitleForSelection(state, expectedKind)
+                        } else {
+                            state.distribution?.displayTitle ?: expectedTitleForSelection(state, shownKind)
+                        }
+                        val shownSubtitle = if (state.isLoading) {
+                            expectedKind.sourceSubtitleHe
+                        } else {
+                            state.distribution?.sourceSubtitle ?: shownKind.sourceSubtitleHe
+                        }
+                        CompactSourceStrip(
+                            isExam = shownKind.isExamGrade,
+                            title = shownTitle,
+                            subtitle = shownSubtitle,
+                        )
 
                         when {
                             // First-ever load before any chart exists: fixed-height skeleton so nothing jumps
@@ -575,7 +605,7 @@ fun GradeDistributionSheet(
                                             }
                                         }
                                     }
-                                } else if (activeScore == null && state.cohort != DistributionCohort.ALL) {
+                                } else if (activeScore == null && !state.cohort.isAll) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -601,8 +631,11 @@ fun GradeDistributionSheet(
 }
 
 @Composable
-private fun CompactSourceStrip(kind: DistributionKind) {
-    val isExam = kind.isExamGrade
+private fun CompactSourceStrip(
+    isExam: Boolean,
+    title: String,
+    subtitle: String,
+) {
     val container = if (isExam) {
         MaterialTheme.colorScheme.tertiaryContainer
     } else {
@@ -638,7 +671,7 @@ private fun CompactSourceStrip(kind: DistributionKind) {
                     .background(dot),
             )
             Text(
-                text = "${kind.displayTitleHe} · ${kind.sourceSubtitleHe}",
+                text = "$title · $subtitle",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = content,
@@ -829,16 +862,23 @@ private fun DistributionHistogramBars(
 private fun CohortSegment(
     label: String,
     selected: Boolean,
+    useTertiary: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val selectedBg = if (useTertiary) {
+        MaterialTheme.colorScheme.tertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val selectedFg = if (useTertiary) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            Color.Transparent
-        },
+        color = if (selected) selectedBg else Color.Transparent,
         modifier = modifier
             .height(38.dp)
             .clip(RoundedCornerShape(10.dp))
@@ -849,14 +889,10 @@ private fun CohortSegment(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                color = if (selected) selectedFg else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp),
             )
         }
     }
@@ -946,15 +982,33 @@ private fun CompactStatTile(
 
 private fun expectedKindForSelection(state: DistributionSheetUiState): DistributionKind {
     return when (state.effectiveGradeType) {
-        DistributionGradeType.FINAL -> when (state.cohort) {
-            DistributionCohort.ALL -> DistributionKind.FINAL_ALL
-            DistributionCohort.MOED_A -> DistributionKind.FINAL_MOED_A
-            DistributionCohort.MOED_B -> DistributionKind.FINAL_MOED_B
+        DistributionGradeType.FINAL -> when (state.cohort.sittingType) {
+            null -> DistributionKind.FINAL_ALL
+            Bgu4uSittingType.MOED_A -> DistributionKind.FINAL_MOED_A
+            Bgu4uSittingType.MOED_B -> DistributionKind.FINAL_MOED_B
+            Bgu4uSittingType.MOED_C -> DistributionKind.FINAL_MOED_C
+            Bgu4uSittingType.MOED_D -> DistributionKind.FINAL_MOED_D
+            Bgu4uSittingType.MIDTERM -> DistributionKind.EXAM_MIDTERM
+            Bgu4uSittingType.OTHER -> DistributionKind.FINAL_ALL
         }
-        DistributionGradeType.EXAM -> when (state.cohort) {
-            DistributionCohort.MOED_B -> DistributionKind.EXAM_MOED_B
+        DistributionGradeType.EXAM -> when (state.cohort.sittingType) {
+            Bgu4uSittingType.MOED_B -> DistributionKind.EXAM_MOED_B
+            Bgu4uSittingType.MOED_C -> DistributionKind.EXAM_MOED_C
+            Bgu4uSittingType.MOED_D -> DistributionKind.EXAM_MOED_D
+            Bgu4uSittingType.MIDTERM -> DistributionKind.EXAM_MIDTERM
             else -> DistributionKind.EXAM_MOED_A
         }
+    }
+}
+
+private fun expectedTitleForSelection(
+    state: DistributionSheetUiState,
+    kind: DistributionKind,
+): String {
+    return if (state.cohort.isMidterm) {
+        "ציון בחינה · ${state.cohort.label}"
+    } else {
+        kind.displayTitleHe
     }
 }
 
