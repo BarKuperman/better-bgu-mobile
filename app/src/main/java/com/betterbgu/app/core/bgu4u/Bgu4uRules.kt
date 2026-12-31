@@ -8,6 +8,7 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
 import com.betterbgu.app.core.network.bgu4u.Bgu4uParsers
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
+import com.betterbgu.app.core.network.bgu4u.ParsedPage22ExamRow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -143,6 +144,37 @@ data class Bgu4uSittingChip(
     val gradeText: String,
     val kind: Bgu4uSittingChipKind,
 )
+
+data class DistributionCohortOption(
+    val id: String,
+    val label: String,
+    val sittingType: Bgu4uSittingType?,
+    val midtermNumber: Int? = null,
+) {
+    val isAll: Boolean get() = sittingType == null
+    val isMidterm: Boolean get() = sittingType == Bgu4uSittingType.MIDTERM
+    val supportsFinalGrade: Boolean get() = !isMidterm
+    val supportsExamGrade: Boolean get() = !isAll
+
+    companion object {
+        val ALL = DistributionCohortOption("ALL", "כללי", null)
+        val MOED_A = DistributionCohortOption("MOED_A", "מועד א'", Bgu4uSittingType.MOED_A)
+        val MOED_B = DistributionCohortOption("MOED_B", "מועד ב'", Bgu4uSittingType.MOED_B)
+        val MOED_C = DistributionCohortOption("MOED_C", "מועד ג'", Bgu4uSittingType.MOED_C)
+        val MOED_D = DistributionCohortOption("MOED_D", "מועד ד'", Bgu4uSittingType.MOED_D)
+
+        fun midterm(number: Int?, label: String? = null): DistributionCohortOption {
+            val resolvedLabel = label?.takeIf { it.isNotBlank() }
+                ?: if (number != null) "בוחן $number" else "בוחן"
+            return DistributionCohortOption(
+                id = "MIDTERM_${number ?: 0}",
+                label = resolvedLabel,
+                sittingType = Bgu4uSittingType.MIDTERM,
+                midtermNumber = number,
+            )
+        }
+    }
+}
 
 data class StudentDistributionPosition(
     val score: Double,
@@ -494,6 +526,107 @@ object Bgu4uRules {
         } else {
             String.format(java.util.Locale.US, "%.1f", value)
         }
+    }
+
+    /**
+     * Builds the deduplicated list of distribution cohort tabs for a course across transcript
+     * moed grades, Gezer exam rows, and Page 22 sittings:
+     * - Ignores empty ungraded Gezer placeholder rows (e.g. ungraded `מיוחד` / `ד'`).
+     * - Deduplicates Page 22 `11(בוחן 1)` and Gezer `בוחן 1` into one `בוחן 1` tab.
+     * - On ongoing (`PENDING`) courses where only specific sittings (e.g. `בוחן 1` or Gezer Moed A)
+     *   have grades/Page 22 data, surfaces only those active cohorts instead of empty future moeds.
+     * - On completed courses (even when Gezer has no rows), always includes `כללי · מועד א' · מועד ב'`
+     *   plus any `מועד ג'` / `מועד ד'` / `בוחן` backed by actual grades or Page 22 data.
+     */
+    fun buildAvailableCohorts(
+        status: Bgu4uGradeStatus,
+        moedGrades: List<Bgu4uMoedGrade>,
+        matchedGezerExams: List<ExamRecordEntity>,
+        page22Rows: List<ParsedPage22ExamRow>,
+    ): List<DistributionCohortOption> {
+        fun ExamRecordEntity.hasGrade(): Boolean = examGradeValue != null || finalGradeValue != null
+        fun ParsedPage22ExamRow.hasData(): Boolean =
+            examGrade != null ||
+                finalGrade != null ||
+                examDistributionId != null ||
+                finalDistributionId != null ||
+                hiddenDistributionId != null
+
+        val gradedGezer = matchedGezerExams.filter { it.hasGrade() }
+        val activePage22 = page22Rows.filter { it.hasData() }
+        val classifiedGradedGezer = gradedGezer.map { Bgu4uParsers.classifySittingLabel(it.moed) }
+
+        fun hasMoed(num: Int, sittingType: Bgu4uSittingType): Boolean {
+            return moedGrades.any { it.moedNumber == num } ||
+                classifiedGradedGezer.any { it.type == sittingType } ||
+                activePage22.any { it.sittingType == sittingType }
+        }
+
+        val midterms = LinkedHashMap<Int, DistributionCohortOption>()
+        for (item in classifiedGradedGezer) {
+            if (item.type == Bgu4uSittingType.MIDTERM) {
+                val key = item.midtermNumber ?: 0
+                midterms.putIfAbsent(key, DistributionCohortOption.midterm(item.midtermNumber, item.displayLabelHe))
+            }
+        }
+        for (row in activePage22) {
+            if (row.sittingType == Bgu4uSittingType.MIDTERM) {
+                val key = row.midtermNumber ?: 0
+                val label = Bgu4uParsers.classifySittingLabel(row.moedLabel).displayLabelHe
+                midterms.putIfAbsent(key, DistributionCohortOption.midterm(row.midtermNumber, label))
+            }
+        }
+        val sortedMidterms = midterms.entries.sortedBy { it.key }.map { it.value }
+
+        if (status == Bgu4uGradeStatus.PENDING) {
+            val result = mutableListOf<DistributionCohortOption>()
+            val hasFinalSignal = moedGrades.isNotEmpty() ||
+                gradedGezer.any { it.finalGradeValue != null } ||
+                activePage22.any {
+                    it.sittingType != Bgu4uSittingType.MIDTERM &&
+                        (it.finalGrade != null || it.finalDistributionId != null)
+                }
+            if (hasFinalSignal) {
+                result.add(DistributionCohortOption.ALL)
+            }
+            if (hasMoed(1, Bgu4uSittingType.MOED_A)) result.add(DistributionCohortOption.MOED_A)
+            if (hasMoed(2, Bgu4uSittingType.MOED_B)) result.add(DistributionCohortOption.MOED_B)
+            if (hasMoed(3, Bgu4uSittingType.MOED_C)) result.add(DistributionCohortOption.MOED_C)
+            if (hasMoed(4, Bgu4uSittingType.MOED_D)) result.add(DistributionCohortOption.MOED_D)
+            result.addAll(sortedMidterms)
+            return if (result.isNotEmpty()) {
+                result
+            } else {
+                listOf(
+                    DistributionCohortOption.ALL,
+                    DistributionCohortOption.MOED_A,
+                    DistributionCohortOption.MOED_B,
+                )
+            }
+        }
+
+        val result = mutableListOf(
+            DistributionCohortOption.ALL,
+            DistributionCohortOption.MOED_A,
+            DistributionCohortOption.MOED_B,
+        )
+        if (hasMoed(3, Bgu4uSittingType.MOED_C)) result.add(DistributionCohortOption.MOED_C)
+        if (hasMoed(4, Bgu4uSittingType.MOED_D)) result.add(DistributionCohortOption.MOED_D)
+        result.addAll(sortedMidterms)
+        return result
+    }
+
+    /**
+     * Picks the best initial cohort when opening a course's distribution screen.
+     */
+    fun resolveInitialCohort(
+        status: Bgu4uGradeStatus,
+        cohorts: List<DistributionCohortOption>,
+    ): DistributionCohortOption {
+        if (status == Bgu4uGradeStatus.PENDING) {
+            cohorts.firstOrNull { !it.isAll }?.let { return it }
+        }
+        return cohorts.firstOrNull { it.isAll } ?: cohorts.firstOrNull() ?: DistributionCohortOption.ALL
     }
 
     fun encodeMoedGrades(moeds: List<Bgu4uMoedGrade>): String = json.encodeToString(moeds)

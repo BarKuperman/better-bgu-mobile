@@ -234,6 +234,23 @@ class Bgu4uParsersTest {
         assertNull(m2.moedNumber)
         assertEquals(2, m2.midtermNumber)
 
+        // Page 22 renders internal sitting codes like "11(בוחן 1)" / "12(בוחן 2)"
+        val p22Mid1 = Bgu4uParsers.classifySittingLabel("11(בוחן 1)")
+        assertEquals(Bgu4uSittingType.MIDTERM, p22Mid1.type)
+        assertNull(p22Mid1.moedNumber)
+        assertEquals(1, p22Mid1.midtermNumber)
+        assertEquals("בוחן 1", p22Mid1.displayLabelHe)
+
+        val p22Mid2 = Bgu4uParsers.classifySittingLabel("12(בוחן 2)")
+        assertEquals(Bgu4uSittingType.MIDTERM, p22Mid2.type)
+        assertEquals(2, p22Mid2.midtermNumber)
+        assertEquals("בוחן 2", p22Mid2.displayLabelHe)
+
+        val p22CodeOnly = Bgu4uParsers.classifySittingLabel("11(בוחן)")
+        assertEquals(Bgu4uSittingType.MIDTERM, p22CodeOnly.type)
+        assertEquals(1, p22CodeOnly.midtermNumber)
+        assertEquals("בוחן 1", p22CodeOnly.displayLabelHe)
+
         val mid = Bgu4uParsers.classifySittingLabel("בוחן אמצע")
         assertEquals(Bgu4uSittingType.MIDTERM, mid.type)
         assertNull(mid.moedNumber)

@@ -6,6 +6,7 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
 import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
+import com.betterbgu.app.core.network.bgu4u.ParsedPage22ExamRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -140,6 +141,87 @@ class Bgu4uRulesTest {
                 "ממוצע 75.50 · סטיית תקן 12.25 · 180 נבחנים · 88.9% עוברים",
             caption,
         )
+    }
+
+    @Test
+    fun buildAvailableCohorts_deduplicatesPage22Code11AndHandlesAsymmetricSources() {
+        // 1. Ongoing (PENDING) course with only midterm graded (Gezer "בוחן 1" + Page 22 "11(בוחן 1)")
+        //    plus ungraded Gezer Moed A/B/מיוחד placeholders -> ONLY one "בוחן 1" tab!
+        val ongoingGezer = listOf(
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ז סמסטר א'", "א'", examGrade = null, finalGrade = null),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ז סמסטר א'", "ב'", examGrade = null, finalGrade = null),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ז סמסטר א'", "מיוחד", examGrade = null, finalGrade = null),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ז סמסטר א'", "בוחן 1", examGrade = 84.0, finalGrade = null),
+        )
+        val ongoingPage22 = listOf(
+            ParsedPage22ExamRow(
+                moedLabel = "11(בוחן 1)",
+                moedNumber = null,
+                sittingType = Bgu4uSittingType.MIDTERM,
+                midtermNumber = 1,
+                examDate = "10/12/2026",
+                examGrade = 84.0,
+                finalGrade = null,
+                examDistributionId = "900001",
+                finalDistributionId = null,
+                lecturerNote = null,
+            ),
+        )
+        val ongoingCohorts = Bgu4uRules.buildAvailableCohorts(
+            status = Bgu4uGradeStatus.PENDING,
+            moedGrades = emptyList(),
+            matchedGezerExams = ongoingGezer,
+            page22Rows = ongoingPage22,
+        )
+        assertEquals(listOf("MIDTERM_1"), ongoingCohorts.map { it.id })
+        assertEquals("בוחן 1", ongoingCohorts.first().label)
+        assertEquals("MIDTERM_1", Bgu4uRules.resolveInitialCohort(Bgu4uGradeStatus.PENDING, ongoingCohorts).id)
+
+        // 2. Gezer-only graded Moed A on an ongoing course (not yet in BGU4U transcript or Page 22)
+        val gezerOnlyCohorts = Bgu4uRules.buildAvailableCohorts(
+            status = Bgu4uGradeStatus.PENDING,
+            moedGrades = emptyList(),
+            matchedGezerExams = listOf(
+                sampleGezerExam("10112031", "שנה\"ל תשפ''ז סמסטר א'", "א'", examGrade = 88.0, finalGrade = null),
+            ),
+            page22Rows = emptyList(),
+        )
+        assertEquals(listOf("MOED_A"), gezerOnlyCohorts.map { it.id })
+        assertEquals("MOED_A", Bgu4uRules.resolveInitialCohort(Bgu4uGradeStatus.PENDING, gezerOnlyCohorts).id)
+
+        // 3. BGU4U-only completed course (empty Gezer list, Page 22 has Moed C + Midterm 1)
+        val bgu4uOnlyCohorts = Bgu4uRules.buildAvailableCohorts(
+            status = Bgu4uGradeStatus.GRADED,
+            moedGrades = listOf(Bgu4uMoedGrade("מועד א'", 1, "90", 90)),
+            matchedGezerExams = emptyList(),
+            page22Rows = listOf(
+                ParsedPage22ExamRow(
+                    moedLabel = "3(ג')",
+                    moedNumber = 3,
+                    sittingType = Bgu4uSittingType.MOED_C,
+                    midtermNumber = null,
+                    examDate = null,
+                    examGrade = null,
+                    finalGrade = null,
+                    examDistributionId = "900003",
+                    finalDistributionId = "900003",
+                    lecturerNote = null,
+                ),
+            ),
+        )
+        assertEquals(listOf("ALL", "MOED_A", "MOED_B", "MOED_C"), bgu4uOnlyCohorts.map { it.id })
+
+        // 4. Completed course with empty ungraded Gezer "מיוחד" placeholder -> does NOT add Moed C
+        val noSpuriousMoedC = Bgu4uRules.buildAvailableCohorts(
+            status = Bgu4uGradeStatus.GRADED,
+            moedGrades = listOf(Bgu4uMoedGrade("מועד א'", 1, "88", 88)),
+            matchedGezerExams = listOf(
+                sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "א'", examGrade = 85.0, finalGrade = 88.0),
+                sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "מיוחד", examGrade = null, finalGrade = null),
+            ),
+            page22Rows = emptyList(),
+        )
+        assertEquals(listOf("ALL", "MOED_A", "MOED_B"), noSpuriousMoedC.map { it.id })
     }
 
     private fun sampleGezerExam(

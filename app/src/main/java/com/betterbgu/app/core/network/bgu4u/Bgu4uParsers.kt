@@ -138,6 +138,11 @@ object Bgu4uParsers {
     private val pKeyRegex = Regex("""p_key=([0-9A-Fa-f]{16,64})""")
     private val daEventRegex = Regex("""DAEvent['"]\s*,\s*\[\s*\[\s*['"]?(\d+)['"]?\s*,\s*['"]?([12])['"]?\s*]""")
     private val moedNumRegex = Regex("""(\d+)""")
+    private val midtermNumAfterKeywordRegex = Regex(
+        """(?:בוחן|בחן|midterm|quiz)\s*[-:#]?\s*(\d+)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val leadingNumRegex = Regex("""^(\d+)""")
     private val moedALetterRegex = Regex("""(^|[\s(\-])א['"״׳]?([\s)\-]|$)""")
     private val moedBLetterRegex = Regex("""(^|[\s(\-])ב['"״׳]?([\s)\-]|$)""")
     private val moedCLetterRegex = Regex("""(^|[\s(\-])ג['"״׳]?([\s)\-]|$)""")
@@ -363,19 +368,28 @@ object Bgu4uParsers {
             return ClassifiedSitting(Bgu4uSittingType.OTHER, null, null, "")
         }
 
-        // 1. Midterms / Quizzes FIRST (avoid matching 'ב' inside 'בוחן' as Moed B!)
+        // 1. Midterms / Quizzes FIRST (avoid matching 'ב' inside 'בוחן' as Moed B, and normalize
+        // Page 22's `11(בוחן 1)` / `12(בוחן 2)` codes to match Gezer's `בוחן 1` / `בוחן 2`!)
         if (trimmed.contains("בוחן") ||
             trimmed.contains("בחן") ||
             trimmed.contains("אמצע") ||
             trimmed.contains("midterm", ignoreCase = true) ||
             trimmed.contains("quiz", ignoreCase = true)
         ) {
-            val midNum = moedNumRegex.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val numAfterKeyword = midtermNumAfterKeywordRegex.find(trimmed)
+                ?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val leadingCode = leadingNumRegex.find(trimmed)
+                ?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val anyNum = moedNumRegex.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val midNum = numAfterKeyword
                 ?: when {
                     moedALetterRegex.containsMatchIn(trimmed) -> 1
                     moedBLetterRegex.containsMatchIn(trimmed) -> 2
                     moedCLetterRegex.containsMatchIn(trimmed) -> 3
-                    else -> null
+                    leadingCode != null && leadingCode in 11..19 -> leadingCode - 10
+                    leadingCode != null && leadingCode in 1..9 -> leadingCode
+                    anyNum != null && anyNum in 11..19 -> anyNum - 10
+                    else -> anyNum
                 }
             val label = when {
                 midNum != null -> "בוחן $midNum"

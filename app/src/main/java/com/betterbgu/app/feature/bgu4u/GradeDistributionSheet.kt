@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.betterbgu.app.core.bgu4u.Bgu4uRules
+import com.betterbgu.app.core.bgu4u.DistributionCohortOption
 import com.betterbgu.app.core.bgu4u.DistributionKind
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
