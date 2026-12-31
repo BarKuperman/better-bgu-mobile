@@ -300,6 +300,30 @@ object Bgu4uRules {
         }
     }
 
+    /**
+     * Resolves the best matching Gezer exam record for the currently active distribution cohort,
+     * so tapping the student grade or position card in the distribution screen jumps directly to
+     * that exam on the Gezer tab.
+     */
+    fun findGezerExamForDistributionCohort(
+        gezerExams: List<ExamRecordEntity>,
+        cohort: DistributionCohortOption,
+    ): ExamRecordEntity? {
+        if (gezerExams.isEmpty()) return null
+        val sittingType = cohort.sittingType
+        if (sittingType != null) {
+            return findMatchingGezerExam(gezerExams, sittingType, cohort.midtermNumber)
+        }
+        // For "ALL" (כללי), prefer the latest graded non-midterm moed, falling back to any graded exam.
+        val nonMidterms = gezerExams.filter {
+            Bgu4uParsers.classifySittingLabel(it.moed).type != Bgu4uSittingType.MIDTERM
+        }
+        return nonMidterms.lastOrNull { it.examGradeValue != null || it.finalGradeValue != null }
+            ?: gezerExams.lastOrNull { it.examGradeValue != null || it.finalGradeValue != null }
+            ?: nonMidterms.firstOrNull()
+            ?: gezerExams.firstOrNull()
+    }
+
     fun matchMoodleCourse(courseNumber8: String, moodleCourses: List<CourseEntity>): CourseEntity? {
         if (courseNumber8.length != 8) return null
         return moodleCourses.firstOrNull { course ->

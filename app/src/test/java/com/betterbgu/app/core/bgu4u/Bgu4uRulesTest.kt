@@ -276,6 +276,33 @@ class Bgu4uRulesTest {
         )
     }
 
+    @Test
+    fun findGezerExamForDistributionCohort_resolvesExactSittingAndMidterm2() {
+        val exams = listOf(
+            sampleGezerExam("10112099", "שנה\"ל תשפ''ו סמסטר ב'", "א'", examGrade = 81.5, finalGrade = 83.0),
+            sampleGezerExam("10112099", "שנה\"ל תשפ''ו סמסטר ב'", "ב'", examGrade = null, finalGrade = null),
+            sampleGezerExam("10112099", "שנה\"ל תשפ''ו סמסטר ב'", "בוחן 1", examGrade = 88.0, finalGrade = null),
+            sampleGezerExam("10112099", "שנה\"ל תשפ''ו סמסטר ב'", "בוחן 2", examGrade = 72.5, finalGrade = null),
+        )
+
+        assertEquals(
+            "א'",
+            Bgu4uRules.findGezerExamForDistributionCohort(exams, DistributionCohortOption.ALL)?.moed,
+        )
+        assertEquals(
+            "ב'",
+            Bgu4uRules.findGezerExamForDistributionCohort(exams, DistributionCohortOption.MOED_B)?.moed,
+        )
+        assertEquals(
+            "בוחן 1",
+            Bgu4uRules.findGezerExamForDistributionCohort(exams, DistributionCohortOption.midterm(1))?.moed,
+        )
+        assertEquals(
+            "בוחן 2",
+            Bgu4uRules.findGezerExamForDistributionCohort(exams, DistributionCohortOption.midterm(2))?.moed,
+        )
+    }
+
     private fun sampleGezerExam(
         courseNumber: String,
         semesterTitle: String,

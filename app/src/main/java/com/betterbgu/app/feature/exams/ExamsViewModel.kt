@@ -148,10 +148,14 @@ class ExamsViewModel(
             GezerExamRules.defaultGradesSemesterTitle(exams)?.takeIf { it in semesterTitles }
         }
 
+        val forceShowForHighlighted = ctrl.highlightedExamId != null &&
+            exams.any { it.id == ctrl.highlightedExamId && it.gradeStatus != com.betterbgu.app.core.database.ExamGradeStatus.GRADED }
+        val effectiveShowAllMoeds = ctrl.showAllMoeds || forceShowForHighlighted
+
         val filteredGradesRaw = GezerExamRules.filterForGradesView(
             exams = exams,
             selectedSemesterTitle = effectiveSemester,
-            showAllMoeds = ctrl.showAllMoeds,
+            showAllMoeds = effectiveShowAllMoeds,
         )
         val groupedGrades = GezerExamRules.groupGradesByCourse(filteredGradesRaw)
 

@@ -443,6 +443,10 @@ fun ExamsScreen(
             onOpenOfficialPdf = { bgu4uViewModel.openRegistrarDistributionPdf(context) },
             onShareImage = { bgu4uViewModel.shareDistributionImage(context) },
             onShareOfficialPdf = { bgu4uViewModel.shareRegistrarDistributionPdf(context) },
+            onOpenGezerExam = { semesterTitle, examId ->
+                bgu4uViewModel.dismissDistribution()
+                viewModel.openGezerExamFromBgu4u(semesterTitle, examId)
+            },
         )
     }
 }

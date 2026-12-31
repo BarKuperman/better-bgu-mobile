@@ -118,6 +118,9 @@ data class DistributionSheetUiState(
             Bgu4uSittingType.MOED_D -> Bgu4uDistributionTerm.MOED_D
             Bgu4uSittingType.MIDTERM, Bgu4uSittingType.OTHER -> null
         }
+
+    val matchedGezerExam: ExamRecordEntity?
+        get() = Bgu4uRules.findGezerExamForDistributionCohort(course.matchedGezerExams, cohort)
 }
 
 data class Bgu4uUiState(

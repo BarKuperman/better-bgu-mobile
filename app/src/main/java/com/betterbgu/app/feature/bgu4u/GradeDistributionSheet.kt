@@ -91,6 +91,7 @@ fun GradeDistributionSheet(
     onOpenOfficialPdf: () -> Unit,
     onShareImage: () -> Unit,
     onShareOfficialPdf: () -> Unit,
+    onOpenGezerExam: (semesterTitle: String, examId: String) -> Unit,
 ) {
     var selectedBucketIndex by remember(state.cohort.id, state.effectiveGradeType, state.course.entity.id) {
         mutableStateOf<Int?>(null)
@@ -104,6 +105,7 @@ fun GradeDistributionSheet(
 
     val activeScore = state.distribution?.studentPosition?.score ?: state.previewStudentScore
     val activeScoreLabel = state.distribution?.studentScoreLabel ?: state.previewStudentScoreLabel
+    val gezerTarget = state.matchedGezerExam?.takeIf { it.semesterTitle.isNotBlank() }
 
     val contentAlpha by animateFloatAsState(
         targetValue = if (state.isLoading && state.distribution != null) 0.48f else 1f,
@@ -175,13 +177,24 @@ fun GradeDistributionSheet(
                                 )
                             }
 
-                            // Prominent Student Grade Badge (updates live with selected cohort/type)
+                            // Prominent Student Grade Badge (updates live with selected cohort/type; taps jump to Gezer)
                             if (activeScore != null) {
                                 val tone = rememberBgu4uGradeTone(activeScore)
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = tone.container,
-                                    modifier = Modifier.padding(end = 6.dp),
+                                    modifier = Modifier
+                                        .padding(end = 6.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .then(
+                                            if (gezerTarget != null) {
+                                                Modifier.clickable(role = Role.Button) {
+                                                    onOpenGezerExam(gezerTarget.semesterTitle, gezerTarget.id)
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -628,7 +641,17 @@ fun GradeDistributionSheet(
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .alpha(contentAlpha),
+                                            .alpha(contentAlpha)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .then(
+                                                if (gezerTarget != null) {
+                                                    Modifier.clickable(role = Role.Button) {
+                                                        onOpenGezerExam(gezerTarget.semesterTitle, gezerTarget.id)
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
                                     ) {
                                         Column(
                                             modifier = Modifier
@@ -643,13 +666,31 @@ fun GradeDistributionSheet(
                                                     append(activeScoreLabel)
                                                 }
                                             }
-                                            Text(
-                                                text = subtitle,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = subtitle,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (gezerTarget != null) {
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = "צפה ב-Gezer",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
+                                            }
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -700,14 +741,43 @@ fun GradeDistributionSheet(
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .alpha(contentAlpha),
+                                            .alpha(contentAlpha)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .then(
+                                                if (gezerTarget != null) {
+                                                    Modifier.clickable(role = Role.Button) {
+                                                        onOpenGezerExam(gezerTarget.semesterTitle, gezerTarget.id)
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
                                     ) {
-                                        Text(
-                                            text = "אין ציון אישי רשום למועד זה — מוצגת התפלגות הכיתה בלבד.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "אין ציון אישי רשום למועד זה — מוצגת התפלגות הכיתה בלבד.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (gezerTarget != null) {
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "צפה ב-Gezer",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
