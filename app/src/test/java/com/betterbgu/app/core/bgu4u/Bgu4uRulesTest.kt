@@ -114,13 +114,40 @@ class Bgu4uRulesTest {
         val chips = Bgu4uRules.buildCourseSittingChips(transcriptMoeds, gezerExams)
         assertEquals(4, chips.size)
 
-        // Moed A shows raw exam grade (89), NOT final grade (92)
-        assertEquals(Bgu4uSittingChip("מועד א'", "89", Bgu4uSittingChipKind.EXAM), chips[0])
-        // Moed B has no Gezer exam grade -> explicitly labeled as final grade ("סופי ב'")
+        // Moed A shows raw exam grade (89), NOT final grade (92), and carries Gezer target ID for jump
+        assertEquals(
+            Bgu4uSittingChip(
+                label = "מועד א'",
+                gradeText = "89",
+                kind = Bgu4uSittingChipKind.EXAM,
+                gezerExamId = "10112031_שנה\"ל תשפ''ו סמסטר ב'_א'",
+                gezerSemesterTitle = "שנה\"ל תשפ''ו סמסטר ב'",
+            ),
+            chips[0],
+        )
+        // Moed B has no Gezer exam grade -> explicitly labeled as final grade ("סופי ב'"), non-clickable
         assertEquals(Bgu4uSittingChip("סופי ב'", "94", Bgu4uSittingChipKind.FINAL_MOED), chips[1])
-        // Midterms included in order
-        assertEquals(Bgu4uSittingChip("בוחן 1", "76", Bgu4uSittingChipKind.MIDTERM), chips[2])
-        assertEquals(Bgu4uSittingChip("בוחן 2", "55.7", Bgu4uSittingChipKind.MIDTERM), chips[3])
+        // Midterms included in order with Gezer target IDs
+        assertEquals(
+            Bgu4uSittingChip(
+                label = "בוחן 1",
+                gradeText = "76",
+                kind = Bgu4uSittingChipKind.MIDTERM,
+                gezerExamId = "10112031_שנה\"ל תשפ''ו סמסטר ב'_בוחן 1",
+                gezerSemesterTitle = "שנה\"ל תשפ''ו סמסטר ב'",
+            ),
+            chips[2],
+        )
+        assertEquals(
+            Bgu4uSittingChip(
+                label = "בוחן 2",
+                gradeText = "55.7",
+                kind = Bgu4uSittingChipKind.MIDTERM,
+                gezerExamId = "10112031_שנה\"ל תשפ''ו סמסטר ב'_בוחן 2",
+                gezerSemesterTitle = "שנה\"ל תשפ''ו סמסטר ב'",
+            ),
+            chips[3],
+        )
     }
 
     @Test

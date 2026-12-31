@@ -80,6 +80,9 @@ data class ExamsUiState(
     val semesterSummary: SemesterGradeSummary? = null,
     val todayEpochDay: Long = GezerExamRules.todayEpochDay(),
     val lastSyncedAtMs: Long = 0L,
+    val highlightedExamId: String? = null,
+    val scrollToExamId: String? = null,
+    val returnToBgu4uOnBack: Boolean = false,
     val error: AppError? = null,
     val needsCredentialUpdate: Boolean = false,
     val snackbarEvent: AppSnackbarEvent? = null,
@@ -91,6 +94,9 @@ private data class ExamsLocalControls(
     val selectedSemesterTitle: String? = null,
     val hasExplicitSemesterSelection: Boolean = false,
     val showAllMoeds: Boolean = false,
+    val highlightedExamId: String? = null,
+    val scrollToExamId: String? = null,
+    val returnToBgu4uOnBack: Boolean = false,
     val isRefreshing: Boolean = false,
     val isConnectingId: Boolean = false,
     val idInputError: String? = null,
@@ -238,6 +244,9 @@ class ExamsViewModel(
                 exams = exams,
                 sessionSyncedAtMs = ctrl.lastSessionSyncedAtMs,
             ),
+            highlightedExamId = ctrl.highlightedExamId,
+            scrollToExamId = ctrl.scrollToExamId,
+            returnToBgu4uOnBack = ctrl.returnToBgu4uOnBack,
             error = ctrl.error,
             needsCredentialUpdate = ctrl.needsCredentialUpdate,
             snackbarEvent = snackbar,
@@ -278,7 +287,46 @@ class ExamsViewModel(
     }
 
     fun selectTab(tab: ExamsTab) {
-        controls.update { it.copy(selectedTab = tab) }
+        controls.update {
+            it.copy(
+                selectedTab = tab,
+                returnToBgu4uOnBack = false,
+                highlightedExamId = null,
+                scrollToExamId = null,
+            )
+        }
+    }
+
+    fun openGezerExamFromBgu4u(semesterTitle: String, examId: String) {
+        controls.update {
+            it.copy(
+                selectedTab = ExamsTab.GRADES,
+                selectedSemesterTitle = semesterTitle,
+                hasExplicitSemesterSelection = true,
+                highlightedExamId = examId,
+                scrollToExamId = examId,
+                returnToBgu4uOnBack = true,
+            )
+        }
+    }
+
+    fun consumeScrollToExam() {
+        controls.update { it.copy(scrollToExamId = null) }
+    }
+
+    fun clearExamHighlight() {
+        controls.update { it.copy(highlightedExamId = null) }
+    }
+
+    fun returnToBgu4uFromGezer() {
+        controls.update {
+            it.copy(
+                selectedTab = ExamsTab.BGU4U,
+                returnToBgu4uOnBack = false,
+                highlightedExamId = null,
+                scrollToExamId = null,
+            )
+        }
     }
 
     fun toggleUpcomingMoed(moed: String?) {

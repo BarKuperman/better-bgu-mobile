@@ -143,6 +143,8 @@ data class Bgu4uSittingChip(
     val label: String,
     val gradeText: String,
     val kind: Bgu4uSittingChipKind,
+    val gezerExamId: String? = null,
+    val gezerSemesterTitle: String? = null,
 )
 
 data class DistributionCohortOption(
@@ -482,6 +484,8 @@ object Bgu4uRules {
                             label = "מועד $letter",
                             gradeText = formatSittingGrade(gezerRow.examGradeValue),
                             kind = Bgu4uSittingChipKind.EXAM,
+                            gezerExamId = gezerRow.id,
+                            gezerSemesterTitle = gezerRow.semesterTitle,
                         ),
                     )
                 }
@@ -502,17 +506,20 @@ object Bgu4uRules {
                 val grade = exam.examGradeValue ?: return@mapNotNull null
                 val classified = Bgu4uParsers.classifySittingLabel(exam.moed)
                 if (classified.type != Bgu4uSittingType.MIDTERM) return@mapNotNull null
-                Triple(classified.midtermNumber ?: Int.MAX_VALUE, classified.displayLabelHe, grade)
+                Pair(classified.midtermNumber ?: Int.MAX_VALUE, Triple(classified.displayLabelHe, grade, exam))
             }
             .sortedBy { it.first }
-            .distinctBy { it.second }
+            .distinctBy { it.second.first }
 
-        for ((_, label, grade) in gradedMidterms) {
+        for ((_, triple) in gradedMidterms) {
+            val (label, grade, exam) = triple
             chips.add(
                 Bgu4uSittingChip(
                     label = label,
                     gradeText = formatSittingGrade(grade),
                     kind = Bgu4uSittingChipKind.MIDTERM,
+                    gezerExamId = exam.id,
+                    gezerSemesterTitle = exam.semesterTitle,
                 ),
             )
         }

@@ -1,6 +1,9 @@
 package com.betterbgu.app.feature.exams
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -177,9 +182,15 @@ fun ExamsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val bgu4uListState = rememberLazyListState()
+    val gezerListState = rememberLazyListState()
     var showExportCalendarSheet by rememberSaveable { mutableStateOf(false) }
     var showTranscriptExportSheet by rememberSaveable { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    BackHandler(enabled = uiState.returnToBgu4uOnBack && uiState.selectedTab == ExamsTab.GRADES) {
+        viewModel.returnToBgu4uFromGezer()
+    }
 
     val isBgu4uTab = uiState.selectedTab == ExamsTab.BGU4U
     val activeLastSyncedMs = if (isBgu4uTab) bgu4uState.lastSyncedAtMs else uiState.lastSyncedAtMs
@@ -344,8 +355,10 @@ fun ExamsScreen(
                     Bgu4uGradesContent(
                         uiState = bgu4uState,
                         gridColumns = gridColumns,
+                        listState = bgu4uListState,
                         onSelectSemester = bgu4uViewModel::selectSemester,
                         onOpenDistribution = bgu4uViewModel::openDistribution,
+                        onOpenGezerExam = viewModel::openGezerExamFromBgu4u,
                         onOpenTranscriptSheet = { showTranscriptExportSheet = true },
                         onOpenCourse = onOpenCourse,
                         onRefresh = bgu4uViewModel::refresh,
@@ -372,6 +385,9 @@ fun ExamsScreen(
                                 uiState = uiState,
                                 gridColumns = gridColumns,
                                 useCompactSummary = useCompactSummary,
+                                listState = gezerListState,
+                                onScrollHandled = viewModel::consumeScrollToExam,
+                                onHighlightFinished = viewModel::clearExamHighlight,
                                 onDismissError = viewModel::dismissError,
                                 onOpenSettings = onOpenSettings,
                                 onToggleUpcomingMoed = viewModel::toggleUpcomingMoed,
@@ -593,6 +609,9 @@ private fun ExamsRtlTabListContent(
     uiState: ExamsUiState,
     gridColumns: Int,
     useCompactSummary: Boolean,
+    listState: LazyListState,
+    onScrollHandled: () -> Unit,
+    onHighlightFinished: () -> Unit,
     onDismissError: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleUpcomingMoed: (String?) -> Unit,
@@ -605,7 +624,64 @@ private fun ExamsRtlTabListContent(
 ) {
     val horizontalPadding = if (gridColumns > 1) 24.dp else 16.dp
 
+    val semesterSections = remember(uiState.gradeCourseGroups) {
+        val sections = mutableListOf<Pair<String, MutableList<CourseGradeCardModel>>>()
+        for (courseGroup in uiState.gradeCourseGroups) {
+            val last = sections.lastOrNull()
+            if (last != null && last.first == courseGroup.semesterTitle) {
+                last.second.add(courseGroup)
+            } else {
+                sections.add(courseGroup.semesterTitle to mutableListOf(courseGroup))
+            }
+        }
+        sections
+    }
+
+    LaunchedEffect(uiState.scrollToExamId, uiState.selectedTab, semesterSections, gridColumns) {
+        val targetId = uiState.scrollToExamId ?: return@LaunchedEffect
+        if (uiState.selectedTab != ExamsTab.GRADES || semesterSections.isEmpty()) return@LaunchedEffect
+
+        var idx = 0
+        if (uiState.error != null) idx++
+        if (uiState.semesterTitles.isNotEmpty()) idx++
+        if (uiState.semesterSummary != null) idx++
+        if (uiState.semesterTitles.isNotEmpty()) idx++
+
+        var foundIdx: Int? = null
+        for ((_, sectionCourses) in semesterSections) {
+            if (uiState.selectedSemesterTitle == null) idx++
+            if (gridColumns <= 1) {
+                for (courseGroup in sectionCourses) {
+                    if (courseGroup.sittings.any { it.exam.id == targetId }) {
+                        foundIdx = idx
+                        break
+                    }
+                    idx++
+                }
+            } else {
+                if (sectionCourses.any { g -> g.sittings.any { it.exam.id == targetId } }) {
+                    foundIdx = idx
+                    break
+                }
+                idx++
+            }
+            if (foundIdx != null) break
+        }
+        if (foundIdx != null) {
+            listState.animateScrollToItem(foundIdx)
+        }
+        onScrollHandled()
+    }
+
+    LaunchedEffect(uiState.highlightedExamId) {
+        if (uiState.highlightedExamId != null) {
+            delay(1_500L)
+            onHighlightFinished()
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -748,17 +824,6 @@ private fun ExamsRtlTabListContent(
                         )
                     }
                 } else {
-                    // Group into contiguous semester sections so "All semesters" keeps crisp headers
-                    val semesterSections = mutableListOf<Pair<String, MutableList<CourseGradeCardModel>>>()
-                    for (courseGroup in uiState.gradeCourseGroups) {
-                        val last = semesterSections.lastOrNull()
-                        if (last != null && last.first == courseGroup.semesterTitle) {
-                            last.second.add(courseGroup)
-                        } else {
-                            semesterSections.add(courseGroup.semesterTitle to mutableListOf(courseGroup))
-                        }
-                    }
-
                     semesterSections.forEachIndexed { sectionIndex, (semesterTitle, sectionCourses) ->
                         if (uiState.selectedSemesterTitle == null) {
                             item(key = "sem_hdr_${sectionIndex}_$semesterTitle") {
@@ -777,6 +842,7 @@ private fun ExamsRtlTabListContent(
                                 item(key = "gr_course_${courseGroup.groupKey}") {
                                     CourseGradeCard(
                                         model = courseGroup,
+                                        highlightedExamId = uiState.highlightedExamId,
                                         onOpenCourse = onOpenCourse,
                                         onOpenOrDownloadPdf = onOpenOrDownloadPdf,
                                     )
@@ -804,6 +870,7 @@ private fun ExamsRtlTabListContent(
                                             for (courseGroup in columnCourses) {
                                                 CourseGradeCard(
                                                     model = courseGroup,
+                                                    highlightedExamId = uiState.highlightedExamId,
                                                     onOpenCourse = onOpenCourse,
                                                     onOpenOrDownloadPdf = onOpenOrDownloadPdf,
                                                 )
@@ -1326,6 +1393,7 @@ private fun GradeBandPill(
 @Composable
 private fun CourseGradeCard(
     model: CourseGradeCardModel,
+    highlightedExamId: String?,
     onOpenCourse: (Long) -> Unit,
     onOpenOrDownloadPdf: (ExamRecordEntity) -> Unit,
 ) {
@@ -1335,11 +1403,22 @@ private fun CourseGradeCard(
     )
     val stripColor = accent?.accent ?: MaterialTheme.colorScheme.primary
     val headlineTone = rememberGradeToneColors(model.headlineGradeValue)
+    val hasHighlightedSitting = highlightedExamId != null &&
+        model.sittings.any { it.exam.id == highlightedExamId }
+    val cardBorderColor by animateColorAsState(
+        targetValue = if (hasHighlightedSitting) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(durationMillis = 550),
+        label = "gezerCardHighlightBorder",
+    )
 
     Surface(
         shape = StudyCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        border = BorderStroke(if (hasHighlightedSitting) 1.75.dp else 1.dp, cardBorderColor),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -1409,6 +1488,7 @@ private fun CourseGradeCard(
                 model.sittings.forEachIndexed { index, sitting ->
                     ExamSittingRow(
                         model = sitting,
+                        isHighlighted = highlightedExamId != null && sitting.exam.id == highlightedExamId,
                         onOpenOrDownloadPdf = { onOpenOrDownloadPdf(sitting.exam) },
                     )
                     if (index < model.sittings.lastIndex) {
@@ -1426,9 +1506,19 @@ private fun CourseGradeCard(
 @Composable
 private fun ExamSittingRow(
     model: ExamSittingModel,
+    isHighlighted: Boolean,
     onOpenOrDownloadPdf: () -> Unit,
 ) {
     val exam = model.exam
+    val highlightBg by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 600),
+        label = "gezerSittingHighlightBg",
+    )
     val hasCachedPdf = remember(exam.localPdfPath) {
         exam.localPdfPath?.let { path ->
             val f = File(path)
@@ -1446,6 +1536,7 @@ private fun ExamSittingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(highlightBg)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

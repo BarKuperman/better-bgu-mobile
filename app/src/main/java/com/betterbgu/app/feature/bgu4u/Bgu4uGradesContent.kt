@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -93,8 +95,10 @@ internal fun rememberBgu4uGradeTone(score: Double?): Bgu4uGradeTone {
 fun Bgu4uGradesContent(
     uiState: Bgu4uUiState,
     gridColumns: Int,
+    listState: LazyListState = rememberLazyListState(),
     onSelectSemester: (Bgu4uSemesterKey) -> Unit,
     onOpenDistribution: (Bgu4uCourseCardModel) -> Unit,
+    onOpenGezerExam: (semesterTitle: String, examId: String) -> Unit,
     onOpenTranscriptSheet: () -> Unit,
     onOpenCourse: (Long) -> Unit,
     onRefresh: () -> Unit,
@@ -127,6 +131,7 @@ fun Bgu4uGradesContent(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -225,6 +230,7 @@ fun Bgu4uGradesContent(
                             Bgu4uCourseCard(
                                 model = courses[idx],
                                 onOpenDistribution = { onOpenDistribution(courses[idx]) },
+                                onOpenGezerExam = onOpenGezerExam,
                                 onOpenCourse = onOpenCourse,
                             )
                         }
@@ -245,6 +251,7 @@ fun Bgu4uGradesContent(
                                         Bgu4uCourseCard(
                                             model = item,
                                             onOpenDistribution = { onOpenDistribution(item) },
+                                            onOpenGezerExam = onOpenGezerExam,
                                             onOpenCourse = onOpenCourse,
                                         )
                                     }
@@ -425,6 +432,7 @@ private fun Bgu4uSemesterSummaryStrip(
 private fun Bgu4uCourseCard(
     model: Bgu4uCourseCardModel,
     onOpenDistribution: () -> Unit,
+    onOpenGezerExam: (semesterTitle: String, examId: String) -> Unit,
     onOpenCourse: (Long) -> Unit,
 ) {
     val matchedCourse = model.matchedCourse
@@ -543,9 +551,22 @@ private fun Bgu4uCourseCard(
                                     Bgu4uSittingChipKind.EXAM -> MaterialTheme.colorScheme.onSurface
                                     Bgu4uSittingChipKind.FINAL_MOED -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
+                                val gezerExamId = chip.gezerExamId
+                                val gezerSemTitle = chip.gezerSemesterTitle
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = chipBg,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .then(
+                                            if (gezerExamId != null && !gezerSemTitle.isNullOrBlank()) {
+                                                Modifier.clickable(role = Role.Button) {
+                                                    onOpenGezerExam(gezerSemTitle, gezerExamId)
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 ) {
                                     Text(
                                         text = "${chip.label}: ${chip.gradeText}",
