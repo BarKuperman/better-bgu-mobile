@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterKey
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterSummary
+import com.betterbgu.app.core.bgu4u.Bgu4uSittingChipKind
 import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
 import com.betterbgu.app.ui.theme.AppErrorBanner
 import com.betterbgu.app.ui.theme.BidiText
@@ -515,7 +516,7 @@ private fun Bgu4uCourseCard(
                     }
                 }
 
-                if (model.moedGrades.isNotEmpty() || model.canShowDistribution) {
+                if (model.sittingChips.isNotEmpty() || model.canShowDistribution) {
                     HorizontalDivider(
                         thickness = 0.75.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -530,15 +531,31 @@ private fun Bgu4uCourseCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            model.moedGrades.forEach { moed ->
+                            model.sittingChips.forEach { chip ->
+                                val chipBg = when (chip.kind) {
+                                    Bgu4uSittingChipKind.MIDTERM -> MaterialTheme.colorScheme.tertiaryContainer
+                                    Bgu4uSittingChipKind.EXAM,
+                                    Bgu4uSittingChipKind.FINAL_MOED,
+                                    -> MaterialTheme.colorScheme.surfaceContainer
+                                }
+                                val chipFg = when (chip.kind) {
+                                    Bgu4uSittingChipKind.MIDTERM -> MaterialTheme.colorScheme.onTertiaryContainer
+                                    Bgu4uSittingChipKind.EXAM -> MaterialTheme.colorScheme.onSurface
+                                    Bgu4uSittingChipKind.FINAL_MOED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    color = chipBg,
                                 ) {
                                     Text(
-                                        text = "${moed.termName}: ${moed.gradeText}",
+                                        text = "${chip.label}: ${chip.gradeText}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = if (chip.kind == Bgu4uSittingChipKind.MIDTERM) {
+                                            FontWeight.SemiBold
+                                        } else {
+                                            FontWeight.Normal
+                                        },
+                                        color = chipFg,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     )
                                 }

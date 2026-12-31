@@ -3,6 +3,7 @@ package com.betterbgu.app.core.bgu4u
 import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
+import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import org.junit.Assert.assertEquals
@@ -95,6 +96,30 @@ class Bgu4uRulesTest {
 
         val moedC = Bgu4uRules.findMatchingGezerExam(matched, Bgu4uSittingType.MOED_C)
         assertEquals("מיוחד", moedC!!.moed)
+    }
+
+    @Test
+    fun buildCourseSittingChips_prefersRawExamGradeAndIncludesMidterms() {
+        val transcriptMoeds = listOf(
+            Bgu4uMoedGrade(termName = "מועד א'", moedNumber = 1, gradeText = "92", numericGrade = 92),
+            Bgu4uMoedGrade(termName = "מועד ב'", moedNumber = 2, gradeText = "94", numericGrade = 94),
+        )
+        val gezerExams = listOf(
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "א'", examGrade = 89.0, finalGrade = 92.0),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "בוחן 1", examGrade = 76.0, finalGrade = null),
+            sampleGezerExam("10112031", "שנה\"ל תשפ''ו סמסטר ב'", "בוחן 2", examGrade = 55.7, finalGrade = null),
+        )
+
+        val chips = Bgu4uRules.buildCourseSittingChips(transcriptMoeds, gezerExams)
+        assertEquals(4, chips.size)
+
+        // Moed A shows raw exam grade (89), NOT final grade (92)
+        assertEquals(Bgu4uSittingChip("מועד א'", "89", Bgu4uSittingChipKind.EXAM), chips[0])
+        // Moed B has no Gezer exam grade -> explicitly labeled as final grade ("סופי ב'")
+        assertEquals(Bgu4uSittingChip("סופי ב'", "94", Bgu4uSittingChipKind.FINAL_MOED), chips[1])
+        // Midterms included in order
+        assertEquals(Bgu4uSittingChip("בוחן 1", "76", Bgu4uSittingChipKind.MIDTERM), chips[2])
+        assertEquals(Bgu4uSittingChip("בוחן 2", "55.7", Bgu4uSittingChipKind.MIDTERM), chips[3])
     }
 
     private fun sampleGezerExam(

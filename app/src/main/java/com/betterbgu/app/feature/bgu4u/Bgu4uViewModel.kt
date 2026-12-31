@@ -8,6 +8,7 @@ import com.betterbgu.app.core.bgu4u.Bgu4uRepository
 import com.betterbgu.app.core.bgu4u.Bgu4uRules
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterKey
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterSummary
+import com.betterbgu.app.core.bgu4u.Bgu4uSittingChip
 import com.betterbgu.app.core.bgu4u.DistributionKind
 import com.betterbgu.app.core.bgu4u.DistributionSource
 import com.betterbgu.app.core.bgu4u.StudentDistributionPosition
@@ -33,6 +34,8 @@ import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
 import com.betterbgu.app.ui.theme.AppSnackbarEvent
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -83,6 +86,7 @@ data class Bgu4uCourseCardModel(
     val displayLecturer: String,
     val status: Bgu4uGradeStatus,
     val moedGrades: List<Bgu4uMoedGrade>,
+    val sittingChips: List<Bgu4uSittingChip>,
     val matchedCourse: CourseEntity?,
     val matchedGezerExams: List<ExamRecordEntity>,
 ) {
@@ -157,6 +161,7 @@ data class Bgu4uUiState(
     val visibleCourses: List<Bgu4uCourseCardModel> = emptyList(),
     val totalCourseCount: Int = 0,
     val lastSyncedAtMs: Long = 0L,
+    val gezerLastSyncedAtMs: Long = 0L,
     val error: AppError? = null,
     val needsCredentialUpdate: Boolean = false,
     val distributionSheet: DistributionSheetUiState? = null,
@@ -177,11 +182,12 @@ class Bgu4uViewModel(
     private val credentialStore: CredentialStore,
     private val bgu4uRepository: Bgu4uRepository,
     moodleRepository: MoodleRepository,
-    gezerRepository: GezerRepository,
+    private val gezerRepository: GezerRepository,
 ) : ViewModel() {
 
     private val localControls = MutableStateFlow(Bgu4uLocalControls())
     private var syncJob: Job? = null
+    private var gezerBackgroundSyncJob: Job? = null
     private var distributionJob: Job? = null
     private var sittingsDiscoveryJob: Job? = null
     private var hasAutoSyncedThisSession = false
@@ -211,12 +217,14 @@ class Bgu4uViewModel(
             val matchedGezer = Bgu4uRules.matchGezerExamsForCourse(record, data.gezerExams)
             val status = runCatching { Bgu4uGradeStatus.valueOf(record.gradeStatus) }
                 .getOrDefault(Bgu4uGradeStatus.PENDING)
+            val moedGrades = Bgu4uRules.decodeMoedGrades(record.moedGradesJson)
             Bgu4uCourseCardModel(
                 entity = record,
                 displayTitle = Bgu4uRules.resolveDisplayTitle(record, matchedMoodle, matchedGezer),
                 displayLecturer = Bgu4uRules.resolveDisplayLecturer(record),
                 status = status,
-                moedGrades = Bgu4uRules.decodeMoedGrades(record.moedGradesJson),
+                moedGrades = moedGrades,
+                sittingChips = Bgu4uRules.buildCourseSittingChips(moedGrades, matchedGezer),
                 matchedCourse = matchedMoodle,
                 matchedGezerExams = matchedGezer,
             )
@@ -268,6 +276,7 @@ class Bgu4uViewModel(
             visibleCourses = visibleCourses,
             totalCourseCount = cardModels.size,
             lastSyncedAtMs = data.summary?.lastSyncedAt ?: 0L,
+            gezerLastSyncedAtMs = data.gezerExams.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             error = controls.error,
             needsCredentialUpdate = controls.needsCredentialUpdate,
             distributionSheet = controls.distributionSheet,
@@ -282,17 +291,23 @@ class Bgu4uViewModel(
     fun onTabSelected() {
         val state = uiState.value
         if (!state.hasId || state.isInitialLoading) return
-        val isStale = state.lastSyncedAtMs <= 0L ||
-            (System.currentTimeMillis() - state.lastSyncedAtMs) > STALE_SYNC_MS
-        if (!hasAutoSyncedThisSession && (state.totalCourseCount == 0 || isStale)) {
+        val now = System.currentTimeMillis()
+        val isBgu4uStale = state.lastSyncedAtMs <= 0L || (now - state.lastSyncedAtMs) > STALE_SYNC_MS
+        val isGezerStale = state.gezerLastSyncedAtMs <= 0L || (now - state.gezerLastSyncedAtMs) > STALE_SYNC_MS
+        if (!hasAutoSyncedThisSession) {
             hasAutoSyncedThisSession = true
-            refresh()
+            if (state.totalCourseCount == 0 || isBgu4uStale) {
+                refreshInternal(syncGezerToo = isGezerStale)
+            } else if (isGezerStale) {
+                refreshGezerSilently()
+            }
         }
     }
 
     fun onDisconnected() {
         hasAutoSyncedThisSession = false
         syncJob?.cancel()
+        gezerBackgroundSyncJob?.cancel()
         distributionJob?.cancel()
         sittingsDiscoveryJob?.cancel()
         localControls.value = Bgu4uLocalControls()
@@ -303,12 +318,31 @@ class Bgu4uViewModel(
     }
 
     fun refresh() {
+        refreshInternal(syncGezerToo = true)
+    }
+
+    private fun refreshInternal(syncGezerToo: Boolean) {
         if (!uiState.value.hasId) return
         if (syncJob?.isActive == true) return
         val hadError = localControls.value.error != null
         syncJob = viewModelScope.launch {
             localControls.update { it.copy(isRefreshing = true, error = null) }
-            val result = bgu4uRepository.syncTranscriptAndGrades(forceRelogin = hadError)
+            val result = coroutineScope {
+                val bgu4uDeferred = async {
+                    bgu4uRepository.syncTranscriptAndGrades(forceRelogin = hadError)
+                }
+                val gezerDeferred = if (syncGezerToo) {
+                    async {
+                        // Fail softly on Gezer so BGU4U transcript grades still succeed even if Gezer is down
+                        gezerRepository.syncExams(includeHistory = true)
+                    }
+                } else {
+                    null
+                }
+                val bgu4uResult = bgu4uDeferred.await()
+                gezerDeferred?.await()
+                bgu4uResult
+            }
             result.fold(
                 onSuccess = {
                     localControls.update {
@@ -336,6 +370,13 @@ class Bgu4uViewModel(
                     }
                 },
             )
+        }
+    }
+
+    private fun refreshGezerSilently() {
+        if (gezerBackgroundSyncJob?.isActive == true) return
+        gezerBackgroundSyncJob = viewModelScope.launch {
+            gezerRepository.syncExams(includeHistory = true)
         }
     }
 

@@ -132,6 +132,18 @@ data class Bgu4uSemesterSummary(
     val gradedCourseCount: Int,
 )
 
+enum class Bgu4uSittingChipKind {
+    EXAM,
+    FINAL_MOED,
+    MIDTERM,
+}
+
+data class Bgu4uSittingChip(
+    val label: String,
+    val gradeText: String,
+    val kind: Bgu4uSittingChipKind,
+)
+
 data class StudentDistributionPosition(
     val score: Double,
     val bucketIndex: Int,
@@ -403,6 +415,85 @@ object Bgu4uRules {
             deltaFromMean = mean?.let { score - it },
             estimatedPercentile = percentile,
         )
+    }
+
+    /**
+     * Builds the per-sitting grade chips shown on a BGU4U course card:
+     * - Prefers raw exam grades (`ציון בחינה`) from matched Gezer rows (e.g. `מועד א': 89`,
+     *   `מועד ב': 87`) instead of displaying the course's `סופי` grade as a moed exam grade.
+     * - Falls back to explicitly labeled transcript moed final grades (`סופי א': 92`) when no
+     *   Gezer raw exam grade exists for that moed.
+     * - Appends graded midterms (`בוחן 1: 76`, `בוחן 2: 55.7`) from Gezer with [Bgu4uSittingChipKind.MIDTERM].
+     */
+    fun buildCourseSittingChips(
+        moedGrades: List<Bgu4uMoedGrade>,
+        matchedGezerExams: List<ExamRecordEntity>,
+    ): List<Bgu4uSittingChip> {
+        val chips = ArrayList<Bgu4uSittingChip>()
+        val gezerByType = matchedGezerExams.groupBy { Bgu4uParsers.classifySittingLabel(it.moed).type }
+        val transcriptByMoedNum = moedGrades.mapNotNull { m -> m.moedNumber?.let { it to m } }.toMap()
+
+        val orderedMoeds = listOf(
+            Triple(1, Bgu4uSittingType.MOED_A, "א'"),
+            Triple(2, Bgu4uSittingType.MOED_B, "ב'"),
+            Triple(3, Bgu4uSittingType.MOED_C, "ג'"),
+            Triple(4, Bgu4uSittingType.MOED_D, "ד'"),
+        )
+
+        for ((moedNum, sittingType, letter) in orderedMoeds) {
+            val gezerRow = gezerByType[sittingType]?.firstOrNull { it.examGradeValue != null }
+            val transcriptRow = transcriptByMoedNum[moedNum]
+            when {
+                gezerRow?.examGradeValue != null -> {
+                    chips.add(
+                        Bgu4uSittingChip(
+                            label = "מועד $letter",
+                            gradeText = formatSittingGrade(gezerRow.examGradeValue),
+                            kind = Bgu4uSittingChipKind.EXAM,
+                        ),
+                    )
+                }
+                transcriptRow != null -> {
+                    chips.add(
+                        Bgu4uSittingChip(
+                            label = "סופי $letter",
+                            gradeText = transcriptRow.gradeText,
+                            kind = Bgu4uSittingChipKind.FINAL_MOED,
+                        ),
+                    )
+                }
+            }
+        }
+
+        val gradedMidterms = matchedGezerExams
+            .mapNotNull { exam ->
+                val grade = exam.examGradeValue ?: return@mapNotNull null
+                val classified = Bgu4uParsers.classifySittingLabel(exam.moed)
+                if (classified.type != Bgu4uSittingType.MIDTERM) return@mapNotNull null
+                Triple(classified.midtermNumber ?: Int.MAX_VALUE, classified.displayLabelHe, grade)
+            }
+            .sortedBy { it.first }
+            .distinctBy { it.second }
+
+        for ((_, label, grade) in gradedMidterms) {
+            chips.add(
+                Bgu4uSittingChip(
+                    label = label,
+                    gradeText = formatSittingGrade(grade),
+                    kind = Bgu4uSittingChipKind.MIDTERM,
+                ),
+            )
+        }
+
+        return chips
+    }
+
+    private fun formatSittingGrade(value: Double): String {
+        return if (value % 1.0 == 0.0) {
+            value.toInt().toString()
+        } else {
+            String.format(java.util.Locale.US, "%.1f", value)
+        }
     }
 
     fun encodeMoedGrades(moeds: List<Bgu4uMoedGrade>): String = json.encodeToString(moeds)
