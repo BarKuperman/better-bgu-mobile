@@ -219,9 +219,11 @@ object Bgu4uRules {
         semester: Int,
         kind: DistributionKind,
         qualifier: String? = null,
+        institution: Int = 0,
     ): String {
         val base = "${courseCode.trim()}_${year}_${semester}_${kind.name}"
-        return if (qualifier.isNullOrBlank()) base else "${base}_${qualifier.trim()}"
+        val withQualifier = if (qualifier.isNullOrBlank()) base else "${base}_${qualifier.trim()}"
+        return if (institution == 0) withQualifier else "${withQualifier}_ins$institution"
     }
 
     private val gezerYearRegex = Regex("""תש([פצ])["'״׳]{0,2}([א-ט])?""")
@@ -383,14 +385,27 @@ object Bgu4uRules {
     }
 
     /**
-     * Maps Gregorian academic year (e.g. 2026 -> תשפ"ו, 2027 -> תשפ"ז) for compact Hebrew chip labels.
+     * Maps Gregorian academic year (e.g. 2015 -> תשע"ה, 2026 -> תשפ"ו, 2027 -> תשפ"ז) for compact
+     * Hebrew chip labels across 1998..2039.
      */
     fun formatHebrewAcademicYear(gregorianYear: Int): String? {
-        if (gregorianYear !in 2020..2035) return null
+        if (gregorianYear !in 1998..2039) return null
         val ones = arrayOf("", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט")
-        val hebrewNum = gregorianYear + 3760 // 2026 -> 5786 (תשפ"ו), 2027 -> 5787 (תשפ"ז)
+        val hebrewNum = gregorianYear + 3760 // 2015 -> 5775 (תשע"ה), 2026 -> 5786 (תשפ"ו)
         val rem = hebrewNum % 100
         return when (rem) {
+            in 50..59 -> {
+                val u = rem - 50
+                if (u == 0) "תש\"נ" else "תשנ\"${ones[u]}"
+            }
+            in 60..69 -> {
+                val u = rem - 60
+                if (u == 0) "תש\"ס" else "תשס\"${ones[u]}"
+            }
+            in 70..79 -> {
+                val u = rem - 70
+                if (u == 0) "תש\"ע" else "תשע\"${ones[u]}"
+            }
             in 80..89 -> {
                 val u = rem - 80
                 if (u == 0) "תש\"פ" else "תשפ\"${ones[u]}"

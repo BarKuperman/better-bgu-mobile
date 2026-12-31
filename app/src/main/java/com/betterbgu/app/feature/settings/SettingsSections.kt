@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.AppAccentColor
@@ -1494,6 +1495,7 @@ private fun StorageLegendItem(
 @Composable
 internal fun AccountSettingsSection(
     uiState: SettingsUiState,
+    onSelectBguCampus: (BguCampus?) -> Unit,
     onOpenUpdateId: () -> Unit,
     onOpenClearId: () -> Unit,
     onOpenUpdatePassword: () -> Unit,
@@ -1541,6 +1543,62 @@ internal fun AccountSettingsSection(
                         text = "BGU Moodle · Encrypted on-device via Android Keystore",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        // Academic Campus (Auto-detected from BGU4U or manual override)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SettingsSectionHeader(title = "BGU Campus")
+
+            ExpressiveRowCard(position = ExpressiveRowPosition.SINGLE) {
+                val detectedCampus = uiState.settings.detectedBguCampus
+                val campusOverride = uiState.settings.bguCampusOverride
+                val effectiveCampusLabel = when (uiState.settings.effectiveBguCampus) {
+                    BguCampus.EILAT -> "Eilat"
+                    BguCampus.BEER_SHEVA -> "Beer-Sheva"
+                }
+                val campusSubtitle = when {
+                    campusOverride != null -> "Manual selection · used for BGU4U grade distributions & course search"
+                    detectedCampus != null -> "Auto-detected from BGU4U ($effectiveCampusLabel)"
+                    else -> "Auto-detected from BGU4U on sync · currently Beer-Sheva"
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SettingsNeutralIconBadge(icon = Icons.Outlined.School)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Campus",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = campusSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    SettingsSegmentedPillRow(
+                        options = listOf(
+                            null to "Auto",
+                            BguCampus.BEER_SHEVA to "Beer-Sheva",
+                            BguCampus.EILAT to "Eilat",
+                        ),
+                        selected = campusOverride,
+                        onSelect = onSelectBguCampus,
                     )
                 }
             }

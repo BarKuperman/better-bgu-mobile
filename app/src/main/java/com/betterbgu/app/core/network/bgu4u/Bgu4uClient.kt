@@ -41,6 +41,7 @@ data class Bgu4uSessionBootstrap(
     val page22Url: String,
     val page16Url: String?,
     val degrees: List<Bgu4uDegreeOption>,
+    val institutionCode: Int? = null,
 )
 
 /**
@@ -478,6 +479,7 @@ class Bgu4uClient(
         }
         val pKey = Bgu4uParsers.extractPKey(page22Resp.body)
             ?: throw IOException("Could not extract BGU4U report key")
+        val institutionCode = Bgu4uParsers.extractPage22Institution(page22Resp.body)
 
         // Optionally inspect Page 16 degrees if link is present (lightweight single GET)
         val degrees = if (page16Url != null) {
@@ -495,6 +497,7 @@ class Bgu4uClient(
             page22Url = page22Resp.finalUrl,
             page16Url = page16Url,
             degrees = degrees,
+            institutionCode = institutionCode,
         )
     }
 

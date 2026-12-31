@@ -36,6 +36,7 @@ data class ParsedTranscriptCourse(
 )
 
 data class ParsedBgu4uTranscript(
+    val institutionName: String? = null,
     val departmentName: String?,
     val degreeTitleEn: String?,
     val officialGpa: Double?,
@@ -50,6 +51,7 @@ data class HebrewCourseTitleMeta(
 )
 
 data class ParsedHebrewTranscriptOverlay(
+    val institutionNameHe: String? = null,
     val degreeTitleHe: String?,
     val coursesByCode: Map<String, HebrewCourseTitleMeta>,
 )
@@ -74,6 +76,7 @@ object Bgu4uPdfParsers {
     private val distStdRegex = Regex("""^סטיית תקן\s+([0-9]+(?:\.[0-9]+)?)$""")
 
     // SCRRE31W (English transcript) patterns
+    private val engInstitutionRegex = Regex("""^Institution:\s*(.+)$""", RegexOption.IGNORE_CASE)
     private val engDeptDegreeRegex = Regex(
         """^Department:\s*(.+?)\s+Degree:\s*(.+)$""",
     )
@@ -102,6 +105,7 @@ object Bgu4uPdfParsers {
     )
 
     // SCRR031W (Hebrew transcript) patterns
+    private val hebInstitutionRegex = Regex("""מוסד:\s*(.+?)(?:\s+מחלקה:|$)""")
     private val hebDegreeRegex = Regex("""^(.+?)\s*-\s*נק"ז מצטבר\s*:""")
     private val hebTrailingSemRegex = Regex("""\s+\d{4}\s*-\s*[123]\s*$""")
     private val hebTrailingGroupRegex = Regex("""\s+(?:\d{1,3}|-)\s*$""")
@@ -200,6 +204,7 @@ object Bgu4uPdfParsers {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
+        var institutionName: String? = null
         var departmentName: String? = null
         var degreeTitleEn: String? = null
         var officialGpa: Double? = null
@@ -212,6 +217,11 @@ object Bgu4uPdfParsers {
         for (line in rawLines) {
             // Skip repeated page headers and footers
             if (isEnglishBoilerplateLine(line)) {
+                if (institutionName == null) {
+                    engInstitutionRegex.matchEntire(line)?.let { m ->
+                        institutionName = m.groupValues[1].trim().takeIf { it.isNotEmpty() }
+                    }
+                }
                 engDeptDegreeRegex.matchEntire(line)?.let { m ->
                     if (departmentName == null) departmentName = m.groupValues[1].trim()
                     if (degreeTitleEn == null) degreeTitleEn = cleanDegreeTitle(m.groupValues[2].trim())
@@ -321,6 +331,7 @@ object Bgu4uPdfParsers {
         }
 
         return ParsedBgu4uTranscript(
+            institutionName = institutionName,
             departmentName = departmentName,
             degreeTitleEn = degreeTitleEn,
             officialGpa = officialGpa,
@@ -339,12 +350,20 @@ object Bgu4uPdfParsers {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
+        var institutionNameHe: String? = null
         var degreeTitleHe: String? = null
         val coursesByCode = LinkedHashMap<String, HebrewCourseTitleMeta>()
         var lastCourseCode: String? = null
 
         for (line in rawLines) {
-            if (isHebrewBoilerplateLine(line)) continue
+            if (isHebrewBoilerplateLine(line)) {
+                if (institutionNameHe == null && line.contains("מוסד:")) {
+                    hebInstitutionRegex.find(line)?.groupValues?.getOrNull(1)?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { institutionNameHe = it }
+                }
+                continue
+            }
 
             val degreeMatch = hebDegreeRegex.find(line)
             if (degreeMatch != null) {
@@ -404,6 +423,7 @@ object Bgu4uPdfParsers {
         }
 
         return ParsedHebrewTranscriptOverlay(
+            institutionNameHe = institutionNameHe,
             degreeTitleHe = degreeTitleHe,
             coursesByCode = coursesByCode,
         )

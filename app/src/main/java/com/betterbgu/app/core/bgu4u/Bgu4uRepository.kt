@@ -42,6 +42,7 @@ class Bgu4uRepository(
     private val client: Bgu4uClient,
     private val pdfTextExtractor: PdfTextExtractor,
     private val pdfManager: Bgu4uPdfManager,
+    private val onCampusDetected: suspend (BguCampus) -> Unit = {},
 ) {
     private val dao = database.bgu4uDao()
     private val page22RowsCache = ConcurrentHashMap<String, List<ParsedPage22ExamRow>>()
@@ -50,7 +51,8 @@ class Bgu4uRepository(
         courseCode: String,
         year: Int,
         semester: Int,
-    ): List<ParsedPage22ExamRow>? = page22RowsCache["${courseCode}_${year}_${semester}"]
+        institution: Int = 0,
+    ): List<ParsedPage22ExamRow>? = page22RowsCache[page22Key(courseCode, year, semester, institution)]
 
     fun getCachedPage22SittingGrade(
         courseCode: String,
@@ -58,8 +60,9 @@ class Bgu4uRepository(
         semester: Int,
         sittingType: Bgu4uSittingType,
         midtermNumber: Int? = null,
+        institution: Int = 0,
     ): Double? {
-        val rows = page22RowsCache["${courseCode}_${year}_${semester}"] ?: return null
+        val rows = page22RowsCache[page22Key(courseCode, year, semester, institution)] ?: return null
         return findMatchingPage22Row(rows, sittingType, midtermNumber)?.examGrade
     }
 
@@ -67,10 +70,11 @@ class Bgu4uRepository(
         courseCode: String,
         year: Int,
         semester: Int,
+        institution: Int = 0,
         forceRefresh: Boolean = false,
     ): Result<List<ParsedPage22ExamRow>> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
-            loadOrFetchPage22Rows(courseCode, year, semester, forceRefresh)
+            loadOrFetchPage22Rows(courseCode, year, semester, institution, forceRefresh)
         }
     }
 
@@ -136,6 +140,13 @@ class Bgu4uRepository(
                 runCatchingCancellable {
                     Bgu4uPdfParsers.parseHebrewTranscriptTitles(pdfTextExtractor.extractText(bytes))
                 }.getOrNull()
+            }
+
+            val detectedCampus = BguCampus.detectFromInstitutionName(parsedTranscript.institutionName)
+                ?: BguCampus.detectFromInstitutionName(hebOverlay?.institutionNameHe)
+                ?: session.institutionCode?.takeIf { it == 0 || it == 4 }?.let(BguCampus::fromInstitutionCode)
+            if (detectedCampus != null) {
+                runCatchingCancellable { onCampusDetected(detectedCampus) }
             }
 
             val nowMs = System.currentTimeMillis()
@@ -205,6 +216,8 @@ class Bgu4uRepository(
         year: Int,
         semester: Int,
         term: Bgu4uDistributionTerm,
+        institution: Int = 0,
+        allowLecturerFallback: Boolean = true,
         forceRefresh: Boolean = false,
     ): Result<Bgu4uGradeDistributionEntity?> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
@@ -215,7 +228,13 @@ class Bgu4uRepository(
                 Bgu4uDistributionTerm.MOED_C -> DistributionKind.FINAL_MOED_C
                 Bgu4uDistributionTerm.MOED_D -> DistributionKind.FINAL_MOED_D
             }
-            val cacheKey = Bgu4uRules.buildDistributionCacheKey(courseCode, year, semester, kind)
+            val cacheKey = Bgu4uRules.buildDistributionCacheKey(
+                courseCode = courseCode,
+                year = year,
+                semester = semester,
+                kind = kind,
+                institution = institution,
+            )
             if (!forceRefresh) {
                 dao.getDistribution(cacheKey)?.let { cached ->
                     return@runCatchingCancellable cached
@@ -227,6 +246,7 @@ class Bgu4uRepository(
                 year = year,
                 semester = semester,
                 term = term,
+                institution = institution,
             )
             if (pdfBytes != null) {
                 val savedFile = pdfManager.saveDistributionPdf(
@@ -235,6 +255,7 @@ class Bgu4uRepository(
                     semester = semester,
                     term = term,
                     bytes = pdfBytes,
+                    institution = institution,
                 )
                 val extractedText = pdfTextExtractor.extractText(pdfBytes)
                 val parsed = Bgu4uPdfParsers.parseDistributionPdfText(extractedText)
@@ -262,6 +283,8 @@ class Bgu4uRepository(
                 }
             }
 
+            if (!allowLecturerFallback) return@runCatchingCancellable null
+
             // For Moed C / D, fall back to Page 22 -> Page 35 P35_TYPE=2 (lecturer final grade)
             // if the Registrar PDF report does not publish that term.
             val fallbackSittingType = when (term) {
@@ -275,14 +298,20 @@ class Bgu4uRepository(
             } else {
                 DistributionKind.LECTURER_FINAL_MOED_C
             }
-            val lecturerCacheKey = Bgu4uRules.buildDistributionCacheKey(courseCode, year, semester, lecturerKind)
+            val lecturerCacheKey = Bgu4uRules.buildDistributionCacheKey(
+                courseCode = courseCode,
+                year = year,
+                semester = semester,
+                kind = lecturerKind,
+                institution = institution,
+            )
             if (!forceRefresh) {
                 dao.getDistribution(lecturerCacheKey)?.let { cached ->
                     return@runCatchingCancellable cached
                 }
             }
 
-            val rows = loadOrFetchPage22Rows(courseCode, year, semester, forceRefresh)
+            val rows = loadOrFetchPage22Rows(courseCode, year, semester, institution, forceRefresh)
             val matchingRow = findMatchingPage22Row(rows, fallbackSittingType, midtermNumber = null)
                 ?: return@runCatchingCancellable null
             val distId = matchingRow.finalDistributionId
@@ -333,6 +362,7 @@ class Bgu4uRepository(
         sittingType: Bgu4uSittingType,
         midtermNumber: Int? = null,
         customLabelHe: String? = null,
+        institution: Int = 0,
         forceRefresh: Boolean = false,
     ): Result<Bgu4uGradeDistributionEntity?> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
@@ -349,14 +379,21 @@ class Bgu4uRepository(
             } else {
                 null
             }
-            val cacheKey = Bgu4uRules.buildDistributionCacheKey(courseCode, year, semester, kind, qualifier)
+            val cacheKey = Bgu4uRules.buildDistributionCacheKey(
+                courseCode = courseCode,
+                year = year,
+                semester = semester,
+                kind = kind,
+                qualifier = qualifier,
+                institution = institution,
+            )
             if (!forceRefresh) {
                 dao.getDistribution(cacheKey)?.let { cached ->
                     return@runCatchingCancellable cached
                 }
             }
 
-            val page22Rows = loadOrFetchPage22Rows(courseCode, year, semester, forceRefresh)
+            val page22Rows = loadOrFetchPage22Rows(courseCode, year, semester, institution, forceRefresh)
             val matchingRow = findMatchingPage22Row(page22Rows, sittingType, midtermNumber)
                 ?: return@runCatchingCancellable null
             // Some courses hide the column-5 (exam) link on Page 22 even though Page 35 serves
@@ -403,13 +440,18 @@ class Bgu4uRepository(
         }
     }
 
+    private fun page22Key(courseCode: String, year: Int, semester: Int, institution: Int): String {
+        return if (institution == 0) "${courseCode}_${year}_${semester}" else "${courseCode}_${year}_${semester}_ins$institution"
+    }
+
     private suspend fun loadOrFetchPage22Rows(
         courseCode: String,
         year: Int,
         semester: Int,
+        institution: Int,
         forceRefresh: Boolean,
     ): List<ParsedPage22ExamRow> {
-        val page22CacheKey = "${courseCode}_${year}_${semester}"
+        val page22CacheKey = page22Key(courseCode, year, semester, institution)
         if (!forceRefresh) {
             page22RowsCache[page22CacheKey]?.let { return it }
         }
@@ -417,6 +459,7 @@ class Bgu4uRepository(
             courseCode = courseCode,
             year = year,
             semester = semester,
+            institution = institution,
         )
         if (fetched.isNotEmpty()) {
             page22RowsCache[page22CacheKey] = fetched
@@ -449,6 +492,7 @@ class Bgu4uRepository(
         year: Int,
         semester: Int,
         term: Bgu4uDistributionTerm,
+        institution: Int = 0,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val kind = when (term) {
@@ -458,12 +502,18 @@ class Bgu4uRepository(
                 Bgu4uDistributionTerm.MOED_C -> DistributionKind.FINAL_MOED_C
                 Bgu4uDistributionTerm.MOED_D -> DistributionKind.FINAL_MOED_D
             }
-            val cacheKey = Bgu4uRules.buildDistributionCacheKey(courseCode, year, semester, kind)
+            val cacheKey = Bgu4uRules.buildDistributionCacheKey(
+                courseCode = courseCode,
+                year = year,
+                semester = semester,
+                kind = kind,
+                institution = institution,
+            )
             val cachedFile = pdfManager.getValidCachedFile(dao.getDistribution(cacheKey)?.localPdfPath)
             val file = cachedFile ?: run {
-                val bytes = client.fetchRegistrarDistributionPdfBytes(courseCode, year, semester, term)
+                val bytes = client.fetchRegistrarDistributionPdfBytes(courseCode, year, semester, term, institution)
                     ?: throw IOException("לא קיים דוח התפלגות רשמי עבור מועד זה")
-                pdfManager.saveDistributionPdf(courseCode, year, semester, term, bytes)
+                pdfManager.saveDistributionPdf(courseCode, year, semester, term, bytes, institution)
             }
             pdfManager.openPdf(activityContext, file)
             file
@@ -477,6 +527,7 @@ class Bgu4uRepository(
         semester: Int,
         term: Bgu4uDistributionTerm,
         title: String,
+        institution: Int = 0,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val kind = when (term) {
@@ -486,12 +537,18 @@ class Bgu4uRepository(
                 Bgu4uDistributionTerm.MOED_C -> DistributionKind.FINAL_MOED_C
                 Bgu4uDistributionTerm.MOED_D -> DistributionKind.FINAL_MOED_D
             }
-            val cacheKey = Bgu4uRules.buildDistributionCacheKey(courseCode, year, semester, kind)
+            val cacheKey = Bgu4uRules.buildDistributionCacheKey(
+                courseCode = courseCode,
+                year = year,
+                semester = semester,
+                kind = kind,
+                institution = institution,
+            )
             val cachedFile = pdfManager.getValidCachedFile(dao.getDistribution(cacheKey)?.localPdfPath)
             val file = cachedFile ?: run {
-                val bytes = client.fetchRegistrarDistributionPdfBytes(courseCode, year, semester, term)
+                val bytes = client.fetchRegistrarDistributionPdfBytes(courseCode, year, semester, term, institution)
                     ?: throw IOException("לא קיים דוח התפלגות רשמי עבור מועד זה")
-                pdfManager.saveDistributionPdf(courseCode, year, semester, term, bytes)
+                pdfManager.saveDistributionPdf(courseCode, year, semester, term, bytes, institution)
             }
             pdfManager.sharePdf(activityContext, file, title)
             file

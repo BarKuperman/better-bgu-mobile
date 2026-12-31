@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.core.network.CourseClassification
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -92,7 +93,12 @@ data class AppSettings(
     val quietHoursEnabled: Boolean = false,
     val assignmentRemindersEnabled: Boolean = false,
     val assignmentReminderHoursBefore: Int = 24,
-)
+    val bguCampusOverride: BguCampus? = null,
+    val detectedBguCampus: BguCampus? = null,
+) {
+    val effectiveBguCampus: BguCampus
+        get() = bguCampusOverride ?: detectedBguCampus ?: BguCampus.BEER_SHEVA
+}
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "better_bgu_settings",
@@ -149,6 +155,8 @@ class SettingsRepository(
             quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: false,
             assignmentRemindersEnabled = prefs[KEY_ASSIGNMENT_REMINDERS_ENABLED] ?: false,
             assignmentReminderHoursBefore = (prefs[KEY_ASSIGNMENT_REMINDER_HOURS] ?: 24).coerceIn(3, 72),
+            bguCampusOverride = BguCampus.fromStoredSlug(prefs[KEY_HISTORICAL_SELECTED_CAMPUS]),
+            detectedBguCampus = BguCampus.fromStoredSlug(prefs[KEY_BGU4U_DETECTED_CAMPUS]),
         )
     }
 
@@ -306,6 +314,113 @@ class SettingsRepository(
         context.settingsDataStore.edit { it[KEY_ASSIGNMENT_REMINDER_HOURS] = hours.coerceIn(3, 72) }
     }
 
+    /**
+     * Effective BGU campus for Historical Grade Distribution Search:
+     * 1. Explicit user selection (remembered across sessions)
+     * 2. Auto-detected BGU4U campus (from transcript / Page 22)
+     * 3. Default Beer-Sheva (`0`)
+     */
+    val activeHistoricalCampusFlow: Flow<BguCampus> = context.settingsDataStore.data.map { prefs ->
+        BguCampus.fromStoredSlug(prefs[KEY_HISTORICAL_SELECTED_CAMPUS])
+            ?: BguCampus.fromStoredSlug(prefs[KEY_BGU4U_DETECTED_CAMPUS])
+            ?: BguCampus.BEER_SHEVA
+    }
+
+    val detectedBgu4uCampusFlow: Flow<BguCampus?> = context.settingsDataStore.data.map { prefs ->
+        BguCampus.fromStoredSlug(prefs[KEY_BGU4U_DETECTED_CAMPUS])
+    }
+
+    suspend fun setSelectedHistoricalCampus(campus: BguCampus?) {
+        context.settingsDataStore.edit { prefs ->
+            if (campus == null) {
+                prefs.remove(KEY_HISTORICAL_SELECTED_CAMPUS)
+            } else {
+                prefs[KEY_HISTORICAL_SELECTED_CAMPUS] = campus.slug
+            }
+        }
+    }
+
+    suspend fun setDetectedBgu4uCampus(campus: BguCampus) {
+        context.settingsDataStore.edit { it[KEY_BGU4U_DETECTED_CAMPUS] = campus.slug }
+    }
+
+    suspend fun currentDetectedBgu4uCampus(): BguCampus? = detectedBgu4uCampusFlow.first()
+
+    /**
+     * Strictly per-campus recent search history (Beer-Sheva and Eilat are never mixed).
+     */
+    fun observeHistoricalRecents(campus: BguCampus): Flow<List<String>> {
+        val key = recentsKeyFor(campus)
+        return context.settingsDataStore.data.map { prefs ->
+            decodeRecentsList(prefs[key])
+        }
+    }
+
+    suspend fun recordHistoricalRecent(campus: BguCampus, courseCode: String) {
+        val clean = courseCode.trim()
+        if (clean.isEmpty()) return
+        val key = recentsKeyFor(campus)
+        context.settingsDataStore.edit { prefs ->
+            val current = decodeRecentsList(prefs[key])
+            val updated = (listOf(clean) + current.filterNot { it == clean }).take(MAX_HISTORICAL_RECENTS)
+            prefs[key] = updated.joinToString(",")
+        }
+    }
+
+    suspend fun clearHistoricalRecents(campus: BguCampus) {
+        val key = recentsKeyFor(campus)
+        context.settingsDataStore.edit { it.remove(key) }
+    }
+
+    suspend fun readCatalogRemoteMeta(campus: BguCampus): Pair<String?, Long> {
+        val prefs = context.settingsDataStore.data.first()
+        val etag = prefs[catalogEtagKeyFor(campus)]?.takeIf { it.isNotBlank() }
+        val checkedAt = prefs[catalogCheckedAtKeyFor(campus)] ?: 0L
+        return etag to checkedAt
+    }
+
+    suspend fun saveCatalogRemoteMeta(campus: BguCampus, etag: String?, checkedAtMs: Long) {
+        context.settingsDataStore.edit { prefs ->
+            if (!etag.isNullOrBlank()) {
+                prefs[catalogEtagKeyFor(campus)] = etag
+            }
+            prefs[catalogCheckedAtKeyFor(campus)] = checkedAtMs
+        }
+    }
+
+    suspend fun clearBgu4uUserPreferences() {
+        context.settingsDataStore.edit { prefs ->
+            prefs.remove(KEY_HISTORICAL_SELECTED_CAMPUS)
+            prefs.remove(KEY_BGU4U_DETECTED_CAMPUS)
+            prefs.remove(KEY_HISTORICAL_RECENTS_BS)
+            prefs.remove(KEY_HISTORICAL_RECENTS_EILAT)
+        }
+    }
+
+    private fun recentsKeyFor(campus: BguCampus): Preferences.Key<String> = when (campus) {
+        BguCampus.BEER_SHEVA -> KEY_HISTORICAL_RECENTS_BS
+        BguCampus.EILAT -> KEY_HISTORICAL_RECENTS_EILAT
+    }
+
+    private fun catalogEtagKeyFor(campus: BguCampus): Preferences.Key<String> = when (campus) {
+        BguCampus.BEER_SHEVA -> KEY_CATALOG_ETAG_BS
+        BguCampus.EILAT -> KEY_CATALOG_ETAG_EILAT
+    }
+
+    private fun catalogCheckedAtKeyFor(campus: BguCampus): Preferences.Key<Long> = when (campus) {
+        BguCampus.BEER_SHEVA -> KEY_CATALOG_CHECKED_AT_BS
+        BguCampus.EILAT -> KEY_CATALOG_CHECKED_AT_EILAT
+    }
+
+    private fun decodeRecentsList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_HISTORICAL_RECENTS)
+    }
+
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_AMOLED_DARK = booleanPreferencesKey("amoled_dark")
@@ -334,5 +449,14 @@ class SettingsRepository(
         private val KEY_QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
         private val KEY_ASSIGNMENT_REMINDERS_ENABLED = booleanPreferencesKey("assignment_reminders_enabled")
         private val KEY_ASSIGNMENT_REMINDER_HOURS = intPreferencesKey("assignment_reminder_hours")
+        private val KEY_HISTORICAL_SELECTED_CAMPUS = stringPreferencesKey("historical_dist_selected_campus")
+        private val KEY_BGU4U_DETECTED_CAMPUS = stringPreferencesKey("bgu4u_detected_campus")
+        private val KEY_HISTORICAL_RECENTS_BS = stringPreferencesKey("historical_dist_recents_bs")
+        private val KEY_HISTORICAL_RECENTS_EILAT = stringPreferencesKey("historical_dist_recents_eilat")
+        private val KEY_CATALOG_ETAG_BS = stringPreferencesKey("bgu_catalog_etag_bs")
+        private val KEY_CATALOG_ETAG_EILAT = stringPreferencesKey("bgu_catalog_etag_eilat")
+        private val KEY_CATALOG_CHECKED_AT_BS = longPreferencesKey("bgu_catalog_checked_at_bs")
+        private val KEY_CATALOG_CHECKED_AT_EILAT = longPreferencesKey("bgu_catalog_checked_at_eilat")
+        private const val MAX_HISTORICAL_RECENTS = 8
     }
 }

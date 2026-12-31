@@ -29,9 +29,11 @@ class Bgu4uPdfManager(
         semester: Int,
         term: Bgu4uDistributionTerm,
         bytes: ByteArray,
+        institution: Int = 0,
     ): File = withContext(Dispatchers.IO) {
         val safeCourse = Bgu4uRules.toCourseNumber8(courseCode).ifBlank { "course" }
-        val filename = "dist_${safeCourse}_${year}_${semester}_${term.name.lowercase()}.pdf"
+        val insSuffix = if (institution == 0) "" else "_ins$institution"
+        val filename = "dist_${safeCourse}_${year}_${semester}_${term.name.lowercase()}$insSuffix.pdf"
         writeAtomically(filename, bytes)
     }
 

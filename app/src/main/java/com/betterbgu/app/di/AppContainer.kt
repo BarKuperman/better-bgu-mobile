@@ -108,7 +108,10 @@ class AppContainer(context: Context) {
             gezerClient = gezerClient,
             pdfManager = gezerExamPdfManager,
             credentialProvider = credentialStore,
-            onIdCleared = { bgu4uRepository.clearAllLocalData() },
+            onIdCleared = {
+                bgu4uRepository.clearAllLocalData()
+                settingsRepository.clearBgu4uUserPreferences()
+            },
         )
     }
 
@@ -148,6 +151,14 @@ class AppContainer(context: Context) {
             client = bgu4uClient,
             pdfTextExtractor = pdfTextExtractor,
             pdfManager = bgu4uPdfManager,
+            onCampusDetected = settingsRepository::setDetectedBgu4uCampus,
+        )
+    }
+
+    val bguCourseCatalogRepository: com.betterbgu.app.core.bgu4u.BguCourseCatalogRepository by lazy {
+        com.betterbgu.app.core.bgu4u.BguCourseCatalogRepository(
+            context = appContext,
+            settingsRepository = settingsRepository,
         )
     }
 
@@ -376,6 +387,7 @@ class AppContainer(context: Context) {
                 override suspend fun clearDatabase() {
                     repository.clearAllUserData()
                     settingsRepository.clearAnnouncementPreferences()
+                    settingsRepository.clearBgu4uUserPreferences()
                     settingsRepository.setContinueWatchingDismissedAtMs(0L)
                 }
 

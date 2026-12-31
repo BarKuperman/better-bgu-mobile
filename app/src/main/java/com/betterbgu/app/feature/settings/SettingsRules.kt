@@ -1,5 +1,6 @@
 package com.betterbgu.app.feature.settings
 
+import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules
 import com.betterbgu.app.core.settings.AppSettings
@@ -167,7 +168,11 @@ object SettingsRules {
         SettingsCategory.ACCOUNT -> {
             val userPart = username?.takeIf { it.isNotBlank() } ?: "Signed in"
             val idPart = if (hasGezerId) "ID connected" else "ID not set"
-            "$userPart · $idPart"
+            val campusPart = when (settings.effectiveBguCampus) {
+                BguCampus.EILAT -> "Eilat"
+                BguCampus.BEER_SHEVA -> "Beer-Sheva"
+            }
+            "$userPart · $idPart · $campusPart"
         }
     }
 

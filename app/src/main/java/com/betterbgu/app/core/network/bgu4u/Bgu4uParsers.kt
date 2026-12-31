@@ -136,6 +136,7 @@ object Bgu4uParsers {
     }
 
     private val pKeyRegex = Regex("""p_key=([0-9A-Fa-f]{16,64})""")
+    private val outInstitutionRegex = Regex("""out_institution=(\d+)""")
     private val daEventRegex = Regex("""DAEvent['"]\s*,\s*\[\s*\[\s*['"]?(\d+)['"]?\s*,\s*['"]?([12])['"]?\s*]""")
     private val moedNumRegex = Regex("""(\d+)""")
     private val midtermNumAfterKeywordRegex = Regex(
@@ -345,6 +346,22 @@ object Bgu4uParsers {
     fun extractPKey(html: String): String? {
         val unescaped = unescapeJsonStrings(html)
         return pKeyRegex.find(unescaped)?.groupValues?.getOrNull(1)
+    }
+
+    /**
+     * Extracts the student's BGU4U institution code (`0` = Beer-Sheva, `4` = Eilat, etc.)
+     * from Page 22's hidden `P22_INSTITUTION` input or `GeneratePDF.php` `out_institution=` script.
+     */
+    fun extractPage22Institution(html: String): Int? {
+        val doc = Jsoup.parse(html)
+        val inputVal = doc.selectFirst("input#P22_INSTITUTION, input[name=P22_INSTITUTION]")
+            ?.attr("value")
+            ?.trim()
+            ?.toIntOrNull()
+        if (inputVal != null) return inputVal
+
+        val unescaped = unescapeJsonStrings(html)
+        return outInstitutionRegex.find(unescaped)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
     fun extractPage16Degrees(html: String): List<Bgu4uDegreeOption> {

@@ -130,7 +130,7 @@ class SettingsRulesTest {
             ),
         )
         assertEquals(
-            "kuperman · ID connected",
+            "kuperman · ID connected · Beer-Sheva",
             SettingsRules.categorySummary(
                 category = SettingsCategory.ACCOUNT,
                 settings = settings,
