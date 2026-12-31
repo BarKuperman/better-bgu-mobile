@@ -152,13 +152,17 @@ The portal home cards on `f_login1004/home` are JS-rendered, but `f_kiosk1009/ho
 
 | Col (`data-colstart`) | Hebrew Header | Example Values / Markup | Parsing Notes |
 | :---: | :--- | :--- | :--- |
-| `1` | `מועד` | `1(א')`, `2(ב')` | Exam moed number + Hebrew letter |
+| `1` | `מועד` | `1(א')`, `2(ב')`, `3(ג')`, `4(ד')`, `11(בוחן 1)`, `12(בוחן 2)` | Check midterm keywords (`בוחן`, `אמצע`) **before** moed letters/numbers so `בוחן` never matches `ב` → Moed B; normalize internal sitting codes `11..19` → midterm `1..9` (`code - 10`) to match Gezer `בוחן 1`/`בוחן 2` |
 | `2` | `תאריך בחינה/עבודה` | `01/02/2026` | **`dd/MM/yyyy`** (slash-separated) |
 | `3` | `ציון בחינה/עבודה כפי שדווח ע"י המרצה` | `85`, `84.5`, *(empty)* | Integer or decimal |
 | `4` | `ציון סופי כפי שדווח ע"י המרצה` | `88`, `91`, *(empty)* | Lecturer-reported course final grade |
-| `5` | `התפלגות ציוני בחינה/עבודה כפי שהוזנו ע"י המרצה` | `javascript:$.event.trigger('DAEvent', [['<EXAM_ID>',1]]);` | Opens Page `35` with `P35_TYPE=1` (§5) |
-| `6` | `התפלגות ציונים סופיים כפי שהוזנו ע"י המרצה` | `javascript:$.event.trigger('DAEvent', [['<EXAM_ID>',2]]);` | Opens Page `35` with `P35_TYPE=2` (§5) |
+| `5` | `התפלגות ציוני בחינה/עבודה כפי שהוזנו ע"י המרצה` | `javascript:$.event.trigger('DAEvent', [['<EXAM_ID>',1]]);` | Opens Page `35` with `P35_TYPE=1` (§5). APEX HTML-escapes quotes as `&#x27;` — read decoded `anchor.attr("href")` rather than raw cell HTML. |
+| `6` | `התפלגות ציונים סופיים כפי שהוזנו ע"י המרצה` | `javascript:$.event.trigger('DAEvent', [['<EXAM_ID>',2]]);` | Opens Page `35` with `P35_TYPE=2` (§5). Shares the exact same `<EXAM_ID>` sitting ID as col `5`. |
 | `7` | `הערת מרצה` | `javascript:alert('...');` | Lecturer comment |
+
+- **Parser quirks (live-verified):**
+  - Match `table#my_published_grades`, `#my_published_grades table` (region `<div>` wrapper), or any table containing `a[href*=DAEvent]`.
+  - Some courses hide the column-5 (`P35_TYPE=1`) link while exposing column 6 (`P35_TYPE=2`) or an empty-text anchor with the same `<EXAM_ID>`. Querying Page `35` with `P35_EXAM=<EXAM_ID>,P35_TYPE=1` still returns the exam distribution whenever the lecturer uploaded exam grades (falling back to unavailable if Page `35` returns an empty series).
 
 - **Verified `DAEvent` JS Handler (from Page `22` `<script>`):**
   ```js
@@ -186,7 +190,9 @@ GET https://bgu4u22.bgu.ac.il/apex/f?p=1009:35:<SESSION>::NO::P35_EXAM,P35_TYPE:
   - `P35_TYPE=1` (in `#R999605043862569440`): `#P35_AVG_1` (`ממוצע`), `#P35_STD_1` (`סטיית תקן`)
   - `P35_TYPE=2` (in `#R999605584606569445`): `#P35_AVG_FINAL_1` (`ממוצע`), `#P35_STD_FINAL_1` (`סטיית תקן`)
 - **Chart JSON Endpoint (`POST /apex/wwv_flow.ajax`, `Accept: application/json`, `Content-Type: application/x-www-form-urlencoded; charset=UTF-8`):**
-  - Parses `ajaxIdentifier` for `#R999602730319569417` (`apex.widget.jetChart`, unescaping `\u002F`) and `#pSalt` from Page `35` HTML.
+  - Oracle APEX 20.2's `apex.widget.jetChart.init(...)` passes the region plugin `ajaxIdentifier` either as a positional string argument (`"UkVHSU9OIFRZUEV..."` — Base64 of `"REGION TYPE~"`, unescaping `\u002F` → `/`) or inside a multi-KB options object (`> 1,200` chars after `"jetChart"`). Match `UkVHSU9OIFRZUEV...` directly inside `<script>` tags first, then fall back to a wide forward `"ajaxIdentifier"` search.
+  - Send `p_flow_id=1009`, `p_flow_step_id=35`, `p_instance=<SESSION>`, `p_debug=""`, `p_request=PLUGIN=<ajaxIdentifier>`, and `p_json={"salt":"<pSalt>"}` (~290 bytes, matching live browser traffic; fall back once with full `pageItems` if needed).
+  - Treat missing chart scripts, empty `series`/`items`, or `totalExaminees == 0` as **unavailable** (`SessionCallResult.Value(null)`), never as an expired session.
   - Returns `200 OK`, `Content-Type: application/json`:
     ```json
     {
