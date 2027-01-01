@@ -165,9 +165,12 @@ object GezerExamRules {
      * Selects the most recent semester that has at least one graded exam as the initial Grades
      * tab filter, avoiding landing on an empty current semester before exams are graded.
      */
-    fun defaultGradesSemesterTitle(exams: List<ExamRecordEntity>): String? {
+    fun defaultGradesSemesterTitle(
+        exams: List<ExamRecordEntity>,
+        bgu4uFallbackExamIds: Set<String> = emptySet(),
+    ): String? {
         return exams
-            .filter { it.gradeStatus == ExamGradeStatus.GRADED }
+            .filter { it.gradeStatus == ExamGradeStatus.GRADED || it.id in bgu4uFallbackExamIds }
             .minByOrNull { it.semesterOrder }
             ?.semesterTitle
     }
@@ -175,12 +178,14 @@ object GezerExamRules {
     /**
      * Filters exams for the Grades view. When [showAllMoeds] is `false`, hides unattempted
      * moed rows (`NOT_REPORTED` such as untaken Moed B / special moeds) and unscheduled
-     * placeholder rows that have no grade yet.
+     * placeholder rows that have no grade yet (unless backed by a BGU4U fallback grade in
+     * [bgu4uFallbackExamIds]).
      */
     fun filterForGradesView(
         exams: List<ExamRecordEntity>,
         selectedSemesterTitle: String?,
         showAllMoeds: Boolean,
+        bgu4uFallbackExamIds: Set<String> = emptySet(),
     ): List<ExamRecordEntity> {
         return exams.asSequence()
             .filter { exam ->
@@ -190,7 +195,7 @@ object GezerExamRules {
                 if (showAllMoeds) {
                     true
                 } else {
-                    val hasGrade = exam.gradeStatus == ExamGradeStatus.GRADED
+                    val hasGrade = exam.gradeStatus == ExamGradeStatus.GRADED || exam.id in bgu4uFallbackExamIds
                     val isUnattempted = exam.gradeStatus == ExamGradeStatus.NOT_REPORTED
                     val isUnscheduledPlaceholder = exam.examDateEpochDay == null && !hasGrade
                     val isPaperWithoutGrade = exam.examDateText.trim() == "עבודה" && !hasGrade
@@ -262,18 +267,25 @@ object GezerExamRules {
     fun computeSemesterSummary(
         semesterTitle: String,
         semesterExams: List<ExamRecordEntity>,
+        bgu4uFallbackFinalGradesByCourseKey: Map<String, Double> = emptyMap(),
     ): SemesterGradeSummary {
         val byCourse = semesterExams
             .filter { it.finalGradeValue != null }
             .groupBy { "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}" }
 
-        val courseFinalGrades = byCourse.values.mapNotNull { rows ->
+        val courseFinalGrades = mutableListOf<Double>()
+        for (rows in byCourse.values) {
             val latest = rows.maxWithOrNull(
                 compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
                     .thenBy { it.publishedAtEpochMs }
                     .thenBy { moedSortRank(it.moed) },
             )
-            latest?.finalGradeValue
+            latest?.finalGradeValue?.let { courseFinalGrades.add(it) }
+        }
+        for ((courseKey, fallbackGrade) in bgu4uFallbackFinalGradesByCourseKey) {
+            if (courseKey !in byCourse) {
+                courseFinalGrades.add(fallbackGrade)
+            }
         }
 
         val average = if (courseFinalGrades.isNotEmpty()) {

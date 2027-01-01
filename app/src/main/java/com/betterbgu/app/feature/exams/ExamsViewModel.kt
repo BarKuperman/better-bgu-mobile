@@ -4,8 +4,13 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.bgu4u.Bgu4uRepository
+import com.betterbgu.app.core.bgu4u.Bgu4uRules
+import com.betterbgu.app.core.bgu4u.GezerCourseDistributionTarget
 import com.betterbgu.app.core.calendar.CalendarExportHelper
+import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.ExamGradeStatus
 import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.error.AppError
 import com.betterbgu.app.core.error.AppErrorMapper
@@ -19,6 +24,9 @@ import com.betterbgu.app.core.network.gezer.GezerAuthException
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialStore
 import com.betterbgu.app.ui.theme.AppSnackbarEvent
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +38,6 @@ import kotlinx.coroutines.launch
 enum class ExamsTab {
     UPCOMING,
     GRADES,
-    BGU4U,
 }
 
 data class ExamCardModel(
@@ -47,6 +54,7 @@ data class UpcomingMonthGroup(
 data class ExamSittingModel(
     val exam: ExamRecordEntity,
     val isDownloadingPdf: Boolean,
+    val bgu4uFallbackGradeText: String? = null,
 )
 
 data class CourseGradeCardModel(
@@ -58,8 +66,12 @@ data class CourseGradeCardModel(
     val matchedCourse: CourseEntity?,
     val headlineGradeText: String?,
     val headlineGradeValue: Double?,
+    val isHeadlineFromBgu4u: Boolean = false,
+    val distributionTarget: GezerCourseDistributionTarget? = null,
     val sittings: List<ExamSittingModel>,
-)
+) {
+    val canShowDistribution: Boolean get() = distributionTarget != null
+}
 
 data class ExamsUiState(
     val isInitialLoading: Boolean = true,
@@ -80,9 +92,9 @@ data class ExamsUiState(
     val semesterSummary: SemesterGradeSummary? = null,
     val todayEpochDay: Long = GezerExamRules.todayEpochDay(),
     val lastSyncedAtMs: Long = 0L,
+    val bgu4uLastSyncedAtMs: Long = 0L,
     val highlightedExamId: String? = null,
     val scrollToExamId: String? = null,
-    val returnToBgu4uOnBack: Boolean = false,
     val error: AppError? = null,
     val needsCredentialUpdate: Boolean = false,
     val snackbarEvent: AppSnackbarEvent? = null,
@@ -96,7 +108,6 @@ private data class ExamsLocalControls(
     val showAllMoeds: Boolean = false,
     val highlightedExamId: String? = null,
     val scrollToExamId: String? = null,
-    val returnToBgu4uOnBack: Boolean = false,
     val isRefreshing: Boolean = false,
     val isConnectingId: Boolean = false,
     val idInputError: String? = null,
@@ -107,24 +118,64 @@ private data class ExamsLocalControls(
     val lastSessionSyncedAtMs: Long = 0L,
 )
 
+private data class ExamsSourcesSnapshot(
+    val hasGezerId: Boolean,
+    val exams: List<ExamRecordEntity>,
+    val moodleCourses: List<CourseEntity>,
+    val bgu4uCourses: List<Bgu4uCourseRecordEntity>,
+)
+
 class ExamsViewModel(
     private val credentialStore: CredentialStore,
     private val gezerRepository: GezerRepository,
+    private val bgu4uRepository: Bgu4uRepository,
     private val moodleRepository: MoodleRepository,
     private val pdfManager: GezerExamPdfManager,
+    initialHighlightSemester: String? = null,
+    initialHighlightExamId: String? = null,
 ) : ViewModel() {
 
-    private val controls = MutableStateFlow(ExamsLocalControls())
+    private val controls = MutableStateFlow(
+        if (!initialHighlightSemester.isNullOrBlank() && !initialHighlightExamId.isNullOrBlank()) {
+            ExamsLocalControls(
+                selectedTab = ExamsTab.GRADES,
+                selectedSemesterTitle = initialHighlightSemester,
+                hasExplicitSemesterSelection = true,
+                highlightedExamId = initialHighlightExamId,
+                scrollToExamId = initialHighlightExamId,
+            )
+        } else {
+            ExamsLocalControls()
+        },
+    )
     private val snackbarEvent = MutableStateFlow<AppSnackbarEvent?>(null)
     private var hasAutoSyncedOnEnter = false
+    private var bgu4uSoftSyncJob: Job? = null
 
-    val uiState: StateFlow<ExamsUiState> = combine(
+    private val sourcesFlow = combine(
         credentialStore.hasGezerIdFlow,
         gezerRepository.observeExams(),
         moodleRepository.observeCourses(com.betterbgu.app.core.network.CourseClassification.ALL),
+        bgu4uRepository.observeAllCourses(),
+    ) { hasGezerId, exams, moodleCourses, bgu4uCourses ->
+        ExamsSourcesSnapshot(
+            hasGezerId = hasGezerId,
+            exams = exams,
+            moodleCourses = moodleCourses,
+            bgu4uCourses = bgu4uCourses,
+        )
+    }
+
+    val uiState: StateFlow<ExamsUiState> = combine(
+        sourcesFlow,
         controls,
         snackbarEvent,
-    ) { hasGezerId, exams, moodleCourses, ctrl, snackbar ->
+    ) { sources, ctrl, snackbar ->
+        val hasGezerId = sources.hasGezerId
+        val exams = sources.exams
+        val moodleCourses = sources.moodleCourses
+        val bgu4uCourses = sources.bgu4uCourses
+
         val upcomingAllRaw = GezerExamRules.selectUpcomingScheduled(
             exams = exams,
             todayEpochDay = ctrl.todayEpochDay,
@@ -137,6 +188,11 @@ class ExamsViewModel(
             selectedMoeds = effectiveSelectedMoeds,
         )
 
+        val bgu4uFallbackExamIds = Bgu4uRules.collectGezerExamIdsWithBgu4uFallback(
+            exams = exams,
+            bgu4uCourses = bgu4uCourses,
+        )
+
         val semesterTitles = exams
             .sortedBy { it.semesterOrder }
             .map { it.semesterTitle }
@@ -145,17 +201,25 @@ class ExamsViewModel(
         val effectiveSemester = if (ctrl.hasExplicitSemesterSelection) {
             ctrl.selectedSemesterTitle?.takeIf { it in semesterTitles }
         } else {
-            GezerExamRules.defaultGradesSemesterTitle(exams)?.takeIf { it in semesterTitles }
+            GezerExamRules.defaultGradesSemesterTitle(
+                exams = exams,
+                bgu4uFallbackExamIds = bgu4uFallbackExamIds,
+            )?.takeIf { it in semesterTitles }
         }
 
         val forceShowForHighlighted = ctrl.highlightedExamId != null &&
-            exams.any { it.id == ctrl.highlightedExamId && it.gradeStatus != com.betterbgu.app.core.database.ExamGradeStatus.GRADED }
+            exams.any {
+                it.id == ctrl.highlightedExamId &&
+                    it.gradeStatus != ExamGradeStatus.GRADED &&
+                    it.id !in bgu4uFallbackExamIds
+            }
         val effectiveShowAllMoeds = ctrl.showAllMoeds || forceShowForHighlighted
 
         val filteredGradesRaw = GezerExamRules.filterForGradesView(
             exams = exams,
             selectedSemesterTitle = effectiveSemester,
             showAllMoeds = effectiveShowAllMoeds,
+            bgu4uFallbackExamIds = bgu4uFallbackExamIds,
         )
         val groupedGrades = GezerExamRules.groupGradesByCourse(filteredGradesRaw)
 
@@ -197,6 +261,28 @@ class ExamsViewModel(
         }
 
         val gradeCourseCards = groupedGrades.map { group ->
+            val matchedBgu4u = Bgu4uRules.matchBgu4uRecordForGezerCourse(
+                courseNumber = group.courseNumber,
+                semesterTitle = group.semesterTitle,
+                bgu4uCourses = bgu4uCourses,
+            )
+            val bgu4uFallback = if (group.headlineGradeText.isNullOrBlank()) {
+                Bgu4uRules.resolveBgu4uCourseFallbackGrade(matchedBgu4u)
+            } else {
+                null
+            }
+            val headlineText = group.headlineGradeText?.takeIf { it.isNotBlank() } ?: bgu4uFallback?.gradeText
+            val headlineValue = if (!group.headlineGradeText.isNullOrBlank()) {
+                group.headlineGradeValue
+            } else {
+                bgu4uFallback?.gradeValue
+            }
+            val distributionTarget = Bgu4uRules.resolveGezerCourseDistributionTarget(
+                semesterTitle = group.semesterTitle,
+                courseNumber = group.courseNumber,
+                sittings = group.sittings,
+                matchedBgu4u = matchedBgu4u,
+            )
             CourseGradeCardModel(
                 groupKey = group.groupKey,
                 semesterOrder = group.semesterOrder,
@@ -204,12 +290,18 @@ class ExamsViewModel(
                 courseNumber = group.courseNumber,
                 courseName = group.courseName,
                 matchedCourse = resolveCourse(group.courseNumber, group.courseName),
-                headlineGradeText = group.headlineGradeText,
-                headlineGradeValue = group.headlineGradeValue,
+                headlineGradeText = headlineText,
+                headlineGradeValue = headlineValue,
+                isHeadlineFromBgu4u = bgu4uFallback != null,
+                distributionTarget = distributionTarget,
                 sittings = group.sittings.map { sitting ->
                     ExamSittingModel(
                         exam = sitting,
                         isDownloadingPdf = sitting.id in ctrl.downloadingExamIds,
+                        bgu4uFallbackGradeText = Bgu4uRules.resolveBgu4uSittingFallbackGrade(
+                            exam = sitting,
+                            record = matchedBgu4u,
+                        ),
                     )
                 },
             )
@@ -220,9 +312,28 @@ class ExamsViewModel(
         } else {
             exams
         }
+        val bgu4uFallbackFinalByKey = buildMap<String, Double> {
+            val byCourse = summarySource.groupBy {
+                "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}"
+            }
+            for ((courseKey, rows) in byCourse) {
+                if (rows.any { it.finalGradeValue != null }) continue
+                val first = rows.first()
+                val matchedBgu4u = Bgu4uRules.matchBgu4uRecordForGezerCourse(
+                    courseNumber = first.courseNumber,
+                    semesterTitle = first.semesterTitle,
+                    bgu4uCourses = bgu4uCourses,
+                )
+                val fallbackVal = Bgu4uRules.resolveBgu4uCourseFallbackGrade(matchedBgu4u)?.gradeValue
+                if (fallbackVal != null) {
+                    put(courseKey, fallbackVal)
+                }
+            }
+        }
         val summary = GezerExamRules.computeSemesterSummary(
             semesterTitle = effectiveSemester ?: "כל הסמסטרים",
             semesterExams = summarySource,
+            bgu4uFallbackFinalGradesByCourseKey = bgu4uFallbackFinalByKey,
         ).takeIf { it.gradedCourseCount > 0 }
 
         ExamsUiState(
@@ -248,9 +359,9 @@ class ExamsViewModel(
                 exams = exams,
                 sessionSyncedAtMs = ctrl.lastSessionSyncedAtMs,
             ),
+            bgu4uLastSyncedAtMs = bgu4uCourses.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             highlightedExamId = ctrl.highlightedExamId,
             scrollToExamId = ctrl.scrollToExamId,
-            returnToBgu4uOnBack = ctrl.returnToBgu4uOnBack,
             error = ctrl.error,
             needsCredentialUpdate = ctrl.needsCredentialUpdate,
             snackbarEvent = snackbar,
@@ -268,16 +379,22 @@ class ExamsViewModel(
         if (controls.value.isConnectingId || controls.value.isRefreshing) return
         if (!hasAutoSyncedOnEnter) {
             hasAutoSyncedOnEnter = true
+            val now = System.currentTimeMillis()
             val isStale = state.lastSyncedAtMs == 0L ||
-                (System.currentTimeMillis() - state.lastSyncedAtMs) > STALE_THRESHOLD_MS
+                (now - state.lastSyncedAtMs) > STALE_THRESHOLD_MS
+            val isBgu4uStale = state.bgu4uLastSyncedAtMs == 0L ||
+                (now - state.bgu4uLastSyncedAtMs) > BGU4U_STALE_THRESHOLD_MS
             if (isStale) {
                 refresh()
+            } else if (isBgu4uStale) {
+                refreshBgu4uSilently()
             }
         }
     }
 
     fun onGezerDisconnected() {
         hasAutoSyncedOnEnter = false
+        bgu4uSoftSyncJob?.cancel()
         if (controls.value.lastSessionSyncedAtMs != 0L) {
             controls.update { it.copy(lastSessionSyncedAtMs = 0L) }
         }
@@ -294,7 +411,6 @@ class ExamsViewModel(
         controls.update {
             it.copy(
                 selectedTab = tab,
-                returnToBgu4uOnBack = false,
                 highlightedExamId = null,
                 scrollToExamId = null,
             )
@@ -309,7 +425,6 @@ class ExamsViewModel(
                 hasExplicitSemesterSelection = true,
                 highlightedExamId = examId,
                 scrollToExamId = examId,
-                returnToBgu4uOnBack = true,
             )
         }
     }
@@ -322,14 +437,10 @@ class ExamsViewModel(
         controls.update { it.copy(highlightedExamId = null) }
     }
 
-    fun returnToBgu4uFromGezer() {
-        controls.update {
-            it.copy(
-                selectedTab = ExamsTab.BGU4U,
-                returnToBgu4uOnBack = false,
-                highlightedExamId = null,
-                scrollToExamId = null,
-            )
+    private fun refreshBgu4uSilently() {
+        if (bgu4uSoftSyncJob?.isActive == true) return
+        bgu4uSoftSyncJob = viewModelScope.launch {
+            bgu4uRepository.syncTranscriptAndGrades()
         }
     }
 
@@ -400,6 +511,7 @@ class ExamsViewModel(
                     snackbarEvent.value = AppSnackbarEvent(
                         message = if (count > 0) "Loaded $count exam records" else "Connected to BGU Gezer",
                     )
+                    refreshBgu4uSilently()
                 },
                 onFailure = { error ->
                     controls.update {
@@ -421,7 +533,16 @@ class ExamsViewModel(
         if (controls.value.isRefreshing || controls.value.isConnectingId) return
         viewModelScope.launch {
             controls.update { it.copy(isRefreshing = true, error = null, needsCredentialUpdate = false) }
-            val result = gezerRepository.syncExams(includeHistory = true)
+            val result = coroutineScope {
+                val gezerDeferred = async { gezerRepository.syncExams(includeHistory = true) }
+                val bgu4uDeferred = async {
+                    // Fail softly on BGU4U so Gezer refresh still succeeds even if BGU4U is unreachable
+                    bgu4uRepository.syncTranscriptAndGrades()
+                }
+                val gezerResult = gezerDeferred.await()
+                bgu4uDeferred.await()
+                gezerResult
+            }
             result.fold(
                 onSuccess = {
                     hasAutoSyncedOnEnter = true
@@ -525,21 +646,28 @@ class ExamsViewModel(
     class Factory(
         private val credentialStore: CredentialStore,
         private val gezerRepository: GezerRepository,
+        private val bgu4uRepository: Bgu4uRepository,
         private val moodleRepository: MoodleRepository,
         private val pdfManager: GezerExamPdfManager,
+        private val initialHighlightSemester: String? = null,
+        private val initialHighlightExamId: String? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return ExamsViewModel(
                 credentialStore = credentialStore,
                 gezerRepository = gezerRepository,
+                bgu4uRepository = bgu4uRepository,
                 moodleRepository = moodleRepository,
                 pdfManager = pdfManager,
+                initialHighlightSemester = initialHighlightSemester,
+                initialHighlightExamId = initialHighlightExamId,
             ) as T
         }
     }
 
     companion object {
         private const val STALE_THRESHOLD_MS = 5L * 60L * 1000L
+        private const val BGU4U_STALE_THRESHOLD_MS = 15L * 60L * 1000L
     }
 }

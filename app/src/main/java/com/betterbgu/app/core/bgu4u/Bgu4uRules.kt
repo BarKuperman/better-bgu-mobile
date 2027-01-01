@@ -2,7 +2,9 @@ package com.betterbgu.app.core.bgu4u
 
 import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.ExamGradeStatus
 import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.exams.GezerExamRules
 import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
 import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
 import com.betterbgu.app.core.network.bgu4u.Bgu4uParsers
@@ -185,6 +187,17 @@ data class StudentDistributionPosition(
     val estimatedPercentile: Int?,
 )
 
+data class GezerBgu4uGradeFallback(
+    val gradeText: String,
+    val gradeValue: Double?,
+)
+
+data class GezerCourseDistributionTarget(
+    val courseCode: String,
+    val year: Int,
+    val semester: Int,
+)
+
 /**
  * Pure-JVM rules for BGU4U course-code bridging, Hebrew/English title resolution,
  * semester labeling, weighted semester averages, and distribution math.
@@ -206,6 +219,196 @@ object Bgu4uRules {
     fun toCourseNumber8(courseCode: String): String {
         val m = dottedCodeRegex.find(courseCode.trim()) ?: return courseCode.filter { it.isDigit() }
         return "${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]}"
+    }
+
+    /**
+     * Converts an 8-digit Gezer/Moodle course number (`10112031`) to a 3-part BGU code
+     * (`101.1.2031`), or normalizes an already dotted 3-part code.
+     */
+    fun fromCourseNumber8ToCode(courseNumber: String): String? {
+        val trimmed = courseNumber.trim()
+        dottedCodeRegex.find(trimmed)?.let { m ->
+            return "${m.groupValues[1]}.${m.groupValues[2]}.${m.groupValues[3]}"
+        }
+        val digits = trimmed.filter { it.isDigit() }
+        if (digits.length != 8) return null
+        return "${digits.substring(0, 3)}.${digits[3]}.${digits.substring(4)}"
+    }
+
+    /**
+     * Finds the matching BGU4U course record for a Gezer course card by 8-digit course number
+     * and parsed `(year, semester)`, strictly scoping to the same semester when parseable so
+     * retakes in other semesters never collide.
+     */
+    fun matchBgu4uRecordForGezerCourse(
+        courseNumber: String,
+        semesterTitle: String,
+        bgu4uCourses: List<Bgu4uCourseRecordEntity>,
+    ): Bgu4uCourseRecordEntity? {
+        val digits = toCourseNumber8(courseNumber)
+        if (digits.length != 8) return null
+        val candidates = bgu4uCourses.filter { it.courseNumber8 == digits }
+        if (candidates.isEmpty()) return null
+        val parsedTerm = parseGezerSemesterTitle(semesterTitle)
+        return if (parsedTerm != null) {
+            candidates.firstOrNull { it.year == parsedTerm.first && it.semester == parsedTerm.second }
+        } else {
+            candidates.singleOrNull()
+        }
+    }
+
+    /**
+     * Resolves a course-level fallback grade from BGU4U when Gezer has no grade yet.
+     */
+    fun resolveBgu4uCourseFallbackGrade(
+        record: Bgu4uCourseRecordEntity?,
+    ): GezerBgu4uGradeFallback? {
+        if (record == null) return null
+        val status = runCatching { Bgu4uGradeStatus.valueOf(record.gradeStatus) }
+            .getOrDefault(Bgu4uGradeStatus.PENDING)
+        return when (status) {
+            Bgu4uGradeStatus.GRADED -> record.numericGrade?.let { grade ->
+                GezerBgu4uGradeFallback(
+                    gradeText = grade.toString(),
+                    gradeValue = grade.toDouble(),
+                )
+            }
+            Bgu4uGradeStatus.PASS -> GezerBgu4uGradeFallback(
+                gradeText = "עובר",
+                gradeValue = null,
+            )
+            Bgu4uGradeStatus.EXEMPT -> GezerBgu4uGradeFallback(
+                gradeText = "פטור",
+                gradeValue = null,
+            )
+            Bgu4uGradeStatus.FAILED -> GezerBgu4uGradeFallback(
+                gradeText = record.numericGrade?.toString() ?: "נכשל",
+                gradeValue = record.numericGrade?.toDouble() ?: 0.0,
+            )
+            Bgu4uGradeStatus.PENDING,
+            Bgu4uGradeStatus.TUITION_HOLD,
+            -> {
+                val latestMoed = decodeMoedGrades(record.moedGradesJson)
+                    .lastOrNull { it.numericGrade != null || it.gradeText.isNotBlank() }
+                latestMoed?.let { moed ->
+                    GezerBgu4uGradeFallback(
+                        gradeText = moed.gradeText.ifBlank { moed.numericGrade?.toString().orEmpty() },
+                        gradeValue = moed.numericGrade?.toDouble(),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolves a sitting-level fallback grade from BGU4U's per-moed transcript breakdown when
+     * Gezer has not reported a grade for this sitting yet. Never overrides an existing Gezer grade
+     * and never maps midterms (`בוחן`) to a moed final grade.
+     */
+    fun resolveBgu4uSittingFallbackGrade(
+        exam: ExamRecordEntity,
+        record: Bgu4uCourseRecordEntity?,
+    ): String? {
+        if (record == null) return null
+        val hasGezerGrade = exam.gradeStatus == ExamGradeStatus.GRADED &&
+            (!exam.examGradeText.isNullOrBlank() || !exam.finalGradeText.isNullOrBlank())
+        if (hasGezerGrade) return null
+
+        val moedNum = when (Bgu4uParsers.classifySittingLabel(exam.moed).type) {
+            Bgu4uSittingType.MOED_A -> 1
+            Bgu4uSittingType.MOED_B -> 2
+            Bgu4uSittingType.MOED_C -> 3
+            Bgu4uSittingType.MOED_D -> 4
+            Bgu4uSittingType.MIDTERM,
+            Bgu4uSittingType.OTHER,
+            -> null
+        } ?: return null
+
+        val matchedMoed = decodeMoedGrades(record.moedGradesJson)
+            .firstOrNull { it.moedNumber == moedNum }
+            ?: return null
+        return matchedMoed.gradeText.trim().takeIf { it.isNotEmpty() }
+            ?: matchedMoed.numericGrade?.toString()
+    }
+
+    /**
+     * Collects Gezer [ExamRecordEntity.id]s that should remain visible in the Gezer grades view
+     * (even when `showAllMoeds == false`) because BGU4U has a grade for that sitting or course.
+     */
+    fun collectGezerExamIdsWithBgu4uFallback(
+        exams: List<ExamRecordEntity>,
+        bgu4uCourses: List<Bgu4uCourseRecordEntity>,
+    ): Set<String> {
+        if (exams.isEmpty() || bgu4uCourses.isEmpty()) return emptySet()
+        val result = HashSet<String>()
+        val grouped = exams.groupBy { "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}" }
+        for ((_, rows) in grouped) {
+            val first = rows.first()
+            val matchedRecord = matchBgu4uRecordForGezerCourse(
+                courseNumber = first.courseNumber,
+                semesterTitle = first.semesterTitle,
+                bgu4uCourses = bgu4uCourses,
+            ) ?: continue
+
+            var matchedAnySitting = false
+            for (row in rows) {
+                if (resolveBgu4uSittingFallbackGrade(row, matchedRecord) != null) {
+                    result.add(row.id)
+                    matchedAnySitting = true
+                }
+            }
+
+            val hasAnyGezerGrade = rows.any { it.gradeStatus == ExamGradeStatus.GRADED }
+            if (!hasAnyGezerGrade && !matchedAnySitting && resolveBgu4uCourseFallbackGrade(matchedRecord) != null) {
+                val primaryRow = rows.minWithOrNull(
+                    compareBy<ExamRecordEntity> { GezerExamRules.moedSortRank(it.moed) }
+                        .thenBy { it.rowOrder },
+                )
+                if (primaryRow != null) {
+                    result.add(primaryRow.id)
+                }
+            }
+        }
+        return result
+    }
+
+    /**
+     * Resolves the Registrar/BGU4U distribution target for a Gezer course card, returning `null`
+     * when the semester or 3-part course code cannot be resolved or no distribution-eligible grade
+     * exists yet (matching [com.betterbgu.app.feature.bgu4u.Bgu4uCourseCardModel.canShowDistribution]).
+     */
+    fun resolveGezerCourseDistributionTarget(
+        semesterTitle: String,
+        courseNumber: String,
+        sittings: List<ExamRecordEntity>,
+        matchedBgu4u: Bgu4uCourseRecordEntity?,
+    ): GezerCourseDistributionTarget? {
+        val (year, semester) = matchedBgu4u
+            ?.takeIf { it.year > 0 && it.semester > 0 }
+            ?.let { it.year to it.semester }
+            ?: parseGezerSemesterTitle(semesterTitle)
+            ?: return null
+        val courseCode = matchedBgu4u?.courseCode?.trim()?.takeIf { it.isNotEmpty() }
+            ?: fromCourseNumber8ToCode(courseNumber)
+            ?: return null
+
+        val hasGezerGrade = sittings.any { it.examGradeValue != null || it.finalGradeValue != null }
+        val hasBgu4uGrade = if (matchedBgu4u != null) {
+            val status = runCatching { Bgu4uGradeStatus.valueOf(matchedBgu4u.gradeStatus) }
+                .getOrDefault(Bgu4uGradeStatus.PENDING)
+            status == Bgu4uGradeStatus.GRADED ||
+                status == Bgu4uGradeStatus.FAILED ||
+                decodeMoedGrades(matchedBgu4u.moedGradesJson).isNotEmpty()
+        } else {
+            false
+        }
+
+        if (!hasGezerGrade && !hasBgu4uGrade) return null
+        return GezerCourseDistributionTarget(
+            courseCode = courseCode,
+            year = year,
+            semester = semester,
+        )
     }
 
     fun buildCourseRecordId(year: Int, semester: Int, courseCode: String, rowIndex: Int): String {

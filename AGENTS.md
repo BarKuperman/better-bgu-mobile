@@ -61,7 +61,7 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
 - `core/update/` — `AppUpdateManager` coordinates foreground checks, downloads and retries. `GitHubReleaseClient` fetches releases and assets, `AppUpdateRules` evaluates versions, `ApkInstaller` verifies and opens APKs, and `ReleaseNotes` parses basic Markdown.
 - `feature/updates/UpdateUi.kt` — The Courses consent prompt and update card, Storage & Diagnostics controls, and release details sheet share one manager from `AppContainer`.
 - `feature/` — Self-contained Compose screens & ViewModels (`auth`, `courses`, `coursehub` incl. `CourseDetailsScreen`, `coursepage`, `videos`, `files`, `assignments`, `quizzes`, `grades`, `announcements`, `forums`, `zoom`, `exams`, `bgu4u`, `more`, `overview`, `saved`, `watchlist`, `downloads`, `player`, `settings`).
-- `ui/navigation/AppNavHost.kt` — Single `NavHost` (root shell: Courses, Deadlines, Saved, More + dedicated routes for Exams & Grades, Historical Distributions, and Settings), routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
+- `ui/navigation/AppNavHost.kt` — Single `NavHost` (root shell: Courses, Deadlines, Saved, More + dedicated routes for Exams, Grades, Historical Distributions, and Settings), routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
 - `ui/theme/` — `Theme.kt`, `Color.kt`, `CourseAccentColors.kt`, `CourseIcons.kt`, `GezerIcons.kt`, `StudyComponents.kt`, `BidiText.kt`, `AdaptiveLayout.kt`, `AdaptiveTwoPane.kt`, `AppMotion.kt`, `AppRefreshBox.kt`, `AppSnackbarHost.kt`, `TimeFormatting.kt`.
 
 ---

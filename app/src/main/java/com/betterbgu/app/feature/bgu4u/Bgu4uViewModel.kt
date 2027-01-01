@@ -20,6 +20,7 @@ import com.betterbgu.app.core.bgu4u.DistributionCohortOption
 import com.betterbgu.app.core.bgu4u.DistributionKind
 import com.betterbgu.app.core.bgu4u.DistributionSharePayload
 import com.betterbgu.app.core.bgu4u.DistributionSource
+import com.betterbgu.app.core.bgu4u.GezerCourseDistributionTarget
 import com.betterbgu.app.core.bgu4u.StudentDistributionPosition
 import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.Bgu4uGradeDistributionEntity
@@ -204,6 +205,8 @@ data class HistoricalSearchUiState(
 data class Bgu4uUiState(
     val isInitialLoading: Boolean = true,
     val hasId: Boolean = false,
+    val isConnectingId: Boolean = false,
+    val idInputError: String? = null,
     val isRefreshing: Boolean = false,
     val isExportingTranscript: Boolean = false,
     val summary: Bgu4uTranscriptSummaryEntity? = null,
@@ -234,6 +237,8 @@ private data class HistoricalLocalControls(
 
 private data class Bgu4uLocalControls(
     val selectedSemesterId: String? = null,
+    val isConnectingId: Boolean = false,
+    val idInputError: String? = null,
     val isRefreshing: Boolean = false,
     val isExportingTranscript: Boolean = false,
     val error: AppError? = null,
@@ -417,6 +422,8 @@ class Bgu4uViewModel(
         Bgu4uUiState(
             isInitialLoading = false,
             hasId = data.hasId,
+            isConnectingId = controls.isConnectingId,
+            idInputError = controls.idInputError,
             isRefreshing = controls.isRefreshing,
             isExportingTranscript = controls.isExportingTranscript,
             summary = data.summary,
@@ -470,6 +477,49 @@ class Bgu4uViewModel(
 
     fun selectSemester(key: Bgu4uSemesterKey) {
         localControls.update { it.copy(selectedSemesterId = key.id) }
+    }
+
+    fun clearIdInputError() {
+        localControls.update { it.copy(idInputError = null) }
+    }
+
+    fun connectWithId(idNumber: String) {
+        if (localControls.value.isConnectingId) return
+        val trimmed = idNumber.trim()
+        if (trimmed.isEmpty()) {
+            localControls.update { it.copy(idInputError = "Please enter your ID or passport number.") }
+            return
+        }
+        viewModelScope.launch {
+            localControls.update {
+                it.copy(
+                    isConnectingId = true,
+                    idInputError = null,
+                    error = null,
+                    needsCredentialUpdate = false,
+                )
+            }
+            val result = gezerRepository.connectWithIdAndSync(candidateId = trimmed, includeHistory = true)
+            result.fold(
+                onSuccess = {
+                    hasAutoSyncedThisSession = true
+                    localControls.update { it.copy(isConnectingId = false, idInputError = null) }
+                    refreshInternal(syncGezerToo = false)
+                },
+                onFailure = { error ->
+                    localControls.update {
+                        it.copy(
+                            isConnectingId = false,
+                            idInputError = AppErrorMapper.message(
+                                throwable = error,
+                                fallback = "Could not sign in with your ID. Check your ID and password.",
+                                source = ErrorSource.GEZER,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
     }
 
     fun refresh() {
@@ -819,6 +869,74 @@ class Bgu4uViewModel(
     }
 
     // ---- Unified Grade Distribution Sheet (Enrolled + Historical + Term Switcher) ----
+
+    /**
+     * Opens the unified Grade Distribution Sheet directly from a Gezer course card.
+     * Reuses the matching [Bgu4uCourseCardModel] when available, or constructs a Gezer-backed
+     * enrolled course model so midterms (`בוחן`), Page 22/35 lecturer distributions, Registrar
+     * PDFs, and personal score highlighting work even before BGU4U transcript sync finishes.
+     */
+    fun openDistributionFromGezerCourse(
+        target: GezerCourseDistributionTarget,
+        displayTitle: String,
+        matchedCourse: CourseEntity?,
+        sittings: List<ExamRecordEntity>,
+    ) {
+        val targetNumber8 = Bgu4uRules.toCourseNumber8(target.courseCode)
+        val matched = latestCardModels.firstOrNull {
+            it.entity.year == target.year &&
+                it.entity.semester == target.semester &&
+                (it.entity.courseCode == target.courseCode || it.entity.courseNumber8 == targetNumber8)
+        }
+        if (matched != null && matched.canShowDistribution) {
+            openDistribution(matched)
+            return
+        }
+
+        val latestFinal = sittings
+            .filter { it.finalGradeValue != null }
+            .maxWithOrNull(
+                compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
+                    .thenBy { it.publishedAtEpochMs },
+            )
+            ?.finalGradeValue
+        val status = if (latestFinal != null) Bgu4uGradeStatus.GRADED else Bgu4uGradeStatus.PENDING
+        val syntheticEntity = Bgu4uCourseRecordEntity(
+            id = Bgu4uRules.buildCourseRecordId(target.year, target.semester, target.courseCode, rowIndex = 0),
+            degreeCode = "1",
+            year = target.year,
+            semester = target.semester,
+            rowOrder = 0,
+            courseCode = target.courseCode,
+            courseNumber8 = targetNumber8,
+            groupNumber = sittings.firstOrNull()?.groupNumber.orEmpty(),
+            titleHe = displayTitle,
+            titleEn = displayTitle,
+            lecturerHe = null,
+            lecturerEn = "",
+            courseType = "",
+            gradeRaw = latestFinal?.let { kotlin.math.round(it).toInt().toString() } ?: "",
+            numericGrade = latestFinal?.let { kotlin.math.round(it).toInt() },
+            gradeStatus = status.name,
+            credits = 0.0,
+            hours = 0.0,
+            moedGradesJson = "[]",
+            lastSyncedAt = 0L,
+        )
+        val syntheticModel = Bgu4uCourseCardModel(
+            entity = syntheticEntity,
+            displayTitle = displayTitle,
+            displayLecturer = "",
+            status = status,
+            moedGrades = emptyList(),
+            sittingChips = Bgu4uRules.buildCourseSittingChips(emptyList(), sittings),
+            matchedCourse = matchedCourse,
+            matchedGezerExams = sittings,
+        )
+        if (syntheticModel.canShowDistribution) {
+            openDistribution(syntheticModel)
+        }
+    }
 
     fun openDistribution(course: Bgu4uCourseCardModel) {
         if (!course.canShowDistribution) return

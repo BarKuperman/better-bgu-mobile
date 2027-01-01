@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Grade
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,14 +69,15 @@ private fun moreRowShape(position: MoreRowPosition): RoundedCornerShape = when (
 }
 
 /**
- * Root `More` hub screen hosting BGU academic tools (`Exams & Grades`, `Historical Distributions`,
+ * Root `More` hub screen hosting BGU academic tools (`Exams`, `Grades`, `Historical Distributions`,
  * and future utilities).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoreScreen(
     activeCampus: BguCampus,
-    onOpenExamsAndGrades: () -> Unit,
+    onOpenExams: () -> Unit,
+    onOpenGrades: () -> Unit,
     onOpenHistoricalDistributions: () -> Unit,
 ) {
     val campusName = when (activeCampus) {
@@ -125,12 +127,21 @@ fun MoreScreen(
                         )
 
                         MoreToolRow(
-                            title = "Exams & Grades",
-                            subtitle = "Gezer + BGU4U",
+                            title = "Exams",
+                            subtitle = "Upcoming schedule & Gezer",
                             icon = GezerIcons.CarrotOutlined,
                             tint = Color(0xFFF47B20),
                             position = MoreRowPosition.FIRST,
-                            onClick = onOpenExamsAndGrades,
+                            onClick = onOpenExams,
+                        )
+
+                        MoreToolRow(
+                            title = "Grades",
+                            subtitle = "BGU4U grades, GPA & transcripts",
+                            icon = Icons.Outlined.Grade,
+                            tint = Color(0xFF2563EB),
+                            position = MoreRowPosition.MIDDLE,
+                            onClick = onOpenGrades,
                         )
 
                         MoreToolRow(

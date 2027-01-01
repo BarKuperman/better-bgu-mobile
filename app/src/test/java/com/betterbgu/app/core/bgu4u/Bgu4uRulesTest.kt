@@ -303,6 +303,131 @@ class Bgu4uRulesTest {
         )
     }
 
+    @Test
+    fun fromCourseNumber8ToCode_andMatchBgu4uRecord_scopesStrictlyBySemester() {
+        assertEquals("202.1.2011", Bgu4uRules.fromCourseNumber8ToCode("20212011"))
+        assertEquals("202.1.2011", Bgu4uRules.fromCourseNumber8ToCode("202.1.2011"))
+        assertNull(Bgu4uRules.fromCourseNumber8ToCode("12345"))
+
+        val sem1Record = sampleRecord("202.1.2011", 72, 4.0, Bgu4uGradeStatus.GRADED).copy(year = 2025, semester = 1)
+        val sem2Record = sampleRecord("202.1.2011", 91, 4.0, Bgu4uGradeStatus.GRADED).copy(year = 2026, semester = 2)
+
+        val matched = Bgu4uRules.matchBgu4uRecordForGezerCourse(
+            courseNumber = "20212011",
+            semesterTitle = "שנה\"ל תשפ''ו סמסטר ב'",
+            bgu4uCourses = listOf(sem1Record, sem2Record),
+        )
+        assertEquals(91, matched?.numericGrade)
+
+        // Never leak a retake grade from another semester when target semester is missing
+        val unmatched = Bgu4uRules.matchBgu4uRecordForGezerCourse(
+            courseNumber = "20212011",
+            semesterTitle = "שנה\"ל תשפ''ו סמסטר א'",
+            bgu4uCourses = listOf(sem1Record, sem2Record),
+        )
+        assertNull(unmatched)
+    }
+
+    @Test
+    fun gezerBgu4uFallbackGrades_populatesMissingGezerGradesWithoutOverridingExisting() {
+        val moedJson = Bgu4uRules.encodeMoedGrades(
+            listOf(
+                Bgu4uMoedGrade(termName = "מועד א'", moedNumber = 1, gradeText = "84", numericGrade = 84),
+                Bgu4uMoedGrade(termName = "מועד ב'", moedNumber = 2, gradeText = "93", numericGrade = 93),
+            ),
+        )
+        val bgu4uRecord = sampleRecord("202.1.2011", 93, 4.0, Bgu4uGradeStatus.GRADED)
+            .copy(year = 2026, semester = 2, moedGradesJson = moedJson)
+
+        val fallbackCourse = Bgu4uRules.resolveBgu4uCourseFallbackGrade(bgu4uRecord)
+        assertEquals(GezerBgu4uGradeFallback("93", 93.0), fallbackCourse)
+
+        val passRecord = sampleRecord("202.1.0001", null, 2.0, Bgu4uGradeStatus.PASS)
+        assertEquals(GezerBgu4uGradeFallback("עובר", null), Bgu4uRules.resolveBgu4uCourseFallbackGrade(passRecord))
+
+        // Gezer sitting already graded -> never overridden by BGU4U
+        val gradedMoedA = sampleGezerExam("20212011", "שנה\"ל תשפ''ו סמסטר ב'", "א'", examGrade = 80.0, finalGrade = 84.0)
+        assertNull(Bgu4uRules.resolveBgu4uSittingFallbackGrade(gradedMoedA, bgu4uRecord))
+
+        // Gezer sitting NOT graded -> brings BGU4U moed B grade
+        val ungradedMoedB = sampleGezerExam("20212011", "שנה\"ל תשפ''ו סמסטר ב'", "ב'", examGrade = null, finalGrade = null)
+        assertEquals("93", Bgu4uRules.resolveBgu4uSittingFallbackGrade(ungradedMoedB, bgu4uRecord))
+
+        // Midterms (בוחן) must never receive a moed final grade fallback
+        val ungradedMidterm = sampleGezerExam("20212011", "שנה\"ל תשפ''ו סמסטר ב'", "בוחן 1", examGrade = null, finalGrade = null)
+        assertNull(Bgu4uRules.resolveBgu4uSittingFallbackGrade(ungradedMidterm, bgu4uRecord))
+
+        // Visibility collector keeps ungraded Gezer rows that have BGU4U grades
+        val ungradedMoedA = sampleGezerExam("20212011", "שנה\"ל תשפ''ו סמסטר ב'", "א'", examGrade = null, finalGrade = null)
+        val fallbackIds = Bgu4uRules.collectGezerExamIdsWithBgu4uFallback(
+            exams = listOf(ungradedMoedA, ungradedMoedB, ungradedMidterm),
+            bgu4uCourses = listOf(bgu4uRecord),
+        )
+        assertEquals(setOf(ungradedMoedA.id, ungradedMoedB.id), fallbackIds)
+
+        // Course with final BGU4U grade but no moed breakdown (e.g. project/paper) keeps its primary sitting visible
+        val paperRecord = sampleRecord("232.1.4001", 96, 4.0, Bgu4uGradeStatus.GRADED)
+            .copy(year = 2026, semester = 2, moedGradesJson = "[]")
+        val paperMoedA = sampleGezerExam("23214001", "שנה\"ל תשפ''ו סמסטר ב'", "א'", examGrade = null, finalGrade = null)
+        val paperMoedB = sampleGezerExam("23214001", "שנה\"ל תשפ''ו סמסטר ב'", "ב'", examGrade = null, finalGrade = null)
+        val paperFallbackIds = Bgu4uRules.collectGezerExamIdsWithBgu4uFallback(
+            exams = listOf(paperMoedB, paperMoedA),
+            bgu4uCourses = listOf(paperRecord),
+        )
+        assertEquals(setOf(paperMoedA.id), paperFallbackIds)
+    }
+
+    @Test
+    fun resolveGezerCourseDistributionTarget_checksEligibilityAndResolvesCode() {
+        val sem = "שנה\"ל תשפ''ו סמסטר ב'"
+        val gradedMidterm = sampleGezerExam("23212081", sem, "בוחן 1", examGrade = 85.0, finalGrade = null)
+        val ungradedMoedA = sampleGezerExam("23212081", sem, "א'", examGrade = null, finalGrade = null)
+
+        // Graded midterm in Gezer -> eligible even without matched BGU4U record
+        val fromGezerOnly = Bgu4uRules.resolveGezerCourseDistributionTarget(
+            semesterTitle = sem,
+            courseNumber = "23212081",
+            sittings = listOf(gradedMidterm),
+            matchedBgu4u = null,
+        )
+        assertEquals(GezerCourseDistributionTarget("232.1.2081", 2026, 2), fromGezerOnly)
+
+        // Ungraded Gezer + no BGU4U -> not eligible
+        assertNull(
+            Bgu4uRules.resolveGezerCourseDistributionTarget(
+                semesterTitle = sem,
+                courseNumber = "23212081",
+                sittings = listOf(ungradedMoedA),
+                matchedBgu4u = null,
+            ),
+        )
+
+        // Ungraded Gezer + graded BGU4U -> eligible using BGU4U code/term
+        val bgu4uGraded = sampleRecord("232.1.2081", 89, 4.0, Bgu4uGradeStatus.GRADED)
+            .copy(year = 2026, semester = 2)
+        assertEquals(
+            GezerCourseDistributionTarget("232.1.2081", 2026, 2),
+            Bgu4uRules.resolveGezerCourseDistributionTarget(
+                semesterTitle = sem,
+                courseNumber = "23212081",
+                sittings = listOf(ungradedMoedA),
+                matchedBgu4u = bgu4uGraded,
+            ),
+        )
+
+        // PASS-only BGU4U with no numeric Gezer grade -> not eligible
+        val bgu4uPass = sampleRecord("232.1.0001", null, 2.0, Bgu4uGradeStatus.PASS)
+            .copy(year = 2026, semester = 2)
+        assertNull(
+            Bgu4uRules.resolveGezerCourseDistributionTarget(
+                semesterTitle = sem,
+                courseNumber = "23210001",
+                sittings = listOf(ungradedMoedA),
+                matchedBgu4u = bgu4uPass,
+            ),
+        )
+    }
+
     private fun sampleGezerExam(
         courseNumber: String,
         semesterTitle: String,

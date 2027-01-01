@@ -280,4 +280,69 @@ class GezerExamRulesTest {
         assertEquals(9_000L, GezerExamRules.resolveLastSyncedAtMs(true, listOf(older, newer), 9_000L))
         assertEquals(0L, GezerExamRules.resolveLastSyncedAtMs(true, emptyList(), -10L))
     }
+
+    @Test
+    fun `filterForGradesView, defaultGradesSemesterTitle, and computeSemesterSummary honor BGU4U fallback grades`() {
+        val sem = "שנה\"ל תשפ''ו סמסטר ב'"
+        val gezerGraded = sampleExam(
+            id = "g1",
+            semesterOrder = 1,
+            semesterTitle = sem,
+            courseNumber = "20212011",
+            gradeStatus = ExamGradeStatus.GRADED,
+            finalGradeValue = 80.0,
+        )
+        val bgu4uBackedPaper = sampleExam(
+            id = "p1",
+            semesterOrder = 0,
+            semesterTitle = sem,
+            courseNumber = "23214001",
+            examDateText = "עבודה",
+            examDateEpochDay = null,
+            gradeStatus = ExamGradeStatus.NOT_REPORTED,
+            finalGradeValue = null,
+        )
+        val hiddenUnattempted = sampleExam(
+            id = "u1",
+            semesterOrder = 0,
+            semesterTitle = sem,
+            courseNumber = "23214001",
+            moed = "ב'",
+            gradeStatus = ExamGradeStatus.NOT_REPORTED,
+            finalGradeValue = null,
+        )
+
+        val fallbackIds = setOf("p1")
+        val visible = GezerExamRules.filterForGradesView(
+            exams = listOf(gezerGraded, bgu4uBackedPaper, hiddenUnattempted),
+            selectedSemesterTitle = sem,
+            showAllMoeds = false,
+            bgu4uFallbackExamIds = fallbackIds,
+        )
+        assertEquals(setOf("g1", "p1"), visible.map { it.id }.toSet())
+
+        // defaultGradesSemesterTitle recognizes a semester with only BGU4U-backed grades
+        assertEquals(
+            sem,
+            GezerExamRules.defaultGradesSemesterTitle(
+                exams = listOf(bgu4uBackedPaper),
+                bgu4uFallbackExamIds = fallbackIds,
+            ),
+        )
+
+        // computeSemesterSummary includes BGU4U fallback final grade without double-counting Gezer-graded courses
+        val summary = GezerExamRules.computeSemesterSummary(
+            semesterTitle = sem,
+            semesterExams = listOf(gezerGraded, bgu4uBackedPaper),
+            bgu4uFallbackFinalGradesByCourseKey = mapOf(
+                "$sem|20212011" to 99.0, // ignored because Gezer already has 80.0
+                "$sem|23214001" to 96.0, // included because Gezer has no final grade
+            ),
+        )
+        assertEquals(2, summary.gradedCourseCount)
+        assertEquals(88.0, summary.unweightedAverage!!, 0.001)
+        assertEquals(1, summary.count90Plus)
+        assertEquals(1, summary.count80To89)
+        assertEquals(0, summary.countBelow80)
+    }
 }
