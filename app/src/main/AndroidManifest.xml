@@ -44,7 +44,8 @@
             android:launchMode="singleTop"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
-            android:theme="@style/Theme.BetterBGU.Player" />
+            android:theme="@style/Theme.BetterBGU.Player"
+            android:windowSoftInputMode="adjustNothing" />
 
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

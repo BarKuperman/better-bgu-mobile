@@ -1,10 +1,68 @@
 package com.betterbgu.app.feature.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TranscriptLayoutRulesTest {
+
+    @Test
+    fun computePaneBounds_returnsFullScreenWhenClosedAndNonOverlappingPanesWhenOpen() {
+        // Landscape closed -> video fills 100% of container
+        val closed = TranscriptLayoutRules.computePaneBounds(
+            totalWidthPx = 2400,
+            totalHeightPx = 1080,
+            showTranscript = false,
+            panelMode = TranscriptPanelMode.COMPACT_SIDE_DRAWER,
+            dividerPx = 3,
+            tabletPanelWidthPx = 1080,
+        )
+        assertEquals(PaneRect(0, 0, 2400, 1080), closed.video)
+        assertNull(closed.divider)
+        assertNull(closed.transcript)
+
+        // Landscape phone side drawer -> 60% video + divider + 40% transcript
+        val landscapeCompact = TranscriptLayoutRules.computePaneBounds(
+            totalWidthPx = 2403,
+            totalHeightPx = 1080,
+            showTranscript = true,
+            panelMode = TranscriptPanelMode.COMPACT_SIDE_DRAWER,
+            dividerPx = 3,
+            tabletPanelWidthPx = 1080,
+        )
+        assertEquals(PaneRect(0, 0, 1440, 1080), landscapeCompact.video)
+        assertEquals(PaneRect(1440, 0, 3, 1080), landscapeCompact.divider)
+        assertEquals(PaneRect(1443, 0, 960, 1080), landscapeCompact.transcript)
+
+        // Tablet / wide landscape side panel -> fixed panel capped at <= 50% width
+        val expanded = TranscriptLayoutRules.computePaneBounds(
+            totalWidthPx = 2563,
+            totalHeightPx = 1600,
+            showTranscript = true,
+            panelMode = TranscriptPanelMode.EXPANDED_SIDE_PANEL,
+            dividerPx = 3,
+            tabletPanelWidthPx = 720,
+        )
+        assertEquals(PaneRect(0, 0, 1840, 1600), expanded.video)
+        assertEquals(PaneRect(1840, 0, 3, 1600), expanded.divider)
+        assertEquals(PaneRect(1843, 0, 720, 1600), expanded.transcript)
+
+        // Portrait bottom sheet -> 16:9 video on top, transcript fills remainder
+        val portrait = TranscriptLayoutRules.computePaneBounds(
+            totalWidthPx = 1080,
+            totalHeightPx = 2400,
+            showTranscript = true,
+            panelMode = TranscriptPanelMode.BOTTOM_SHEET,
+            dividerPx = 3,
+            tabletPanelWidthPx = 720,
+        )
+        assertEquals(PaneRect(0, 0, 1080, 608), portrait.video)
+        assertNull(portrait.divider)
+        assertNotNull(portrait.transcript)
+        assertEquals(PaneRect(0, 608, 1080, 1792), portrait.transcript)
+    }
 
     @Test
     fun resolvePanelMode_adaptsAcrossPhonePortraitPhoneLandscapeAndTablet() {

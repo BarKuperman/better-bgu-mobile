@@ -17,11 +17,14 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,10 +36,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -59,23 +60,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -85,6 +86,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.betterbgu.app.BetterBguApplication
 import com.betterbgu.app.R
@@ -102,6 +105,7 @@ import kotlin.math.roundToInt
 class PlayerActivity : ComponentActivity() {
 
     private lateinit var dualStreamController: DualStreamController
+    private lateinit var mediaSessionController: PlayerMediaSessionController
     private lateinit var audioManager: AudioManager
     private var isInPipModeState by mutableStateOf(false)
     private var preparedMediaKey: String? = null
@@ -146,6 +150,8 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        configureDisplayCutoutMode()
         hideSystemBars()
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -170,6 +176,36 @@ class PlayerActivity : ComponentActivity() {
                 }
             },
         )
+
+        mediaSessionController = PlayerMediaSessionController(
+            context = this,
+            onPlay = {
+                if (viewModel.uiState.value.mediaSource != null) {
+                    dualStreamController.playPlayback()
+                    showKeyboardOsd("Playing")
+                }
+            },
+            onPause = {
+                if (viewModel.uiState.value.mediaSource != null) {
+                    dualStreamController.pausePlayback()
+                    showKeyboardOsd("Paused")
+                }
+            },
+            onSeekByMs = { deltaMs ->
+                if (viewModel.uiState.value.mediaSource != null) {
+                    dualStreamController.seekBy(deltaMs)
+                    val sec = (deltaMs / 1000L).toInt()
+                    val prefix = if (sec > 0) "+" else ""
+                    showKeyboardOsd("${prefix}${sec}s")
+                }
+            },
+            onSeekToMs = { targetMs ->
+                if (viewModel.uiState.value.mediaSource != null) {
+                    dualStreamController.seekTo(targetMs)
+                }
+            },
+        )
+        setMediaController(mediaSessionController.session.controller)
 
         ContextCompat.registerReceiver(
             this,
@@ -207,6 +243,23 @@ class PlayerActivity : ComponentActivity() {
                             defaultSideBySide = canUseSideBySide,
                         )
                     }
+                    mediaSessionController.setActive(true)
+                }
+
+                LaunchedEffect(uiState.mediaSource, playbackState.durationMs) {
+                    val source = uiState.mediaSource ?: return@LaunchedEffect
+                    mediaSessionController.updateMetadata(
+                        title = source.title,
+                        courseName = source.courseName,
+                        durationMs = playbackState.durationMs,
+                    )
+                }
+
+                LaunchedEffect(uiState.mediaSource != null, playbackState) {
+                    mediaSessionController.updatePlaybackState(
+                        hasMedia = uiState.mediaSource != null,
+                        snapshot = playbackState,
+                    )
                 }
 
                 LaunchedEffect(playbackState.isPlaying, playbackState.videoAspectRatio) {
@@ -247,11 +300,15 @@ class PlayerActivity : ComponentActivity() {
                         onEnterPip = { enterPipIfSupported() },
                         onToggleOrientation = { toggleScreenOrientation() },
                         onToggleTranscript = {
-                            viewModel.toggleTranscript(
-                                preferredLanguage = dualStreamController.state.value.selectedSubtitleLanguage,
-                            )
+                            if (viewModel.uiState.value.transcript.isOpen) {
+                                closeTranscriptAndRestoreImmersive()
+                            } else {
+                                viewModel.toggleTranscript(
+                                    preferredLanguage = dualStreamController.state.value.selectedSubtitleLanguage,
+                                )
+                            }
                         },
-                        onCloseTranscript = viewModel::closeTranscript,
+                        onCloseTranscript = { closeTranscriptAndRestoreImmersive() },
                         onRetryTranscript = viewModel::retryTranscript,
                         onSelectTranscriptTrack = viewModel::selectTranscriptTrack,
                         onTranscriptSearchChange = viewModel::setTranscriptSearchQuery,
@@ -286,7 +343,8 @@ class PlayerActivity : ComponentActivity() {
                 isMetaPressed = event.isMetaPressed,
             )
             val allowWhileSearchFocused = action == PlayerShortcutAction.FocusTranscriptSearch ||
-                action == PlayerShortcutAction.ExitPlayer
+                action == PlayerShortcutAction.ExitPlayer ||
+                PlayerKeyboardShortcuts.isMediaButtonKeyCode(event.keyCode)
             if (action != null && (!isTranscriptSearchFocused || allowWhileSearchFocused)) {
                 if (handleKeyboardShortcut(action)) {
                     return true
@@ -304,6 +362,16 @@ class PlayerActivity : ComponentActivity() {
                 val willPlay = !snap.isPlaying
                 dualStreamController.togglePlayPause()
                 showKeyboardOsd(if (willPlay) "Playing" else "Paused")
+            }
+
+            PlayerShortcutAction.Play -> {
+                dualStreamController.playPlayback()
+                showKeyboardOsd("Playing")
+            }
+
+            PlayerShortcutAction.Pause -> {
+                dualStreamController.pausePlayback()
+                showKeyboardOsd("Paused")
             }
 
             is PlayerShortcutAction.SeekSeconds -> {
@@ -334,7 +402,11 @@ class PlayerActivity : ComponentActivity() {
                     showKeyboardOsd("No transcript available")
                 } else {
                     val willOpen = !viewModel.uiState.value.transcript.isOpen
-                    viewModel.toggleTranscript(preferredLanguage = snap.selectedSubtitleLanguage)
+                    if (willOpen) {
+                        viewModel.toggleTranscript(preferredLanguage = snap.selectedSubtitleLanguage)
+                    } else {
+                        closeTranscriptAndRestoreImmersive()
+                    }
                     showKeyboardOsd(if (willOpen) "Transcript: ON" else "Transcript: OFF")
                 }
             }
@@ -376,13 +448,22 @@ class PlayerActivity : ComponentActivity() {
 
             PlayerShortcutAction.ExitPlayer -> {
                 if (viewModel.uiState.value.transcript.isOpen) {
-                    viewModel.closeTranscript()
+                    closeTranscriptAndRestoreImmersive()
                 } else {
                     finish()
                 }
             }
         }
         return true
+    }
+
+    private fun closeTranscriptAndRestoreImmersive() {
+        isTranscriptSearchFocused = false
+        viewModel.closeTranscript()
+        WindowInsetsControllerCompat(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+        if (!isInPictureInPictureMode) {
+            hideSystemBars()
+        }
     }
 
     private fun showKeyboardOsd(label: String) {
@@ -409,6 +490,27 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (viewModel.uiState.value.mediaSource != null) {
+            mediaSessionController.setActive(true)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !isInPictureInPictureMode) {
+            hideSystemBars()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!isInPictureInPictureMode) {
+            hideSystemBars()
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         dualStreamController.persistProgressNow()
@@ -419,10 +521,13 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        mediaSessionController.setActive(false)
         dualStreamController.pausePlayback()
     }
 
     override fun onDestroy() {
+        setMediaController(null)
+        mediaSessionController.release()
         runCatching { unregisterReceiver(pipActionReceiver) }
         dualStreamController.release()
         super.onDestroy()
@@ -499,6 +604,20 @@ class PlayerActivity : ComponentActivity() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return RemoteAction(Icon.createWithResource(this, iconRes), title, title, pendingIntent)
+    }
+
+    private fun configureDisplayCutoutMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
     }
 
     private fun hideSystemBars() {
@@ -758,52 +877,48 @@ private fun PlayerScreenContent(
                     !isInPipMode &&
                     overlayPlayer != null
 
-                // Keep PlayerView instances intact when toggling the transcript panel open/closed,
-                // while reading live recomposed values through rememberUpdatedState.
-                val latestUiState by rememberUpdatedState(uiState)
-                val latestMediaSource by rememberUpdatedState(mediaSource)
-                val latestSnapshot by rememberUpdatedState(snapshot)
-                val latestMainPlayer by rememberUpdatedState(mainPlayer)
-                val latestOverlayPlayer by rememberUpdatedState(overlayPlayer)
-                val latestIsSideBySide by rememberUpdatedState(isSideBySideActive)
-                val latestIsInPip by rememberUpdatedState(isInPipMode)
-                val latestCanUseSideBySide by rememberUpdatedState(canUseSideBySide)
-                val latestShowTranscript by rememberUpdatedState(showTranscript)
-                val latestTranscriptPanelMode by rememberUpdatedState(transcriptPanelMode)
+                val onCopyCue: (TranscriptCue) -> Unit = { cue ->
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val formatted = TranscriptParser.formatCopyText(cue)
+                    cm?.setPrimaryClip(ClipData.newPlainText("Lecture quote", formatted))
+                    scope.launch {
+                        snackbarHostState.showReplacingSnackbar(
+                            "Copied quote at ${TranscriptParser.formatTimestampMs(cue.startMs)}",
+                        )
+                    }
+                }
 
-                val videoPane = remember {
-                    movableContentOf<Modifier> { paneModifier ->
-                        val curUiState = latestUiState
-                        val curMediaSource = latestMediaSource
-                        val curSnapshot = latestSnapshot
-                        val curMainPlayer = latestMainPlayer
-                        val curOverlayPlayer = latestOverlayPlayer
-                        val curSideBySide = latestIsSideBySide
-                        val curInPip = latestIsInPip
-                        val curCanSideBySide = latestCanUseSideBySide
-                        val curShowTranscript = latestShowTranscript
-                        val curTranscriptPanelMode = latestTranscriptPanelMode
+                val density = LocalDensity.current
+                val dividerPx = with(density) { 1.dp.roundToPx() }
+                val tabletPanelWidthPx = with(density) { TranscriptLayoutRules.TABLET_PANEL_WIDTH_DP.dp.roundToPx() }
+                val showDivider = showTranscript && transcriptPanelMode != TranscriptPanelMode.BOTTOM_SHEET
 
-                        BoxWithConstraints(modifier = paneModifier.background(Color.Black)) {
+                // Single stable parent Layout: video pane always remains child #0 (never reparented
+                // via movableContentOf), so PlayerView/TextureView resizes cleanly when opening or
+                // closing the transcript and never clips or retains stale bounds in landscape.
+                Layout(
+                    content = {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black),
+                        ) {
                             val paneWidthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
+                            val paneHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
+                            val layoutSizeKey = "${paneWidthPx.roundToInt()}x${paneHeightPx.roundToInt()}_${snapshot.splitRatio}"
 
-                            if (curSideBySide && curOverlayPlayer != null) {
+                            if (isSideBySideActive) {
                                 Row(modifier = Modifier.fillMaxSize()) {
                                     AndroidView(
-                                        factory = { ctx ->
-                                            PlayerView(ctx).apply {
-                                                useController = false
-                                                keepScreenOn = true
-                                                player = curMainPlayer
-                                            }
-                                        },
+                                        factory = { ctx -> createFitTexturePlayerView(ctx, mainPlayer) },
                                         update = { view ->
-                                            if (view.player !== curMainPlayer) {
-                                                view.player = curMainPlayer
+                                            if (view.player !== mainPlayer) {
+                                                view.player = mainPlayer
                                             }
+                                            requestRelayoutIfPaneChanged(view, layoutSizeKey)
                                         },
                                         modifier = Modifier
-                                            .weight(curSnapshot.splitRatio)
+                                            .weight(snapshot.splitRatio)
                                             .fillMaxHeight(),
                                     )
                                     Box(
@@ -813,45 +928,35 @@ private fun PlayerScreenContent(
                                             .background(Color.White.copy(alpha = 0.22f)),
                                     )
                                     AndroidView(
-                                        factory = { ctx ->
-                                            PlayerView(ctx).apply {
-                                                useController = false
-                                                keepScreenOn = true
-                                                player = curOverlayPlayer
-                                            }
-                                        },
+                                        factory = { ctx -> createFitTexturePlayerView(ctx, overlayPlayer) },
                                         update = { view ->
-                                            if (view.player !== curOverlayPlayer) {
-                                                view.player = curOverlayPlayer
+                                            if (view.player !== overlayPlayer) {
+                                                view.player = overlayPlayer
                                             }
+                                            requestRelayoutIfPaneChanged(view, layoutSizeKey)
                                         },
                                         modifier = Modifier
-                                            .weight((1f - curSnapshot.splitRatio).coerceAtLeast(0.15f))
+                                            .weight((1f - snapshot.splitRatio).coerceAtLeast(0.15f))
                                             .fillMaxHeight(),
                                     )
                                 }
                             } else {
                                 AndroidView(
-                                    factory = { ctx ->
-                                        PlayerView(ctx).apply {
-                                            useController = false
-                                            keepScreenOn = true
-                                            player = curMainPlayer
-                                        }
-                                    },
+                                    factory = { ctx -> createFitTexturePlayerView(ctx, mainPlayer) },
                                     update = { view ->
-                                        if (view.player !== curMainPlayer) {
-                                            view.player = curMainPlayer
+                                        if (view.player !== mainPlayer) {
+                                            view.player = mainPlayer
                                         }
+                                        requestRelayoutIfPaneChanged(view, layoutSizeKey)
                                     },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
 
-                            if (!curInPip) {
+                            if (!isInPipMode) {
                                 PlayerGestureLayer(
-                                    isTempSpeedActive = curSnapshot.isTempSpeedActive,
-                                    tempSpeedValue = curSnapshot.tempSpeedValue,
+                                    isTempSpeedActive = snapshot.isTempSpeedActive,
+                                    tempSpeedValue = snapshot.tempSpeedValue,
                                     onSingleTap = {
                                         controlsVisible = !controlsVisible
                                         interactionToken++
@@ -875,10 +980,10 @@ private fun PlayerScreenContent(
                                 )
 
                                 // Draggable split divider handle overlaid on top of the seam
-                                if (curSideBySide) {
+                                if (isSideBySideActive) {
                                     val handleWidthDp = 24.dp
                                     val handleWidthPx = with(LocalDensity.current) { handleWidthDp.toPx() }
-                                    val seamX = (paneWidthPx * curSnapshot.splitRatio - handleWidthPx / 2f).roundToInt()
+                                    val seamX = (paneWidthPx * snapshot.splitRatio - handleWidthPx / 2f).roundToInt()
 
                                     Box(
                                         modifier = Modifier
@@ -917,11 +1022,11 @@ private fun PlayerScreenContent(
 
                                 PlayerControlsOverlay(
                                     visible = controlsVisible,
-                                    title = curMediaSource.title,
-                                    courseName = curMediaSource.courseName,
-                                    snapshot = curSnapshot,
-                                    defaultSpeed = curUiState.defaultSpeed,
-                                    subtitles = curMediaSource.subtitles,
+                                    title = mediaSource.title,
+                                    courseName = mediaSource.courseName,
+                                    snapshot = snapshot,
+                                    defaultSpeed = uiState.defaultSpeed,
+                                    subtitles = mediaSource.subtitles,
                                     onBackClick = onBack,
                                     onPlayPauseClick = { dualStreamController.togglePlayPause() },
                                     onSeekBySeconds = { sec -> dualStreamController.seekBy(sec * 1000L) },
@@ -936,140 +1041,93 @@ private fun PlayerScreenContent(
                                     onToggleOrientationClick = onToggleOrientation,
                                     onOverlayModalVisibilityChange = { open -> isOverlayModalOpen = open },
                                     onAnyInteraction = { interactionToken++ },
-                                    canUseSideBySide = curCanSideBySide,
+                                    canUseSideBySide = canUseSideBySide,
                                     onToggleDualLayout = { dualStreamController.toggleDualLayoutMode() },
-                                    isTranscriptOpen = curShowTranscript,
-                                    activeTranscriptPanelMode = if (curShowTranscript) {
-                                        curTranscriptPanelMode
+                                    isTranscriptOpen = showTranscript,
+                                    activeTranscriptPanelMode = if (showTranscript) {
+                                        transcriptPanelMode
                                     } else {
                                         null
                                     },
                                     onToggleTranscript = onToggleTranscript,
-                                    transcriptMatchTimestampsMs = if (curShowTranscript) {
-                                        curUiState.transcript.matchTimestampsMs
+                                    transcriptMatchTimestampsMs = if (showTranscript) {
+                                        uiState.transcript.matchTimestampsMs
                                     } else {
                                         emptyList()
                                     },
                                 )
 
-                                if (!curSideBySide && curSnapshot.isMiniOverlayVisible && curOverlayPlayer != null) {
+                                if (!isSideBySideActive && snapshot.isMiniOverlayVisible && overlayPlayer != null) {
                                     DraggableDualOverlay(
-                                        player = curOverlayPlayer,
+                                        player = overlayPlayer,
                                         onSwapClick = { dualStreamController.toggleCameraSwap() },
                                         onCloseClick = { dualStreamController.hideMiniOverlay() },
                                     )
                                 }
                             }
                         }
-                    }
-                }
 
-                val onCopyCue: (TranscriptCue) -> Unit = { cue ->
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    val formatted = TranscriptParser.formatCopyText(cue)
-                    cm?.setPrimaryClip(ClipData.newPlainText("Lecture quote", formatted))
-                    scope.launch {
-                        snackbarHostState.showReplacingSnackbar(
-                            "Copied quote at ${TranscriptParser.formatTimestampMs(cue.startMs)}",
+                        if (showDivider) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.White.copy(alpha = 0.12f)),
+                            )
+                        }
+
+                        if (showTranscript) {
+                            PlayerTranscriptPanel(
+                                transcript = uiState.transcript,
+                                subtitles = mediaSource.subtitles,
+                                currentPositionMs = snapshot.positionMs,
+                                panelMode = transcriptPanelMode,
+                                onClose = onCloseTranscript,
+                                onRetry = onRetryTranscript,
+                                onSelectTrack = onSelectTranscriptTrack,
+                                onSearchQueryChange = onTranscriptSearchChange,
+                                onStepMatch = onStepTranscriptMatch,
+                                onCueClick = onTranscriptCueClick,
+                                onCopyCue = onCopyCue,
+                                onSearchFocusChange = onTranscriptSearchFocusChange,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) { measurables, constraints ->
+                    val bounds = TranscriptLayoutRules.computePaneBounds(
+                        totalWidthPx = constraints.maxWidth,
+                        totalHeightPx = constraints.maxHeight,
+                        showTranscript = showTranscript,
+                        panelMode = transcriptPanelMode,
+                        dividerPx = dividerPx,
+                        tabletPanelWidthPx = tabletPanelWidthPx,
+                    )
+                    val videoPlaceable = measurables[0].measure(
+                        Constraints.fixed(bounds.video.width, bounds.video.height),
+                    )
+                    var nextIndex = 1
+                    val dividerPlaceable = if (showDivider && bounds.divider != null && nextIndex < measurables.size) {
+                        measurables[nextIndex++].measure(
+                            Constraints.fixed(bounds.divider.width, bounds.divider.height),
                         )
+                    } else {
+                        null
                     }
-                }
-
-                if (!showTranscript) {
-                    videoPane(Modifier.fillMaxSize())
-                } else {
-                    when (transcriptPanelMode) {
-                        TranscriptPanelMode.BOTTOM_SHEET -> {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                videoPane(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(16f / 9f),
-                                )
-                                PlayerTranscriptPanel(
-                                    transcript = uiState.transcript,
-                                    subtitles = mediaSource.subtitles,
-                                    currentPositionMs = snapshot.positionMs,
-                                    panelMode = transcriptPanelMode,
-                                    onClose = onCloseTranscript,
-                                    onRetry = onRetryTranscript,
-                                    onSelectTrack = onSelectTranscriptTrack,
-                                    onSearchQueryChange = onTranscriptSearchChange,
-                                    onStepMatch = onStepTranscriptMatch,
-                                    onCueClick = onTranscriptCueClick,
-                                    onCopyCue = onCopyCue,
-                                    onSearchFocusChange = onTranscriptSearchFocusChange,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth(),
-                                )
-                            }
+                    val transcriptPlaceable = if (showTranscript && bounds.transcript != null && nextIndex < measurables.size) {
+                        measurables[nextIndex].measure(
+                            Constraints.fixed(bounds.transcript.width, bounds.transcript.height),
+                        )
+                    } else {
+                        null
+                    }
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        videoPlaceable.placeRelative(bounds.video.x, bounds.video.y)
+                        if (dividerPlaceable != null && bounds.divider != null) {
+                            dividerPlaceable.placeRelative(bounds.divider.x, bounds.divider.y)
                         }
-
-                        TranscriptPanelMode.COMPACT_SIDE_DRAWER -> {
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                videoPane(
-                                    Modifier
-                                        .weight(TranscriptLayoutRules.COMPACT_VIDEO_WEIGHT)
-                                        .fillMaxHeight(),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .fillMaxHeight()
-                                        .background(Color.White.copy(alpha = 0.12f)),
-                                )
-                                PlayerTranscriptPanel(
-                                    transcript = uiState.transcript,
-                                    subtitles = mediaSource.subtitles,
-                                    currentPositionMs = snapshot.positionMs,
-                                    panelMode = transcriptPanelMode,
-                                    onClose = onCloseTranscript,
-                                    onRetry = onRetryTranscript,
-                                    onSelectTrack = onSelectTranscriptTrack,
-                                    onSearchQueryChange = onTranscriptSearchChange,
-                                    onStepMatch = onStepTranscriptMatch,
-                                    onCueClick = onTranscriptCueClick,
-                                    onCopyCue = onCopyCue,
-                                    onSearchFocusChange = onTranscriptSearchFocusChange,
-                                    modifier = Modifier
-                                        .weight(TranscriptLayoutRules.COMPACT_DRAWER_WEIGHT)
-                                        .fillMaxHeight(),
-                                )
-                            }
-                        }
-
-                        TranscriptPanelMode.EXPANDED_SIDE_PANEL -> {
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                videoPane(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .fillMaxHeight()
-                                        .background(Color.White.copy(alpha = 0.12f)),
-                                )
-                                PlayerTranscriptPanel(
-                                    transcript = uiState.transcript,
-                                    subtitles = mediaSource.subtitles,
-                                    currentPositionMs = snapshot.positionMs,
-                                    panelMode = transcriptPanelMode,
-                                    onClose = onCloseTranscript,
-                                    onRetry = onRetryTranscript,
-                                    onSelectTrack = onSelectTranscriptTrack,
-                                    onSearchQueryChange = onTranscriptSearchChange,
-                                    onStepMatch = onStepTranscriptMatch,
-                                    onCueClick = onTranscriptCueClick,
-                                    onCopyCue = onCopyCue,
-                                    onSearchFocusChange = onTranscriptSearchFocusChange,
-                                    modifier = Modifier
-                                        .width(TranscriptLayoutRules.TABLET_PANEL_WIDTH_DP.dp)
-                                        .fillMaxHeight(),
-                                )
-                            }
+                        if (transcriptPlaceable != null && bounds.transcript != null) {
+                            transcriptPlaceable.placeRelative(bounds.transcript.x, bounds.transcript.y)
                         }
                     }
                 }
@@ -1108,5 +1166,29 @@ private fun PlayerScreenContent(
                 }
             }
         }
+    }
+}
+
+@OptIn(UnstableApi::class)
+private fun createFitTexturePlayerView(
+    context: Context,
+    player: androidx.media3.common.Player,
+): PlayerView {
+    return (LayoutInflater.from(context).inflate(R.layout.view_texture_player, null) as PlayerView).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        useController = false
+        keepScreenOn = true
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        this.player = player
+    }
+}
+
+private fun requestRelayoutIfPaneChanged(view: PlayerView, sizeKey: String) {
+    if (view.tag != sizeKey) {
+        view.tag = sizeKey
+        view.requestLayout()
     }
 }
