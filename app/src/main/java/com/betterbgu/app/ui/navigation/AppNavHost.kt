@@ -754,6 +754,9 @@ private fun AuthenticatedGraph(
                                                 launchSingleTop = true
                                             }
                                         },
+                                        onOpenSettings = {
+                                            navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                                        },
                                     )
                                 }
                             }

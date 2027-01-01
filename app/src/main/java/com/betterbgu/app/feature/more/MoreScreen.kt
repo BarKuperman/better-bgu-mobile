@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Grade
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,8 +70,8 @@ private fun moreRowShape(position: MoreRowPosition): RoundedCornerShape = when (
 }
 
 /**
- * Root `More` hub screen hosting BGU academic tools (`Exams`, `Grades`, `Historical Distributions`,
- * and future utilities).
+ * Root `More` hub screen hosting BGU academic tools (`Exams`, `Grades`, `Historical Distributions`)
+ * and app preferences (`Settings`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +80,7 @@ fun MoreScreen(
     onOpenExams: () -> Unit,
     onOpenGrades: () -> Unit,
     onOpenHistoricalDistributions: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val campusName = when (activeCampus) {
         BguCampus.EILAT -> "Eilat"
@@ -151,6 +153,27 @@ fun MoreScreen(
                             tint = Color(0xFF0E6774),
                             position = MoreRowPosition.LAST,
                             onClick = onOpenHistoricalDistributions,
+                        )
+                    }
+                }
+
+                item(key = "app_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "APP",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+
+                        MoreToolRow(
+                            title = "Settings",
+                            subtitle = "Account, appearance, notifications & storage",
+                            icon = Icons.Outlined.Settings,
+                            tint = MaterialTheme.colorScheme.primary,
+                            position = MoreRowPosition.SINGLE,
+                            onClick = onOpenSettings,
                         )
                     }
                 }
