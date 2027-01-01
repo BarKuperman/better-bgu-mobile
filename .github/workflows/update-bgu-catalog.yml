@@ -26,11 +26,13 @@ jobs:
   update-catalog:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main for scraper script
+      - name: Checkout main for scraper script and baseline catalogs
         uses: actions/checkout@v4
         with:
           sparse-checkout: |
             tools/update_bgu_catalog.py
+            app/src/main/assets/bgu_catalog_bs.json.gz
+            app/src/main/assets/bgu_catalog_eilat.json.gz
           sparse-checkout-cone-mode: false
 
       - name: Prepare catalog-data branch working copy
@@ -39,6 +41,10 @@ jobs:
           if git ls-remote --exit-code --heads origin catalog-data >/dev/null 2>&1; then
             git fetch origin catalog-data --depth=1
             git archive origin/catalog-data | tar -x -C catalog-work
+          else
+            echo "Seeding initial catalog-data branch from bundled 2015-2027 baseline assets."
+            cp app/src/main/assets/bgu_catalog_bs.json.gz catalog-work/
+            cp app/src/main/assets/bgu_catalog_eilat.json.gz catalog-work/
           fi
 
       - name: Scrape and append-merge BGU campus catalogs
