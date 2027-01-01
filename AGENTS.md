@@ -49,6 +49,7 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
 - [`docs/moodle-api-and-html.md`](docs/moodle-api-and-html.md) — Verified Moodle 4.5 (`MOODLE_405_STABLE`) Mobile REST schemas, Boost HTML fallbacks, and BGU-custom endpoints.
 - [`docs/gezer-api-and-html.md`](docs/gezer-api-and-html.md) — Verified BGU Gezer/Meser exam schedule, grades, `windows-1255` encoding, and 2-step PDF scan protocol.
 - [`docs/bgu4u-api-and-html.md`](docs/bgu4u-api-and-html.md) — Verified BGU4U Oracle APEX 20.2 portal, `HARICA TLS RSA Root CA 2021`, Page `22`/`35` exam distributions, and `reports4u22.bgu.ac.il` `SCRR016w`/`SCRRE31W`/`SCRR031W` PDFBox schemas.
+- [`docs/mobitti-api.md`](docs/mobitti-api.md) — Verified MyBGU / Mobitti (`www.mobitti.com`) `RashimAppSrv` XML auth, `MobittiController` exam hours/rooms (`getExamsList`), private student inbox (`getClientMessages`, `onlyInFeed=false`), and security/reconciliation rules.
 
 ### Key Source Packages (`app/src/main/java/com/betterbgu/app/`)
 - `di/AppContainer.kt` — App-wide dependency wiring (OkHttp, Coil `imageCallFactory` / `imageHttpClient` / cookie-less `externalImageHttpClient`, Room DB, repositories, schedulers, managers).

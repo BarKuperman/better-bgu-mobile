@@ -17,6 +17,8 @@ class InMemoryCredentialProvider(
     initialMobileToken: String? = null,
     initialMoodleUserId: Long? = null,
     initialGezerId: String? = null,
+    initialMobittiToken: String? = null,
+    initialMobittiDeviceId: String? = null,
 ) : CredentialProvider {
 
     @Volatile
@@ -34,6 +36,15 @@ class InMemoryCredentialProvider(
     @Volatile
     private var gezerId: String? = initialGezerId
 
+    @Volatile
+    private var mobittiToken: String? = initialMobittiToken
+
+    @Volatile
+    private var mobittiDeviceId: String? = initialMobittiDeviceId
+
+    @Volatile
+    private var mobittiAuthPaused: Boolean = false
+
     private val _hasCredentialsFlow = MutableStateFlow(initialCredentials != null)
     override val hasCredentialsFlow: Flow<Boolean> = _hasCredentialsFlow.asStateFlow()
 
@@ -43,6 +54,8 @@ class InMemoryCredentialProvider(
     override suspend fun saveCredentials(username: String, password: String) {
         storedCredentials = StoredCredentials(username = username, password = password)
         lastAuthenticatedUsername = username
+        mobittiToken = null
+        mobittiAuthPaused = false
         _hasCredentialsFlow.value = true
     }
 
@@ -91,11 +104,42 @@ class InMemoryCredentialProvider(
         _hasGezerIdFlow.value = false
     }
 
+    override suspend fun saveMobittiToken(token: String) {
+        val trimmed = token.trim()
+        if (trimmed.isNotEmpty()) {
+            mobittiToken = trimmed
+        }
+    }
+
+    override suspend fun getMobittiToken(): String? = mobittiToken
+
+    override suspend fun clearMobittiToken() {
+        mobittiToken = null
+    }
+
+    override suspend fun getOrCreateMobittiDeviceId(): String {
+        return mobittiDeviceId ?: CredentialProvider.DEFAULT_TEST_MOBITTI_DEVICE_ID.also {
+            mobittiDeviceId = it
+        }
+    }
+
+    override suspend fun clearMobittiDeviceId() {
+        mobittiDeviceId = null
+    }
+
+    override suspend fun setMobittiAuthPaused(paused: Boolean) {
+        mobittiAuthPaused = paused
+    }
+
+    override suspend fun isMobittiAuthPaused(): Boolean = mobittiAuthPaused
+
     override suspend fun clearCredentialsForReauth() {
         val owner = lastAuthenticatedUsername ?: storedCredentials?.username
         storedCredentials = null
         mobileToken = null
         moodleUserId = null
+        mobittiToken = null
+        mobittiAuthPaused = false
         lastAuthenticatedUsername = owner
         _hasCredentialsFlow.value = false
     }
@@ -106,6 +150,9 @@ class InMemoryCredentialProvider(
         mobileToken = null
         moodleUserId = null
         gezerId = null
+        mobittiToken = null
+        mobittiDeviceId = null
+        mobittiAuthPaused = false
         _hasCredentialsFlow.value = false
         _hasGezerIdFlow.value = false
     }
