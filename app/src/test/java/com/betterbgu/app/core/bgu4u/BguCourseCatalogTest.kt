@@ -348,4 +348,74 @@ class BguCourseCatalogTest {
         assertEquals(DistributionCohortOption.ALL, histCohort)
         assertEquals(DistributionGradeType.FINAL, histType)
     }
+
+    @Test
+    fun multiYearSeasonDiscoveryDefaultsToSameSemesterAndPaginates() {
+        val latest = BguCatalogTerm(2026, 2)
+
+        // 1. Single-season course (א' only) -> no redundant season filter
+        val semAOnly = listOf(
+            BguCatalogTerm(2026, 1),
+            BguCatalogTerm(2025, 1),
+            BguCatalogTerm(2024, 1),
+        )
+        assertEquals(
+            listOf(1),
+            BguCourseCatalogRules.availableComparisonSeasons(semAOnly, latest, BguCatalogTerm(2026, 1)),
+        )
+        assertNull(
+            BguCourseCatalogRules.resolveDefaultComparisonSeason(semAOnly, BguCatalogTerm(2026, 1), latest),
+        )
+
+        // 2. Two-season course (א' + ב') -> defaults to active semester, omits קיץ
+        val semAB = listOf(
+            BguCatalogTerm(2026, 1),
+            BguCatalogTerm(2025, 2),
+            BguCatalogTerm(2025, 1),
+            BguCatalogTerm(2024, 2),
+            BguCatalogTerm(2024, 1),
+            BguCatalogTerm(2023, 1),
+            BguCatalogTerm(2022, 1),
+            BguCatalogTerm(2021, 1),
+        )
+        assertEquals(
+            listOf(1, 2),
+            BguCourseCatalogRules.availableComparisonSeasons(semAB, latest, BguCatalogTerm(2026, 1)),
+        )
+        assertEquals(
+            1,
+            BguCourseCatalogRules.resolveDefaultComparisonSeason(semAB, BguCatalogTerm(2026, 1), latest),
+        )
+        assertEquals(
+            2,
+            BguCourseCatalogRules.resolveDefaultComparisonSeason(semAB, BguCatalogTerm(2025, 2), latest),
+        )
+
+        val firstPage = BguCourseCatalogRules.selectMultiYearComparisonTermsWithTotal(
+            offeredTerms = semAB,
+            activeTerm = BguCatalogTerm(2026, 1),
+            latestLikelyPublished = latest,
+            seasonFilter = 1,
+            maxTerms = 5,
+        )
+        assertEquals(5, firstPage.terms.size)
+        assertEquals(6, firstPage.totalMatchingCount)
+        assertTrue(firstPage.terms.all { it.semester == 1 })
+
+        // 3. Three-season course (א' + ב' + קיץ) with a one-off קיץ falls back to All semesters
+        val withOneSummer = semAB + BguCatalogTerm(2025, 3)
+        assertEquals(
+            listOf(1, 2, 3),
+            BguCourseCatalogRules.availableComparisonSeasons(withOneSummer, latest, BguCatalogTerm(2025, 3)),
+        )
+        assertNull(
+            BguCourseCatalogRules.resolveDefaultComparisonSeason(withOneSummer, BguCatalogTerm(2025, 3), latest),
+        )
+        // With >= 2 summers, viewing קיץ defaults to קיץ
+        val withTwoSummers = withOneSummer + BguCatalogTerm(2024, 3)
+        assertEquals(
+            3,
+            BguCourseCatalogRules.resolveDefaultComparisonSeason(withTwoSummers, BguCatalogTerm(2025, 3), latest),
+        )
+    }
 }

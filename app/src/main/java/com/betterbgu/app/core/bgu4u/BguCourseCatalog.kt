@@ -832,6 +832,96 @@ object BguCourseCatalogRules {
         return scored.take(limit).map { it.hit }
     }
 
+    data class MultiYearTermsSelection(
+        val terms: List<BguCatalogTerm>,
+        val totalMatchingCount: Int,
+    )
+
+    /**
+     * Returns the sorted distinct academic seasons (`1`=א', `2`=ב', `3`=קיץ) in which this course
+     * has published offerings (or `[1, 2, 3]` for unlisted direct-code courses without catalog history).
+     */
+    fun availableComparisonSeasons(
+        offeredTerms: List<BguCatalogTerm>,
+        latestLikelyPublished: BguCatalogTerm,
+        activeTerm: BguCatalogTerm,
+    ): List<Int> {
+        if (offeredTerms.isEmpty()) return listOf(1, 2, 3)
+        val pool = publishedTermPool(offeredTerms, activeTerm, latestLikelyPublished)
+        return pool.map { it.semester }
+            .filter { it in 1..3 }
+            .distinct()
+            .sorted()
+    }
+
+    /**
+     * Resolves the smart default season filter for Multi-Year Comparison:
+     * - Single-season course (e.g. `א'` only) -> `null` (no redundant filter pills).
+     * - Multi-season course -> defaults to [activeTerm]'s semester (`same semester`) when at least
+     *   2 offerings exist in that season (or catalog history is empty), otherwise falls back to
+     *   `null` (`all semesters`) so a one-off summer run doesn't show a 1-row comparison.
+     */
+    fun resolveDefaultComparisonSeason(
+        offeredTerms: List<BguCatalogTerm>,
+        activeTerm: BguCatalogTerm,
+        latestLikelyPublished: BguCatalogTerm,
+    ): Int? {
+        if (offeredTerms.isEmpty()) return activeTerm.semester.takeIf { it in 1..3 }
+        val pool = publishedTermPool(offeredTerms, activeTerm, latestLikelyPublished)
+        val seasons = pool.map { it.semester }.filter { it in 1..3 }.distinct()
+        if (seasons.size <= 1) return null
+        val sameSeasonCount = pool.count { it.semester == activeTerm.semester }
+        return if (sameSeasonCount >= 2) activeTerm.semester else null
+    }
+
+    /**
+     * Builds the paginated multi-year comparison target list filtered by optional [seasonFilter]
+     * (`1`=א', `2`=ב', `3`=קיץ, `null`=all semesters), returning both the current batch (up to
+     * [maxTerms]) and total matching term count for `+ Load more` controls.
+     */
+    fun selectMultiYearComparisonTermsWithTotal(
+        offeredTerms: List<BguCatalogTerm>,
+        activeTerm: BguCatalogTerm,
+        latestLikelyPublished: BguCatalogTerm,
+        seasonFilter: Int? = null,
+        maxTerms: Int = 5,
+    ): MultiYearTermsSelection {
+        if (offeredTerms.isNotEmpty()) {
+            val pool = publishedTermPool(offeredTerms, activeTerm, latestLikelyPublished)
+            val filtered = if (seasonFilter != null) {
+                pool.filter { it.semester == seasonFilter }
+            } else {
+                pool
+            }
+            return MultiYearTermsSelection(
+                terms = filtered.take(maxTerms),
+                totalMatchingCount = filtered.size,
+            )
+        }
+
+        // Fallback for direct-code courses without catalog term history
+        val synthesized = ArrayList<BguCatalogTerm>(10)
+        if (seasonFilter != null) {
+            val startYear = maxOf(activeTerm.year, latestLikelyPublished.year)
+            for (y in startYear downTo maxOf(1998, startYear - 9)) {
+                val candidate = BguCatalogTerm(year = y, semester = seasonFilter)
+                if (candidate <= latestLikelyPublished || candidate == activeTerm) {
+                    synthesized.add(candidate)
+                }
+            }
+        } else {
+            var cursor: BguCatalogTerm? = activeTerm
+            while (cursor != null && synthesized.size < 10) {
+                synthesized.add(cursor)
+                cursor = stepTerm(cursor, delta = -1, offeredTerms = emptyList())
+            }
+        }
+        return MultiYearTermsSelection(
+            terms = synthesized.take(maxTerms),
+            totalMatchingCount = synthesized.size,
+        )
+    }
+
     /**
      * Builds the compact multi-year comparison target list (up to [maxTerms] most recent terms
      * likely to have published distributions) for polite sequential lookup.
@@ -841,22 +931,22 @@ object BguCourseCatalogRules {
         activeTerm: BguCatalogTerm,
         latestLikelyPublished: BguCatalogTerm,
         maxTerms: Int = 5,
+        seasonFilter: Int? = null,
+    ): List<BguCatalogTerm> = selectMultiYearComparisonTermsWithTotal(
+        offeredTerms = offeredTerms,
+        activeTerm = activeTerm,
+        latestLikelyPublished = latestLikelyPublished,
+        seasonFilter = seasonFilter,
+        maxTerms = maxTerms,
+    ).terms
+
+    private fun publishedTermPool(
+        offeredTerms: List<BguCatalogTerm>,
+        activeTerm: BguCatalogTerm,
+        latestLikelyPublished: BguCatalogTerm,
     ): List<BguCatalogTerm> {
-        if (offeredTerms.isNotEmpty()) {
-            val published = offeredTerms
-                .distinct()
-                .sortedDescending()
-                .filter { it <= latestLikelyPublished || it == activeTerm }
-            val chosen = if (published.isNotEmpty()) published else offeredTerms.distinct().sortedDescending()
-            return chosen.take(maxTerms)
-        }
-        // Fallback for direct-code courses without catalog term history: current + previous 4 Fall/Spring terms
-        val result = ArrayList<BguCatalogTerm>(maxTerms)
-        var cursor: BguCatalogTerm? = activeTerm
-        while (cursor != null && result.size < maxTerms) {
-            result.add(cursor)
-            cursor = stepTerm(cursor, delta = -1, offeredTerms = emptyList())
-        }
-        return result
+        val sorted = offeredTerms.distinct().sortedDescending()
+        val published = sorted.filter { it <= latestLikelyPublished || it == activeTerm }
+        return if (published.isNotEmpty()) published else sorted
     }
 }

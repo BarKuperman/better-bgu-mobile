@@ -7,8 +7,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,14 +74,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.betterbgu.app.core.bgu4u.Bgu4uRules
@@ -88,6 +102,8 @@ import com.betterbgu.app.core.bgu4u.BguCatalogTerm
 import com.betterbgu.app.core.bgu4u.BguCourseCatalogRules
 import com.betterbgu.app.core.bgu4u.DistributionCohortOption
 import com.betterbgu.app.core.bgu4u.DistributionKind
+import com.betterbgu.app.core.bgu4u.GradeBandShares
+import com.betterbgu.app.core.network.bgu4u.Bgu4uDistributionTerm
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.ui.theme.BidiText
@@ -115,6 +131,10 @@ fun GradeDistributionSheet(
     onSelectTerm: (year: Int, semester: Int) -> Unit,
     onStepTerm: (delta: Int) -> Unit,
     onToggleMultiYearComparison: () -> Unit,
+    onSelectMultiYearCohort: (Bgu4uDistributionTerm) -> Unit = {},
+    onSelectMultiYearSeason: (Int?) -> Unit = {},
+    onSelectMultiYearMetric: (MultiYearTrendMetric) -> Unit = {},
+    onLoadMoreMultiYearTerms: () -> Unit = {},
     onRetry: () -> Unit,
     onOpenOfficialPdf: () -> Unit,
     onShareImage: () -> Unit,
@@ -910,9 +930,14 @@ fun GradeDistributionSheet(
                             ) {
                                 MultiYearComparisonCard(
                                     comparison = state.multiYearComparison,
+                                    primaryCourseCode = state.primaryCourseCode,
                                     activeTerm = state.activeCatalogTerm,
                                     enrolledTerms = state.enrolledTerms,
                                     onToggle = onToggleMultiYearComparison,
+                                    onSelectCohort = onSelectMultiYearCohort,
+                                    onSelectSeason = onSelectMultiYearSeason,
+                                    onSelectMetric = onSelectMultiYearMetric,
+                                    onLoadMore = onLoadMoreMultiYearTerms,
                                     onSelectTerm = { term -> onSelectTerm(term.year, term.semester) },
                                 )
                             }
@@ -1145,14 +1170,44 @@ private fun TermSwitcherBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MultiYearComparisonCard(
     comparison: MultiYearComparisonUiState,
+    primaryCourseCode: String,
     activeTerm: BguCatalogTerm,
     enrolledTerms: List<BguCatalogTerm>,
     onToggle: () -> Unit,
+    onSelectCohort: (Bgu4uDistributionTerm) -> Unit,
+    onSelectSeason: (Int?) -> Unit,
+    onSelectMetric: (MultiYearTrendMetric) -> Unit,
+    onLoadMore: () -> Unit,
     onSelectTerm: (BguCatalogTerm) -> Unit,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val failColor = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+    val lowColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+    val midColor = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+    val highColor = if (isDark) Color(0xFF34D399) else Color(0xFF15803D)
+
+    val loadedRows = remember(comparison.rows) {
+        comparison.rows.filter { !it.isLoading && !it.isUnavailable && (it.mean != null || it.buckets.isNotEmpty()) }
+    }
+    val completedCount = remember(comparison.rows) {
+        comparison.rows.count { !it.isLoading }
+    }
+
+    val collapsedSubtitle = remember(comparison.selectedSeason, comparison.availableSeasons) {
+        when {
+            comparison.selectedSeason != null ->
+                "השוואת ${Bgu4uRules.formatSeasonLabelHe(comparison.selectedSeason)} לאורך השנים (ניתן להרחיב לכל הסמסטרים)"
+            comparison.availableSeasons.size == 1 ->
+                "השוואת ${Bgu4uRules.formatSeasonLabelHe(comparison.availableSeasons.first())} לאורך השנים · לחצו להשוואה"
+            else ->
+                "ממוצע, מגמה והתפלגות לאורך השנים · לחצו להשוואה"
+        }
+    }
+
     Surface(
         shape = StudyCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1163,7 +1218,7 @@ private fun MultiYearComparisonCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1179,8 +1234,15 @@ private fun MultiYearComparisonCard(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
+                    val subtitle = if (!comparison.isExpanded) {
+                        collapsedSubtitle
+                    } else {
+                        val scopeText = comparison.selectedSeason?.let { Bgu4uRules.formatSeasonLabelHe(it) }
+                            ?: "כל הסמסטרים"
+                        "$scopeText · $completedCount מתוך ${comparison.rows.size} סמסטרים"
+                    }
                     Text(
-                        text = "ממוצע ואחוז עוברים (כלל הנבחנים) · לחצו על שורה למעבר",
+                        text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1212,138 +1274,832 @@ private fun MultiYearComparisonCard(
             }
 
             if (comparison.isExpanded) {
-                if (comparison.rows.isNotEmpty()) {
-                    Row(
+                // Slim 2.5dp determinate progress bar during sequential fetches
+                if (comparison.isLoading && comparison.rows.isNotEmpty()) {
+                    val progress = (completedCount.toFloat() / comparison.rows.size.toFloat()).coerceIn(0.08f, 1f)
+                    LinearProgressIndicator(
+                        progress = { progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                    )
+                }
+
+                // Filter controls: Cohort (כללי / מועד א' / מועד ב') + Dynamic Seasons
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = "סמסטר",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1.35f),
+                        listOf(
+                            Bgu4uDistributionTerm.ALL to "כללי",
+                            Bgu4uDistributionTerm.MOED_A to "מועד א'",
+                            Bgu4uDistributionTerm.MOED_B to "מועד ב'",
+                        ).forEach { (termOption, label) ->
+                            val selected = comparison.selectedCohort == termOption
+                            MultiYearFilterPill(
+                                label = label,
+                                selected = selected,
+                                useTertiaryTone = false,
+                                onClick = { onSelectCohort(termOption) },
+                            )
+                        }
+                    }
+
+                    if (comparison.availableSeasons.size > 1) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            comparison.availableSeasons.forEach { seasonNum ->
+                                MultiYearFilterPill(
+                                    label = Bgu4uRules.formatSeasonLabelHe(seasonNum),
+                                    selected = comparison.selectedSeason == seasonNum,
+                                    useTertiaryTone = true,
+                                    onClick = { onSelectSeason(seasonNum) },
+                                )
+                            }
+                            MultiYearFilterPill(
+                                label = "כל הסמסטרים",
+                                selected = comparison.selectedSeason == null,
+                                useTertiaryTone = true,
+                                onClick = { onSelectSeason(null) },
+                            )
+                        }
+                    } else if (comparison.availableSeasons.size == 1) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            Text(
+                                text = "הקורס מוצע ב${Bgu4uRules.formatSeasonLabelHe(comparison.availableSeasons.first())} בלבד",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Cumulative KPI Summary Strip
+                comparison.summary?.let { summary ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MultiYearKpiTile(
+                            value = summary.weightedMean?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                            label = "ממוצע מצטבר",
+                            extra = if (summary.minMean != null && summary.maxMean != null && summary.loadedTermCount >= 2) {
+                                "${String.format(Locale.US, "%.0f", summary.minMean)}–${String.format(Locale.US, "%.0f", summary.maxMean)}"
+                            } else {
+                                null
+                            },
+                            extraColor = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            text = "ממוצע",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(0.75f),
+                        MultiYearKpiTile(
+                            value = summary.combinedPassRatePercent?.let {
+                                "${String.format(Locale.US, "%.0f", it)}%"
+                            } ?: "—",
+                            label = "עוברים",
+                            extra = summary.combinedHigh90Percent?.let {
+                                "90+: ${String.format(Locale.US, "%.0f", it)}%"
+                            },
+                            extraColor = highColor,
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            text = "עוברים",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(0.75f),
-                        )
-                        Text(
-                            text = "נבחנים",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(0.65f),
+                        MultiYearKpiTile(
+                            value = String.format(Locale.US, "%,d", summary.totalExaminees),
+                            label = "סה\"כ נבחנים",
+                            extra = "${summary.loadedTermCount} סמסטרים",
+                            extraColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    summary.seasonGapInsightHe?.let { insight ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            BidiText(
+                                text = insight,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Trend Metric Switcher + Interactive Trend Chart
+                if (loadedRows.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MultiYearTrendMetric.entries.forEach { metric ->
+                            MultiYearFilterPill(
+                                label = metric.labelHe,
+                                selected = comparison.selectedMetric == metric,
+                                useTertiaryTone = false,
+                                onClick = { onSelectMetric(metric) },
+                            )
+                        }
+                    }
+
+                    MultiYearTrendChart(
+                        loadedRows = loadedRows,
+                        metric = comparison.selectedMetric,
+                        activeTerm = activeTerm,
+                        enrolledTerms = enrolledTerms,
+                        highColor = highColor,
+                        failColor = failColor,
+                        onSelectTerm = onSelectTerm,
+                    )
+                }
+
+                // Grade-Band Semester Rows
+                if (comparison.rows.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         comparison.rows.forEach { row ->
                             val isSelected = row.term == activeTerm
                             val isMine = enrolledTerms.contains(row.term)
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    Color.Transparent
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(role = Role.Button) { onSelectTerm(row.term) },
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val fg = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
+                            val showLegacyCode = row.resolvedCourseCode.isNotBlank() &&
+                                row.resolvedCourseCode != primaryCourseCode
+                            MultiYearBandRow(
+                                row = row,
+                                isSelected = isSelected,
+                                isMine = isMine,
+                                showLegacyCode = showLegacyCode,
+                                failColor = failColor,
+                                lowColor = lowColor,
+                                midColor = midColor,
+                                highColor = highColor,
+                                onClick = { onSelectTerm(row.term) },
+                            )
+                        }
+                    }
+
+                    // Compact 4-band color legend
+                    if (loadedRows.any { it.bands != null }) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            GradeBandLegendDot("0–55", failColor)
+                            GradeBandLegendDot("56–74", lowColor)
+                            GradeBandLegendDot("75–89", midColor)
+                            GradeBandLegendDot("90+", highColor)
+                        }
+                    }
+                }
+
+                // Load More Batch Button
+                val remaining = (comparison.totalMatchingTerms - comparison.rows.size).coerceAtLeast(0)
+                if (remaining > 0) {
+                    val nextBatch = minOf(5, remaining)
+                    OutlinedButton(
+                        onClick = onLoadMore,
+                        enabled = !comparison.isLoading,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "+ טען עוד $nextBatch סמסטרים (מתוך ${comparison.totalMatchingTerms})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiYearFilterPill(
+    label: String,
+    selected: Boolean,
+    useTertiaryTone: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = when {
+        selected && useTertiaryTone -> MaterialTheme.colorScheme.tertiaryContainer
+        selected -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    val fg = when {
+        selected && useTertiaryTone -> MaterialTheme.colorScheme.onTertiaryContainer
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = bg,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(role = Role.Tab, onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun MultiYearKpiTile(
+    value: String,
+    label: String,
+    extra: String?,
+    extraColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!extra.isNullOrBlank()) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = extra,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = extraColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiYearTrendChart(
+    loadedRows: List<MultiYearComparisonRow>,
+    metric: MultiYearTrendMetric,
+    activeTerm: BguCatalogTerm,
+    enrolledTerms: List<BguCatalogTerm>,
+    highColor: Color,
+    failColor: Color,
+    onSelectTerm: (BguCatalogTerm) -> Unit,
+) {
+    // Chronological order (oldest left -> newest right) in LTR
+    val points = remember(loadedRows, metric) {
+        loadedRows.reversed().mapNotNull { row ->
+            val v = when (metric) {
+                MultiYearTrendMetric.MEAN -> row.mean?.toFloat()
+                MultiYearTrendMetric.PASS_RATE -> row.passRatePercent?.toFloat()
+                MultiYearTrendMetric.HIGH_90 -> row.bands?.highPct
+                MultiYearTrendMetric.FAIL_RATE -> row.bands?.failPct
+            } ?: return@mapNotNull null
+            row.term to v
+        }
+    }
+    if (points.isEmpty()) return
+
+    val lineColor = when (metric) {
+        MultiYearTrendMetric.MEAN -> MaterialTheme.colorScheme.primary
+        MultiYearTrendMetric.PASS_RATE -> MaterialTheme.colorScheme.tertiary
+        MultiYearTrendMetric.HIGH_90 -> highColor
+        MultiYearTrendMetric.FAIL_RATE -> failColor
+    }
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val activeLabelColor = MaterialTheme.colorScheme.onSurface
+    val nodeStrokeColor = MaterialTheme.colorScheme.surfaceContainerLow
+
+    val avgVal = remember(points) { points.map { it.second }.average().toFloat() }
+    val minVal = remember(points, avgVal) {
+        (minOf(points.minOf { it.second }, avgVal) - 5f).coerceAtLeast(0f)
+    }
+    val maxVal = remember(points, avgVal) {
+        (maxOf(points.maxOf { it.second }, avgVal) + 5f).coerceAtMost(100f)
+    }
+    val span = (maxVal - minVal).coerceAtLeast(10f)
+    val textMeasurer = rememberTextMeasurer()
+
+    fun formatMetricValue(v: Float): String = when (metric) {
+        MultiYearTrendMetric.MEAN -> String.format(Locale.US, "%.1f", v)
+        else -> "${String.format(Locale.US, "%.0f", v)}%"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(lineColor),
+                    )
+                    Text(
+                        text = when (metric) {
+                            MultiYearTrendMetric.MEAN -> "ממוצע ציונים"
+                            MultiYearTrendMetric.PASS_RATE -> "אחוז עוברים"
+                            MultiYearTrendMetric.HIGH_90 -> "אחוז ציוני 90+"
+                            MultiYearTrendMetric.FAIL_RATE -> "אחוז נכשלים (0-55)"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "ממוצע תקופה:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = formatMetricValue(avgVal),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                val valueStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                val axisStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(142.dp)
+                        .pointerInput(points) {
+                            detectTapGestures { tapOffset ->
+                                val padL = 28.dp.toPx()
+                                val padR = 16.dp.toPx()
+                                val plotW = (size.width - padL - padR).coerceAtLeast(1f)
+                                val nearest = points.indices.minByOrNull { idx ->
+                                    val x = if (points.size == 1) {
+                                        padL + plotW / 2f
                                     } else {
-                                        MaterialTheme.colorScheme.onSurface
+                                        padL + (idx.toFloat() / (points.size - 1).toFloat()) * plotW
                                     }
-                                    val label = buildString {
-                                        append(row.term.displayLabelHe)
-                                        if (isMine) append(" ●")
-                                    }
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = fg,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1.35f),
-                                    )
-                                    if (row.isLoading) {
-                                        Box(
-                                            modifier = Modifier.weight(2.15f),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                strokeWidth = 1.8.dp,
-                                            )
-                                        }
-                                    } else if (row.isUnavailable) {
-                                        Text(
-                                            text = "אין נתונים",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.weight(2.15f),
-                                        )
-                                    } else {
-                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                            Text(
-                                                text = row.mean?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = fg,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.weight(0.75f),
-                                            )
-                                            Text(
-                                                text = row.passRatePercent?.let {
-                                                    "${String.format(Locale.US, "%.0f", it)}%"
-                                                } ?: "—",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = fg,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.weight(0.75f),
-                                            )
-                                            Text(
-                                                text = row.totalExaminees?.toString() ?: "—",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = fg,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.weight(0.65f),
-                                            )
-                                        }
-                                    }
+                                    kotlin.math.abs(tapOffset.x - x)
                                 }
+                                if (nearest != null) {
+                                    onSelectTerm(points[nearest].first)
+                                }
+                            }
+                        },
+                ) {
+                    val padL = 28.dp.toPx()
+                    val padR = 16.dp.toPx()
+                    val padT = 20.dp.toPx()
+                    val padB = 26.dp.toPx()
+                    val plotW = (size.width - padL - padR).coerceAtLeast(1f)
+                    val plotH = (size.height - padT - padB).coerceAtLeast(1f)
+
+                    fun xFor(index: Int): Float = if (points.size == 1) {
+                        padL + plotW / 2f
+                    } else {
+                        padL + (index.toFloat() / (points.size - 1).toFloat()) * plotW
+                    }
+
+                    fun yFor(value: Float): Float =
+                        padT + ((maxVal - value) / span) * plotH
+
+                    // Top & bottom reference gridlines + Y-axis labels
+                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(padL, padT),
+                        end = Offset(size.width - padR, padT),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = dashEffect,
+                    )
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(padL, padT + plotH),
+                        end = Offset(size.width - padR, padT + plotH),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+
+                    val maxAxisLayout = textMeasurer.measure(
+                        text = String.format(Locale.US, "%.0f", maxVal),
+                        style = axisStyle.copy(color = labelColor),
+                    )
+                    drawText(
+                        textLayoutResult = maxAxisLayout,
+                        topLeft = Offset(
+                            (padL - maxAxisLayout.size.width - 4.dp.toPx()).coerceAtLeast(0f),
+                            padT - maxAxisLayout.size.height / 2f,
+                        ),
+                    )
+                    val minAxisLayout = textMeasurer.measure(
+                        text = String.format(Locale.US, "%.0f", minVal),
+                        style = axisStyle.copy(color = labelColor),
+                    )
+                    drawText(
+                        textLayoutResult = minAxisLayout,
+                        topLeft = Offset(
+                            (padL - minAxisLayout.size.width - 4.dp.toPx()).coerceAtLeast(0f),
+                            padT + plotH - minAxisLayout.size.height / 2f,
+                        ),
+                    )
+
+                    // Dashed period-average line
+                    val avgY = yFor(avgVal)
+                    drawLine(
+                        color = lineColor.copy(alpha = 0.55f),
+                        start = Offset(padL, avgY),
+                        end = Offset(size.width - padR, avgY),
+                        strokeWidth = 1.2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                    )
+
+                    val offsets = points.mapIndexed { idx, (_, v) -> Offset(xFor(idx), yFor(v)) }
+
+                    // Area gradient + polyline when >= 2 points
+                    if (offsets.size >= 2) {
+                        val linePath = Path().apply {
+                            moveTo(offsets.first().x, offsets.first().y)
+                            for (i in 1 until offsets.size) {
+                                lineTo(offsets[i].x, offsets[i].y)
+                            }
+                        }
+                        val areaPath = Path().apply {
+                            addPath(linePath)
+                            lineTo(offsets.last().x, padT + plotH)
+                            lineTo(offsets.first().x, padT + plotH)
+                            close()
+                        }
+                        drawPath(
+                            path = areaPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(lineColor.copy(alpha = 0.24f), lineColor.copy(alpha = 0.01f)),
+                                startY = padT,
+                                endY = padT + plotH,
+                            ),
+                        )
+                        drawPath(
+                            path = linePath,
+                            color = lineColor,
+                            style = Stroke(
+                                width = 2.4.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                        )
+                    }
+
+                    // Nodes, value labels, and bottom term labels (thin out bottom labels if > 6 points)
+                    val labelStep = if (points.size > 6) 2 else 1
+                    points.forEachIndexed { idx, (term, value) ->
+                        val pt = offsets[idx]
+                        val isActive = term == activeTerm
+                        val isMine = enrolledTerms.contains(term)
+                        val dotColor = if (isMine) highColor else lineColor
+
+                        if (isActive) {
+                            drawCircle(
+                                color = lineColor.copy(alpha = 0.22f),
+                                radius = 9.dp.toPx(),
+                                center = pt,
+                            )
+                        }
+                        drawCircle(
+                            color = nodeStrokeColor,
+                            radius = (if (isActive) 6.dp else 5.dp).toPx(),
+                            center = pt,
+                        )
+                        drawCircle(
+                            color = dotColor,
+                            radius = (if (isActive) 4.5.dp else 3.5.dp).toPx(),
+                            center = pt,
+                        )
+
+                        if (points.size <= 7 || isActive || idx == 0 || idx == points.lastIndex) {
+                            val valLayout = textMeasurer.measure(
+                                text = formatMetricValue(value),
+                                style = valueStyle.copy(
+                                    color = if (isActive) activeLabelColor else labelColor,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                                ),
+                            )
+                            val vx = (pt.x - valLayout.size.width / 2f)
+                                .coerceIn(padL, (size.width - valLayout.size.width).coerceAtLeast(padL))
+                            val vy = (pt.y - valLayout.size.height - 6.dp.toPx()).coerceAtLeast(0f)
+                            drawText(valLayout, topLeft = Offset(vx, vy))
+                        }
+
+                        if (idx % labelStep == 0 || isActive || idx == points.lastIndex) {
+                            val shortTerm = term.displayLabelHe.replace(" · ", " ")
+                            val termLayout = textMeasurer.measure(
+                                text = shortTerm,
+                                style = axisStyle.copy(
+                                    color = if (isActive) lineColor else labelColor,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                            )
+                            val tx = (pt.x - termLayout.size.width / 2f)
+                                .coerceIn(0f, (size.width - termLayout.size.width).coerceAtLeast(0f))
+                            val ty = padT + plotH + 6.dp.toPx()
+                            drawText(termLayout, topLeft = Offset(tx, ty))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiYearBandRow(
+    row: MultiYearComparisonRow,
+    isSelected: Boolean,
+    isMine: Boolean,
+    showLegacyCode: Boolean,
+    failColor: Color,
+    lowColor: Color,
+    midColor: Color,
+    highColor: Color,
+    onClick: () -> Unit,
+) {
+    val meanTone = rememberBgu4uGradeTone(row.mean)
+    val rowBg = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val rowBorder = if (isSelected) {
+        BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        null
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = rowBg,
+        border = rowBorder,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = row.term.displayLabelHe,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isMine) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = highColor.copy(alpha = 0.18f),
+                        ) {
+                            Text(
+                                text = "שלך",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = highColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    if (showLegacyCode) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = row.resolvedCourseCode,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (row.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 1.8.dp,
+                    )
+                } else if (row.isUnavailable) {
+                    Text(
+                        text = "אין נתונים",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            row.totalExaminees?.let { count ->
+                                Text(
+                                    text = "$count נב'",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            row.passRatePercent?.let { pass ->
+                                Text(
+                                    text = "${String.format(Locale.US, "%.0f", pass)}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = meanTone.container,
+                            ) {
+                                Text(
+                                    text = row.mean?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = meanTone.content,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
                             }
                         }
                     }
                 }
             }
+
+            if (row.isLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+            } else if (!row.isUnavailable && row.bands != null) {
+                GradeBandBar(
+                    bands = row.bands,
+                    failColor = failColor,
+                    lowColor = lowColor,
+                    midColor = midColor,
+                    highColor = highColor,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeBandBar(
+    bands: GradeBandShares,
+    failColor: Color,
+    lowColor: Color,
+    midColor: Color,
+    highColor: Color,
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+        ) {
+            if (bands.failPct > 0.2f) {
+                Box(
+                    modifier = Modifier
+                        .weight(bands.failPct)
+                        .fillMaxSize()
+                        .background(failColor),
+                )
+            }
+            if (bands.lowPct > 0.2f) {
+                Box(
+                    modifier = Modifier
+                        .weight(bands.lowPct)
+                        .fillMaxSize()
+                        .background(lowColor),
+                )
+            }
+            if (bands.midPct > 0.2f) {
+                Box(
+                    modifier = Modifier
+                        .weight(bands.midPct)
+                        .fillMaxSize()
+                        .background(midColor),
+                )
+            }
+            if (bands.highPct > 0.2f) {
+                Box(
+                    modifier = Modifier
+                        .weight(bands.highPct)
+                        .fillMaxSize()
+                        .background(highColor),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeBandLegendDot(
+    label: String,
+    color: Color,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

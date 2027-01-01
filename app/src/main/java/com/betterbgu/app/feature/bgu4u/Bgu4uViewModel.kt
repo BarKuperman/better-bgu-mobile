@@ -21,6 +21,9 @@ import com.betterbgu.app.core.bgu4u.DistributionKind
 import com.betterbgu.app.core.bgu4u.DistributionSharePayload
 import com.betterbgu.app.core.bgu4u.DistributionSource
 import com.betterbgu.app.core.bgu4u.GezerCourseDistributionTarget
+import com.betterbgu.app.core.bgu4u.GradeBandShares
+import com.betterbgu.app.core.bgu4u.MultiYearAggregateSummary
+import com.betterbgu.app.core.bgu4u.MultiYearRowMetrics
 import com.betterbgu.app.core.bgu4u.StudentDistributionPosition
 import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.Bgu4uGradeDistributionEntity
@@ -100,11 +103,22 @@ data class Bgu4uDistributionDisplay(
     val studentScoreLabel: String?,
 )
 
+enum class MultiYearTrendMetric(val labelHe: String) {
+    MEAN("ממוצע"),
+    PASS_RATE("עוברים"),
+    HIGH_90("90+"),
+    FAIL_RATE("נכשלים"),
+}
+
 data class MultiYearComparisonRow(
     val term: BguCatalogTerm,
+    val resolvedCourseCode: String = "",
     val mean: Double? = null,
+    val stdDev: Double? = null,
     val passRatePercent: Double? = null,
     val totalExaminees: Int? = null,
+    val buckets: List<GradeDistributionBucket> = emptyList(),
+    val bands: GradeBandShares? = null,
     val isLoading: Boolean = false,
     val isUnavailable: Boolean = false,
 )
@@ -112,7 +126,14 @@ data class MultiYearComparisonRow(
 data class MultiYearComparisonUiState(
     val isExpanded: Boolean = false,
     val isLoading: Boolean = false,
+    val selectedCohort: Bgu4uDistributionTerm = Bgu4uDistributionTerm.ALL,
+    val availableSeasons: List<Int> = emptyList(),
+    val selectedSeason: Int? = null,
+    val selectedMetric: MultiYearTrendMetric = MultiYearTrendMetric.MEAN,
+    val batchLimit: Int = 5,
+    val totalMatchingTerms: Int = 0,
     val rows: List<MultiYearComparisonRow> = emptyList(),
+    val summary: MultiYearAggregateSummary? = null,
     val errorMessage: String? = null,
 )
 
@@ -979,6 +1000,24 @@ class Bgu4uViewModel(
                     ) {
                         val combinedEnrolled = (sheet.knownEnrolledCourses + allEnrolled)
                             .distinctBy { it.entity.id }
+                        val latestPublished = currentLikelyPublishedTerm()
+                        val updatedSeasons = BguCourseCatalogRules.availableComparisonSeasons(
+                            offeredTerms = mergedTerms,
+                            latestLikelyPublished = latestPublished,
+                            activeTerm = sheet.activeCatalogTerm,
+                        )
+                        val updatedComparison = if (!sheet.multiYearComparison.isExpanded && sheet.multiYearComparison.rows.isEmpty()) {
+                            sheet.multiYearComparison.copy(
+                                availableSeasons = updatedSeasons,
+                                selectedSeason = BguCourseCatalogRules.resolveDefaultComparisonSeason(
+                                    offeredTerms = mergedTerms,
+                                    activeTerm = sheet.activeCatalogTerm,
+                                    latestLikelyPublished = latestPublished,
+                                ),
+                            )
+                        } else {
+                            sheet.multiYearComparison.copy(availableSeasons = updatedSeasons)
+                        }
                         ctrl.copy(
                             distributionSheet = sheet.copy(
                                 primaryCourseCode = entry.courseCode,
@@ -991,6 +1030,7 @@ class Bgu4uViewModel(
                                     .distinct()
                                     .sortedDescending(),
                                 departmentNameHe = sheet.departmentNameHe ?: deptName,
+                                multiYearComparison = updatedComparison,
                             ),
                         )
                     } else {
@@ -1064,6 +1104,18 @@ class Bgu4uViewModel(
             DistributionGradeType.FINAL
         }
 
+        val latestPublished = currentLikelyPublishedTerm()
+        val initialSeasons = BguCourseCatalogRules.availableComparisonSeasons(
+            offeredTerms = offeredTerms,
+            latestLikelyPublished = latestPublished,
+            activeTerm = activeTerm,
+        )
+        val initialDefaultSeason = BguCourseCatalogRules.resolveDefaultComparisonSeason(
+            offeredTerms = offeredTerms,
+            activeTerm = activeTerm,
+            latestLikelyPublished = latestPublished,
+        )
+
         val draft = DistributionSheetUiState(
             courseCode = effectiveCode,
             primaryCourseCode = primaryCourseCode,
@@ -1082,6 +1134,12 @@ class Bgu4uViewModel(
             cohort = initialCohort,
             gradeType = initialType,
             isLoading = true,
+            multiYearComparison = MultiYearComparisonUiState(
+                isExpanded = false,
+                availableSeasons = initialSeasons,
+                selectedSeason = initialDefaultSeason,
+                batchLimit = MULTI_YEAR_MAX_TERMS,
+            ),
         )
         val (score, scoreLabel) = resolveMatchingStudentScore(draft)
         localControls.update {
@@ -1130,6 +1188,24 @@ class Bgu4uViewModel(
             previousGradeType = current.gradeType,
         )
 
+        val nextComparison = if (!current.multiYearComparison.isExpanded && current.multiYearComparison.rows.isEmpty()) {
+            val latestPublished = currentLikelyPublishedTerm()
+            current.multiYearComparison.copy(
+                availableSeasons = BguCourseCatalogRules.availableComparisonSeasons(
+                    offeredTerms = current.offeredTerms,
+                    latestLikelyPublished = latestPublished,
+                    activeTerm = nextTerm,
+                ),
+                selectedSeason = BguCourseCatalogRules.resolveDefaultComparisonSeason(
+                    offeredTerms = current.offeredTerms,
+                    activeTerm = nextTerm,
+                    latestLikelyPublished = latestPublished,
+                ),
+            )
+        } else {
+            current.multiYearComparison
+        }
+
         val next = current.copy(
             courseCode = nextCourseCode,
             year = year,
@@ -1146,6 +1222,7 @@ class Bgu4uViewModel(
             isLoading = true,
             isUnavailable = false,
             errorMessage = null,
+            multiYearComparison = nextComparison,
         )
         val (score, scoreLabel) = resolveMatchingStudentScore(next)
         localControls.update {
@@ -1207,74 +1284,216 @@ class Bgu4uViewModel(
             return
         }
 
-        val targetTerms = BguCourseCatalogRules.selectMultiYearComparisonTerms(
+        val latestPublished = currentLikelyPublishedTerm()
+        val seasons = BguCourseCatalogRules.availableComparisonSeasons(
+            offeredTerms = sheet.offeredTerms,
+            latestLikelyPublished = latestPublished,
+            activeTerm = sheet.activeCatalogTerm,
+        )
+        val defaultSeason = if (existing.rows.isEmpty()) {
+            BguCourseCatalogRules.resolveDefaultComparisonSeason(
+                offeredTerms = sheet.offeredTerms,
+                activeTerm = sheet.activeCatalogTerm,
+                latestLikelyPublished = latestPublished,
+            )
+        } else {
+            existing.selectedSeason
+        }
+        loadMultiYearComparisonRows(
+            sheet = sheet,
+            selectedCohort = existing.selectedCohort,
+            selectedSeason = defaultSeason,
+            availableSeasons = seasons,
+            selectedMetric = existing.selectedMetric,
+            batchLimit = existing.batchLimit.coerceAtLeast(MULTI_YEAR_MAX_TERMS),
+            preserveLoadedRows = existing.rows,
+        )
+    }
+
+    fun selectMultiYearCohort(cohort: Bgu4uDistributionTerm) {
+        val sheet = localControls.value.distributionSheet ?: return
+        val existing = sheet.multiYearComparison
+        if (!existing.isExpanded || existing.selectedCohort == cohort) return
+        loadMultiYearComparisonRows(
+            sheet = sheet,
+            selectedCohort = cohort,
+            selectedSeason = existing.selectedSeason,
+            availableSeasons = existing.availableSeasons,
+            selectedMetric = existing.selectedMetric,
+            batchLimit = existing.batchLimit,
+            preserveLoadedRows = emptyList(),
+        )
+    }
+
+    fun selectMultiYearSeason(season: Int?) {
+        val sheet = localControls.value.distributionSheet ?: return
+        val existing = sheet.multiYearComparison
+        if (!existing.isExpanded || existing.selectedSeason == season) return
+        loadMultiYearComparisonRows(
+            sheet = sheet,
+            selectedCohort = existing.selectedCohort,
+            selectedSeason = season,
+            availableSeasons = existing.availableSeasons,
+            selectedMetric = existing.selectedMetric,
+            batchLimit = MULTI_YEAR_MAX_TERMS,
+            preserveLoadedRows = existing.rows,
+        )
+    }
+
+    fun selectMultiYearMetric(metric: MultiYearTrendMetric) {
+        localControls.update { ctrl ->
+            val sheet = ctrl.distributionSheet ?: return@update ctrl
+            if (sheet.multiYearComparison.selectedMetric == metric) return@update ctrl
+            ctrl.copy(
+                distributionSheet = sheet.copy(
+                    multiYearComparison = sheet.multiYearComparison.copy(selectedMetric = metric),
+                ),
+            )
+        }
+    }
+
+    fun loadMoreMultiYearTerms() {
+        val sheet = localControls.value.distributionSheet ?: return
+        val existing = sheet.multiYearComparison
+        if (!existing.isExpanded || existing.isLoading) return
+        if (existing.rows.size >= existing.totalMatchingTerms) return
+        loadMultiYearComparisonRows(
+            sheet = sheet,
+            selectedCohort = existing.selectedCohort,
+            selectedSeason = existing.selectedSeason,
+            availableSeasons = existing.availableSeasons,
+            selectedMetric = existing.selectedMetric,
+            batchLimit = existing.batchLimit + MULTI_YEAR_MAX_TERMS,
+            preserveLoadedRows = existing.rows,
+        )
+    }
+
+    private fun loadMultiYearComparisonRows(
+        sheet: DistributionSheetUiState,
+        selectedCohort: Bgu4uDistributionTerm,
+        selectedSeason: Int?,
+        availableSeasons: List<Int>,
+        selectedMetric: MultiYearTrendMetric,
+        batchLimit: Int,
+        preserveLoadedRows: List<MultiYearComparisonRow>,
+    ) {
+        val selection = BguCourseCatalogRules.selectMultiYearComparisonTermsWithTotal(
             offeredTerms = sheet.offeredTerms,
             activeTerm = sheet.activeCatalogTerm,
             latestLikelyPublished = currentLikelyPublishedTerm(),
-            maxTerms = MULTI_YEAR_MAX_TERMS,
+            seasonFilter = selectedSeason,
+            maxTerms = batchLimit,
         )
-        val initialRows = targetTerms.map { term ->
-            MultiYearComparisonRow(term = term, isLoading = true)
+        val preservedByTerm = preserveLoadedRows
+            .filter { !it.isLoading }
+            .associateBy { it.term }
+
+        val initialRows = selection.terms.map { term ->
+            preservedByTerm[term] ?: MultiYearComparisonRow(
+                term = term,
+                resolvedCourseCode = sheet.resolveCodeForTerm(term),
+                isLoading = true,
+            )
         }
+        val anyPending = initialRows.any { it.isLoading }
+        val initialSummary = computeMultiYearSummaryFromRows(
+            rows = initialRows,
+            showSeasonInsight = selectedSeason == null && !anyPending,
+        )
+
         localControls.update {
             it.copy(
                 distributionSheet = it.distributionSheet?.copy(
                     multiYearComparison = MultiYearComparisonUiState(
                         isExpanded = true,
-                        isLoading = true,
+                        isLoading = anyPending,
+                        selectedCohort = selectedCohort,
+                        availableSeasons = availableSeasons,
+                        selectedSeason = selectedSeason,
+                        selectedMetric = selectedMetric,
+                        batchLimit = batchLimit,
+                        totalMatchingTerms = selection.totalMatchingCount,
                         rows = initialRows,
+                        summary = initialSummary,
                         errorMessage = null,
                     ),
                 ),
             )
         }
 
+        multiYearComparisonJob?.cancel()
+        if (!anyPending) return
+
         val primaryCode = sheet.primaryCourseCode
         val campus = sheet.campus
         val snapshotSheet = sheet
-        multiYearComparisonJob?.cancel()
         multiYearComparisonJob = viewModelScope.launch {
             val rows = initialRows.toMutableList()
-            for (idx in targetTerms.indices) {
-                val term = targetTerms[idx]
+            val pendingIndices = rows.indices.filter { rows[it].isLoading }
+            for ((stepIdx, rowIdx) in pendingIndices.withIndex()) {
+                val term = rows[rowIdx].term
                 val termCode = snapshotSheet.resolveCodeForTerm(term)
+                val startedMs = System.currentTimeMillis()
                 val res = bgu4uRepository.fetchRegistrarDistribution(
                     courseCode = termCode,
                     year = term.year,
                     semester = term.semester,
-                    term = Bgu4uDistributionTerm.ALL,
+                    term = selectedCohort,
                     institution = campus.institutionCode,
                     allowLecturerFallback = false,
                     forceRefresh = false,
                 )
+                val elapsedMs = System.currentTimeMillis() - startedMs
                 val updatedRow = res.fold(
                     onSuccess = { entity ->
                         if (entity == null) {
-                            MultiYearComparisonRow(term = term, isUnavailable = true)
+                            MultiYearComparisonRow(
+                                term = term,
+                                resolvedCourseCode = termCode,
+                                isUnavailable = true,
+                            )
                         } else {
                             val buckets = Bgu4uRules.decodeBuckets(entity.bucketsJson)
                             MultiYearComparisonRow(
                                 term = term,
+                                resolvedCourseCode = termCode,
                                 mean = entity.mean,
+                                stdDev = entity.stdDev,
                                 passRatePercent = Bgu4uRules.computePassRatePercent(buckets, entity.totalExaminees),
                                 totalExaminees = entity.totalExaminees,
+                                buckets = buckets,
+                                bands = Bgu4uRules.computeGradeBandShares(buckets, entity.totalExaminees),
                             )
                         }
                     },
                     onFailure = {
-                        MultiYearComparisonRow(term = term, isUnavailable = true)
+                        MultiYearComparisonRow(
+                            term = term,
+                            resolvedCourseCode = termCode,
+                            isUnavailable = true,
+                        )
                     },
                 )
-                rows[idx] = updatedRow
-                val finished = idx == targetTerms.lastIndex
+                rows[rowIdx] = updatedRow
+                val finished = stepIdx == pendingIndices.lastIndex
+                val updatedSummary = computeMultiYearSummaryFromRows(
+                    rows = rows,
+                    showSeasonInsight = selectedSeason == null && finished,
+                )
                 localControls.update { ctrl ->
                     val currentSheet = ctrl.distributionSheet
-                    if (currentSheet != null && currentSheet.primaryCourseCode == primaryCode && currentSheet.campus == campus) {
+                    if (currentSheet != null &&
+                        currentSheet.primaryCourseCode == primaryCode &&
+                        currentSheet.campus == campus &&
+                        currentSheet.multiYearComparison.selectedCohort == selectedCohort &&
+                        currentSheet.multiYearComparison.selectedSeason == selectedSeason
+                    ) {
                         ctrl.copy(
                             distributionSheet = currentSheet.copy(
                                 multiYearComparison = currentSheet.multiYearComparison.copy(
                                     isLoading = !finished,
                                     rows = rows.toList(),
+                                    summary = updatedSummary,
                                 ),
                             ),
                         )
@@ -1282,11 +1501,32 @@ class Bgu4uViewModel(
                         ctrl
                     }
                 }
-                if (!finished) {
+                // Only pace real network calls; Room cache hits return almost instantaneously
+                if (!finished && elapsedMs >= 25L) {
                     delay(MULTI_YEAR_PACING_MS)
                 }
             }
         }
+    }
+
+    private fun computeMultiYearSummaryFromRows(
+        rows: List<MultiYearComparisonRow>,
+        showSeasonInsight: Boolean,
+    ): MultiYearAggregateSummary? {
+        val loadedMetrics = rows.mapNotNull { row ->
+            if (row.isLoading || row.isUnavailable) return@mapNotNull null
+            if (row.mean == null && row.buckets.isEmpty()) return@mapNotNull null
+            MultiYearRowMetrics(
+                semester = row.term.semester,
+                mean = row.mean,
+                totalExaminees = row.totalExaminees ?: 0,
+                buckets = row.buckets,
+            )
+        }
+        return Bgu4uRules.computeMultiYearSummary(
+            rows = loadedMetrics,
+            showSeasonInsight = showSeasonInsight,
+        )
     }
 
     fun dismissDistribution() {

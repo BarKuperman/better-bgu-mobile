@@ -198,6 +198,31 @@ data class GezerCourseDistributionTarget(
     val semester: Int,
 )
 
+data class GradeBandShares(
+    val failPct: Float,
+    val lowPct: Float,
+    val midPct: Float,
+    val highPct: Float,
+)
+
+data class MultiYearRowMetrics(
+    val semester: Int,
+    val mean: Double?,
+    val totalExaminees: Int,
+    val buckets: List<GradeDistributionBucket>,
+)
+
+data class MultiYearAggregateSummary(
+    val loadedTermCount: Int,
+    val totalExaminees: Int,
+    val weightedMean: Double?,
+    val minMean: Double?,
+    val maxMean: Double?,
+    val combinedPassRatePercent: Double?,
+    val combinedHigh90Percent: Double?,
+    val seasonGapInsightHe: String?,
+)
+
 /**
  * Pure-JVM rules for BGU4U course-code bridging, Hebrew/English title resolution,
  * semester labeling, weighted semester averages, and distribution math.
@@ -660,6 +685,127 @@ object Bgu4uRules {
             score <= 94.0 -> 8
             else -> 9
         }
+    }
+
+    fun formatSeasonLabelHe(semester: Int): String = when (semester) {
+        1 -> "סמסטר א'"
+        2 -> "סמסטר ב'"
+        3 -> "קיץ"
+        else -> "סמסטר $semester"
+    }
+
+    fun computeGradeBandShares(
+        buckets: List<GradeDistributionBucket>,
+        totalExaminees: Int = 0,
+    ): GradeBandShares? {
+        val bucketTotal = buckets.sumOf { it.count.coerceAtLeast(0) }
+        val total = if (bucketTotal > 0) bucketTotal else totalExaminees
+        if (total <= 0) return null
+        var fail = 0
+        var low = 0
+        var mid = 0
+        var high = 0
+        for (bucket in buckets) {
+            val count = bucket.count.coerceAtLeast(0)
+            when (bucket.label) {
+                "0-55" -> fail += count
+                "56-59", "60-64", "65-69", "70-74" -> low += count
+                "75-79", "80-84", "85-89" -> mid += count
+                "90-94", "94<" -> high += count
+            }
+        }
+        val denom = total.toFloat()
+        return GradeBandShares(
+            failPct = (fail * 100f) / denom,
+            lowPct = (low * 100f) / denom,
+            midPct = (mid * 100f) / denom,
+            highPct = (high * 100f) / denom,
+        )
+    }
+
+    fun computeMultiYearSummary(
+        rows: List<MultiYearRowMetrics>,
+        showSeasonInsight: Boolean,
+    ): MultiYearAggregateSummary? {
+        if (rows.isEmpty()) return null
+        var totalExaminees = 0
+        var weightedMeanSum = 0.0
+        var weightedMeanDenom = 0.0
+        var simpleMeanSum = 0.0
+        var simpleMeanCount = 0
+        var minMean: Double? = null
+        var maxMean: Double? = null
+        var totalBucketCount = 0
+        var totalFailCount = 0
+        var totalHigh90Count = 0
+
+        for (row in rows) {
+            val examinees = row.totalExaminees.coerceAtLeast(0)
+            totalExaminees += examinees
+            val mean = row.mean
+            if (mean != null) {
+                simpleMeanSum += mean
+                simpleMeanCount++
+                minMean = if (minMean == null) mean else minOf(minMean, mean)
+                maxMean = if (maxMean == null) mean else maxOf(maxMean, mean)
+                if (examinees > 0) {
+                    weightedMeanSum += mean * examinees
+                    weightedMeanDenom += examinees
+                }
+            }
+            for (b in row.buckets) {
+                val c = b.count.coerceAtLeast(0)
+                totalBucketCount += c
+                if (b.label == "0-55") totalFailCount += c
+                if (b.label == "90-94" || b.label == "94<") totalHigh90Count += c
+            }
+        }
+
+        val weightedMean = when {
+            weightedMeanDenom > 0.0 -> weightedMeanSum / weightedMeanDenom
+            simpleMeanCount > 0 -> simpleMeanSum / simpleMeanCount
+            else -> null
+        }
+        val passRate = if (totalBucketCount > 0) {
+            ((totalBucketCount - totalFailCount).coerceAtLeast(0) * 100.0) / totalBucketCount.toDouble()
+        } else {
+            null
+        }
+        val high90Rate = if (totalBucketCount > 0) {
+            (totalHigh90Count * 100.0) / totalBucketCount.toDouble()
+        } else {
+            null
+        }
+
+        var insight: String? = null
+        if (showSeasonInsight) {
+            val semAMeans = rows.filter { it.semester == 1 }.mapNotNull { it.mean }
+            val semBMeans = rows.filter { it.semester == 2 }.mapNotNull { it.mean }
+            if (semAMeans.size >= 2 && semBMeans.size >= 2) {
+                val avgA = semAMeans.average()
+                val avgB = semBMeans.average()
+                val diff = kotlin.math.abs(avgA - avgB)
+                if (diff >= 3.0) {
+                    val higherLabel = if (avgA > avgB) "סמסטר א'" else "סמסטר ב'"
+                    val lowerLabel = if (avgA > avgB) "סמסטר ב'" else "סמסטר א'"
+                    val higherVal = String.format(java.util.Locale.US, "%.1f", maxOf(avgA, avgB))
+                    val lowerVal = String.format(java.util.Locale.US, "%.1f", minOf(avgA, avgB))
+                    val diffStr = String.format(java.util.Locale.US, "%.1f", diff)
+                    insight = "ב$higherLabel הממוצע גבוה ב-+$diffStr נק׳ מ$lowerLabel ($higherVal מול $lowerVal)"
+                }
+            }
+        }
+
+        return MultiYearAggregateSummary(
+            loadedTermCount = rows.size,
+            totalExaminees = totalExaminees,
+            weightedMean = weightedMean,
+            minMean = minMean,
+            maxMean = maxMean,
+            combinedPassRatePercent = passRate,
+            combinedHigh90Percent = high90Rate,
+            seasonGapInsightHe = insight,
+        )
     }
 
     fun computePassRatePercent(buckets: List<GradeDistributionBucket>, totalExaminees: Int): Double? {

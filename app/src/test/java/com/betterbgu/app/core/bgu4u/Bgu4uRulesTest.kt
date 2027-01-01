@@ -428,6 +428,62 @@ class Bgu4uRulesTest {
         )
     }
 
+    @Test
+    fun computeGradeBandShares_andMultiYearSummary_computesWeightedStatsAndSeasonInsight() {
+        val bucketsA = listOf(
+            GradeDistributionBucket("0-55", 10),
+            GradeDistributionBucket("56-59", 5),
+            GradeDistributionBucket("60-64", 5),
+            GradeDistributionBucket("65-69", 5),
+            GradeDistributionBucket("70-74", 5),
+            GradeDistributionBucket("75-79", 15),
+            GradeDistributionBucket("80-84", 15),
+            GradeDistributionBucket("85-89", 15),
+            GradeDistributionBucket("90-94", 15),
+            GradeDistributionBucket("94<", 10),
+        )
+        val bands = Bgu4uRules.computeGradeBandShares(bucketsA, totalExaminees = 100)
+        assertNotNull(bands)
+        assertEquals(10f, bands!!.failPct, 0.01f)
+        assertEquals(20f, bands.lowPct, 0.01f)
+        assertEquals(45f, bands.midPct, 0.01f)
+        assertEquals(25f, bands.highPct, 0.01f)
+
+        val bucketsB = listOf(
+            GradeDistributionBucket("0-55", 20),
+            GradeDistributionBucket("56-59", 10),
+            GradeDistributionBucket("60-64", 10),
+            GradeDistributionBucket("65-69", 10),
+            GradeDistributionBucket("70-74", 10),
+            GradeDistributionBucket("75-79", 10),
+            GradeDistributionBucket("80-84", 10),
+            GradeDistributionBucket("85-89", 10),
+            GradeDistributionBucket("90-94", 5),
+            GradeDistributionBucket("94<", 5),
+        )
+
+        val summary = Bgu4uRules.computeMultiYearSummary(
+            rows = listOf(
+                MultiYearRowMetrics(semester = 1, mean = 80.0, totalExaminees = 100, buckets = bucketsA),
+                MultiYearRowMetrics(semester = 1, mean = 82.0, totalExaminees = 100, buckets = bucketsA),
+                MultiYearRowMetrics(semester = 2, mean = 72.0, totalExaminees = 100, buckets = bucketsB),
+                MultiYearRowMetrics(semester = 2, mean = 70.0, totalExaminees = 100, buckets = bucketsB),
+            ),
+            showSeasonInsight = true,
+        )
+        assertNotNull(summary)
+        summary!!
+        assertEquals(4, summary.loadedTermCount)
+        assertEquals(400, summary.totalExaminees)
+        assertEquals(76.0, summary.weightedMean!!, 0.01)
+        assertEquals(70.0, summary.minMean!!, 0.01)
+        assertEquals(82.0, summary.maxMean!!, 0.01)
+        assertEquals(85.0, summary.combinedPassRatePercent!!, 0.01)
+        assertEquals(17.5, summary.combinedHigh90Percent!!, 0.01)
+        assertNotNull(summary.seasonGapInsightHe)
+        assertEquals(true, summary.seasonGapInsightHe!!.contains("סמסטר א'"))
+    }
+
     private fun sampleGezerExam(
         courseNumber: String,
         semesterTitle: String,
