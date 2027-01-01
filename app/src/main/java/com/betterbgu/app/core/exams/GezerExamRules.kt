@@ -230,31 +230,23 @@ object GezerExamRules {
                     .thenBy { it.rowOrder },
             )
             val first = sortedSittings.first()
+            // Course headline grade must come strictly from the latest exam's final grade
+            // ("ציון סופי"), never from a midterm ("בוחן") or a raw exam score ("ציון בחינה").
             val latestFinalRow = sortedSittings
-                .filter { it.finalGradeValue != null }
+                .filter { !isMidtermMoed(it.moed) && it.finalGradeValue != null }
                 .maxWithOrNull(
                     compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
                         .thenBy { it.publishedAtEpochMs }
                         .thenBy { moedSortRank(it.moed) },
                 )
-            val fallbackExamRow = if (latestFinalRow == null) {
-                sortedSittings
-                    .filter { it.examGradeValue != null }
-                    .maxWithOrNull(
-                        compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
-                            .thenBy { it.publishedAtEpochMs },
-                    )
-            } else {
-                null
-            }
             CourseExamGroup(
                 groupKey = key,
                 semesterOrder = first.semesterOrder,
                 semesterTitle = first.semesterTitle,
                 courseNumber = first.courseNumber,
                 courseName = first.courseName.ifBlank { first.courseNumber },
-                headlineGradeText = latestFinalRow?.finalGradeText ?: fallbackExamRow?.examGradeText,
-                headlineGradeValue = latestFinalRow?.finalGradeValue ?: fallbackExamRow?.examGradeValue,
+                headlineGradeText = latestFinalRow?.finalGradeText,
+                headlineGradeValue = latestFinalRow?.finalGradeValue,
                 sittings = sortedSittings,
             )
         }
@@ -270,7 +262,7 @@ object GezerExamRules {
         bgu4uFallbackFinalGradesByCourseKey: Map<String, Double> = emptyMap(),
     ): SemesterGradeSummary {
         val byCourse = semesterExams
-            .filter { it.finalGradeValue != null }
+            .filter { !isMidtermMoed(it.moed) && it.finalGradeValue != null }
             .groupBy { "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}" }
 
         val courseFinalGrades = mutableListOf<Double>()
@@ -316,6 +308,9 @@ object GezerExamRules {
             else -> "מועד $trimmed"
         }
     }
+
+    fun isMidtermMoed(moed: String): Boolean =
+        normalizeMoedLabel(moed).startsWith("בוחן")
 
     fun normalizeMoedLabel(moed: String): String =
         moed.trim().replace(Regex("""\s+"""), " ")

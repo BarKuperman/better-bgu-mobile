@@ -249,17 +249,14 @@ class Bgu4uRepository(
                 institution = institution,
             )
             if (pdfBytes != null) {
-                val savedFile = pdfManager.saveDistributionPdf(
-                    courseCode = courseCode,
-                    year = year,
-                    semester = semester,
-                    term = term,
-                    bytes = pdfBytes,
-                    institution = institution,
-                )
                 val extractedText = pdfTextExtractor.extractText(pdfBytes)
                 val parsed = Bgu4uPdfParsers.parseDistributionPdfText(extractedText)
                 if (parsed != null) {
+                    // Only save the raw Registrar PDF on disk when the user explicitly opens or
+                    // shares the PDF; browsing histograms & multi-year comparisons stay Room-only.
+                    val preservedLocalPdf = pdfManager
+                        .getValidCachedFile(dao.getDistribution(cacheKey)?.localPdfPath)
+                        ?.absolutePath
                     val entity = Bgu4uGradeDistributionEntity(
                         cacheKey = cacheKey,
                         courseCode = courseCode,
@@ -275,7 +272,7 @@ class Bgu4uRepository(
                         stdDev = parsed.stdDev,
                         examDate = null,
                         dataDate = null,
-                        localPdfPath = savedFile.absolutePath,
+                        localPdfPath = preservedLocalPdf,
                         fetchedAt = System.currentTimeMillis(),
                     )
                     dao.upsertDistribution(entity)
@@ -486,6 +483,43 @@ class Bgu4uRepository(
         return rows.firstOrNull { it.sittingType == sittingType }
     }
 
+    private suspend fun ensureRegistrarDistributionPdfFile(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+        term: Bgu4uDistributionTerm,
+        institution: Int,
+    ): File {
+        val kind = when (term) {
+            Bgu4uDistributionTerm.ALL -> DistributionKind.FINAL_ALL
+            Bgu4uDistributionTerm.MOED_A -> DistributionKind.FINAL_MOED_A
+            Bgu4uDistributionTerm.MOED_B -> DistributionKind.FINAL_MOED_B
+            Bgu4uDistributionTerm.MOED_C -> DistributionKind.FINAL_MOED_C
+            Bgu4uDistributionTerm.MOED_D -> DistributionKind.FINAL_MOED_D
+        }
+        val cacheKey = Bgu4uRules.buildDistributionCacheKey(
+            courseCode = courseCode,
+            year = year,
+            semester = semester,
+            kind = kind,
+            institution = institution,
+        )
+        val existing = dao.getDistribution(cacheKey)
+        val cachedFile = pdfManager.getValidCachedFile(existing?.localPdfPath)
+            ?: pdfManager.getValidCachedFile(
+                pdfManager.distributionPdfFile(courseCode, year, semester, term, institution).absolutePath,
+            )
+        if (cachedFile != null) return cachedFile
+
+        val bytes = client.fetchRegistrarDistributionPdfBytes(courseCode, year, semester, term, institution)
+            ?: throw IOException("לא קיים דוח התפלגות רשמי עבור מועד זה")
+        val saved = pdfManager.saveDistributionPdf(courseCode, year, semester, term, bytes, institution)
+        if (existing != null) {
+            dao.upsertDistribution(existing.copy(localPdfPath = saved.absolutePath))
+        }
+        return saved
+    }
+
     suspend fun openRegistrarDistributionPdf(
         activityContext: Context,
         courseCode: String,
@@ -495,26 +529,7 @@ class Bgu4uRepository(
         institution: Int = 0,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
-            val kind = when (term) {
-                Bgu4uDistributionTerm.ALL -> DistributionKind.FINAL_ALL
-                Bgu4uDistributionTerm.MOED_A -> DistributionKind.FINAL_MOED_A
-                Bgu4uDistributionTerm.MOED_B -> DistributionKind.FINAL_MOED_B
-                Bgu4uDistributionTerm.MOED_C -> DistributionKind.FINAL_MOED_C
-                Bgu4uDistributionTerm.MOED_D -> DistributionKind.FINAL_MOED_D
-            }
-            val cacheKey = Bgu4uRules.buildDistributionCacheKey(
-                courseCode = courseCode,
-                year = year,
-                semester = semester,
-                kind = kind,
-                institution = institution,
-            )
-            val cachedFile = pdfManager.getValidCachedFile(dao.getDistribution(cacheKey)?.localPdfPath)
-            val file = cachedFile ?: run {
-                val bytes = client.fetchRegistrarDistributionPdfBytes(courseCode, year, semester, term, institution)
-                    ?: throw IOException("לא קיים דוח התפלגות רשמי עבור מועד זה")
-                pdfManager.saveDistributionPdf(courseCode, year, semester, term, bytes, institution)
-            }
+            val file = ensureRegistrarDistributionPdfFile(courseCode, year, semester, term, institution)
             pdfManager.openPdf(activityContext, file)
             file
         }
@@ -530,26 +545,7 @@ class Bgu4uRepository(
         institution: Int = 0,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
-            val kind = when (term) {
-                Bgu4uDistributionTerm.ALL -> DistributionKind.FINAL_ALL
-                Bgu4uDistributionTerm.MOED_A -> DistributionKind.FINAL_MOED_A
-                Bgu4uDistributionTerm.MOED_B -> DistributionKind.FINAL_MOED_B
-                Bgu4uDistributionTerm.MOED_C -> DistributionKind.FINAL_MOED_C
-                Bgu4uDistributionTerm.MOED_D -> DistributionKind.FINAL_MOED_D
-            }
-            val cacheKey = Bgu4uRules.buildDistributionCacheKey(
-                courseCode = courseCode,
-                year = year,
-                semester = semester,
-                kind = kind,
-                institution = institution,
-            )
-            val cachedFile = pdfManager.getValidCachedFile(dao.getDistribution(cacheKey)?.localPdfPath)
-            val file = cachedFile ?: run {
-                val bytes = client.fetchRegistrarDistributionPdfBytes(courseCode, year, semester, term, institution)
-                    ?: throw IOException("לא קיים דוח התפלגות רשמי עבור מועד זה")
-                pdfManager.saveDistributionPdf(courseCode, year, semester, term, bytes, institution)
-            }
+            val file = ensureRegistrarDistributionPdfFile(courseCode, year, semester, term, institution)
             pdfManager.sharePdf(activityContext, file, title)
             file
         }

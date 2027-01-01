@@ -345,4 +345,64 @@ class GezerExamRulesTest {
         assertEquals(1, summary.count80To89)
         assertEquals(0, summary.countBelow80)
     }
+
+    @Test
+    fun `groupGradesByCourse only uses latest non-midterm finalGrade as headline grade`() {
+        val sem = "שנה\"ל תשפ''ו סמסטר ב'"
+        val midtermOnly = sampleExam(
+            id = "mid1",
+            semesterTitle = sem,
+            courseNumber = "23212081",
+            moed = "בוחן 1",
+            examDateEpochDay = LocalDate.of(2026, 5, 10).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 88.0,
+            finalGradeValue = null,
+        )
+        val examWithoutFinal = sampleExam(
+            id = "ex1",
+            semesterTitle = sem,
+            courseNumber = "23213051",
+            moed = "א'",
+            examDateEpochDay = LocalDate.of(2026, 7, 1).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 74.4,
+            finalGradeValue = null,
+        )
+        val moedA = sampleExam(
+            id = "c3_a",
+            semesterTitle = sem,
+            courseNumber = "20212011",
+            moed = "א'",
+            examDateEpochDay = LocalDate.of(2026, 7, 7).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 74.4,
+            finalGradeValue = 75.0,
+        )
+        val moedB = sampleExam(
+            id = "c3_b",
+            semesterTitle = sem,
+            courseNumber = "20212011",
+            moed = "ב'",
+            examDateEpochDay = LocalDate.of(2026, 8, 2).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 82.0,
+            finalGradeValue = 85.0,
+        )
+
+        val groups = GezerExamRules.groupGradesByCourse(listOf(midtermOnly, examWithoutFinal, moedA, moedB))
+            .associateBy { it.courseNumber }
+
+        // Midterm-only course must NOT show midterm exam score as course headline grade
+        assertEquals(null, groups["23212081"]?.headlineGradeText)
+        assertEquals(null, groups["23212081"]?.headlineGradeValue)
+
+        // Exam with only ציון בחינה (no ציון סופי) must NOT show raw exam score as course headline grade
+        assertEquals(null, groups["23213051"]?.headlineGradeText)
+        assertEquals(null, groups["23213051"]?.headlineGradeValue)
+
+        // Latest exam's ציון סופי wins (Moed B = 85.0 over Moed A = 75.0)
+        assertEquals("85.0", groups["20212011"]?.headlineGradeText)
+        assertEquals(85.0, groups["20212011"]!!.headlineGradeValue!!, 0.001)
+    }
 }

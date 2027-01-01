@@ -302,6 +302,7 @@ class AppContainer(context: Context) {
             downloadCoordinator = downloadCoordinator,
             courseFileManager = courseFileManager,
             examPdfManager = gezerExamPdfManager,
+            bgu4uPdfManager = bgu4uPdfManager,
         )
     }
 

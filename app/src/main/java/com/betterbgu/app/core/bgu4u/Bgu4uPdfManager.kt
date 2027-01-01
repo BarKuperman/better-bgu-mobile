@@ -23,6 +23,19 @@ class Bgu4uPdfManager(
 ) {
     fun rootDir(): File = File(context.filesDir, BGU4U_PDFS_SUBDIR)
 
+    fun distributionPdfFile(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+        term: Bgu4uDistributionTerm,
+        institution: Int = 0,
+    ): File {
+        val safeCourse = Bgu4uRules.toCourseNumber8(courseCode).ifBlank { "course" }
+        val insSuffix = if (institution == 0) "" else "_ins$institution"
+        val filename = "dist_${safeCourse}_${year}_${semester}_${term.name.lowercase()}$insSuffix.pdf"
+        return File(rootDir(), filename)
+    }
+
     suspend fun saveDistributionPdf(
         courseCode: String,
         year: Int,
@@ -31,10 +44,7 @@ class Bgu4uPdfManager(
         bytes: ByteArray,
         institution: Int = 0,
     ): File = withContext(Dispatchers.IO) {
-        val safeCourse = Bgu4uRules.toCourseNumber8(courseCode).ifBlank { "course" }
-        val insSuffix = if (institution == 0) "" else "_ins$institution"
-        val filename = "dist_${safeCourse}_${year}_${semester}_${term.name.lowercase()}$insSuffix.pdf"
-        writeAtomically(filename, bytes)
+        writeAtomically(distributionPdfFile(courseCode, year, semester, term, institution).name, bytes)
     }
 
     suspend fun saveTranscriptPdf(
@@ -127,6 +137,18 @@ class Bgu4uPdfManager(
             }
             activityContext.startActivity(chooser)
         }
+    }
+
+    fun measureBgu4uPdfsBytes(): Long {
+        val dir = rootDir()
+        if (!dir.exists()) return 0L
+        var total = 0L
+        dir.walkTopDown().forEach { file ->
+            if (file.isFile) {
+                total += file.length()
+            }
+        }
+        return total
     }
 
     suspend fun clearAllBgu4uPdfs() = withContext(Dispatchers.IO) {
