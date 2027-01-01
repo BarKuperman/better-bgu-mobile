@@ -30,6 +30,7 @@ class GezerExamPdfManager(
     suspend fun downloadAndOpen(
         activityContext: Context,
         exam: ExamRecordEntity,
+        forceRedownload: Boolean = false,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val scanInputName = exam.scanInputName?.takeIf { it.isNotBlank() }
@@ -38,12 +39,20 @@ class GezerExamPdfManager(
 
             val dir = rootDir().apply { mkdirs() }
             val safeFilename = GezerExamRules.buildSafePdfFilename(exam)
-            val targetFile = exam.localPdfPath
-                ?.let { File(it) }
-                ?.takeIf { isValidCachedPdf(it) }
-                ?: File(dir, safeFilename)
+            val targetFile = if (forceRedownload) {
+                exam.localPdfPath?.let { path ->
+                    val old = File(path)
+                    if (old.exists() && old.isFile) runCatching { old.delete() }
+                }
+                File(dir, safeFilename)
+            } else {
+                exam.localPdfPath
+                    ?.let { File(it) }
+                    ?.takeIf { isValidCachedPdf(it) }
+                    ?: File(dir, safeFilename)
+            }
 
-            if (!isValidCachedPdf(targetFile)) {
+            if (forceRedownload || !isValidCachedPdf(targetFile)) {
                 if (targetFile.exists()) targetFile.delete()
                 val partFile = File(dir, "${safeFilename}.part")
                 if (partFile.exists()) partFile.delete()

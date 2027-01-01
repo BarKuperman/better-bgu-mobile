@@ -3,6 +3,7 @@ package com.betterbgu.app.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.core.database.ApiErrorLogEntity
 import com.betterbgu.app.core.database.DownloadStatus
 import com.betterbgu.app.core.download.DownloadCoordinator
@@ -210,6 +211,10 @@ class SettingsViewModel(
 
     fun setExportFolderMode(mode: ExportFolderMode) {
         viewModelScope.launch { settingsRepository.setExportFolderMode(mode) }
+    }
+
+    fun setBguCampusOverride(campus: BguCampus?) {
+        viewModelScope.launch { settingsRepository.setSelectedHistoricalCampus(campus) }
     }
 
     fun setAnnouncementNotificationsEnabled(enabled: Boolean) {

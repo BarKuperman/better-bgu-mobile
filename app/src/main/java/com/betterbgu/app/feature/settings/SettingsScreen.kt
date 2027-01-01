@@ -653,6 +653,7 @@ private fun SettingsCategoryDetailBody(
 
         SettingsCategory.ACCOUNT -> AccountSettingsSection(
             uiState = uiState,
+            onSelectBguCampus = viewModel::setBguCampusOverride,
             onOpenUpdateId = onOpenUpdateId,
             onOpenClearId = onOpenClearId,
             onOpenUpdatePassword = onOpenUpdatePassword,

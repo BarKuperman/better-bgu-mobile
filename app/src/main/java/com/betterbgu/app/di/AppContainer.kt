@@ -34,6 +34,10 @@ internal data class AppContainerConfig(
     val persistCookies: Boolean = true,
     val moodleBaseUrl: String = MoodleHttpClient.BASE_URL,
     val gezerBaseUrl: String = com.betterbgu.app.core.network.gezer.GezerClient.DEFAULT_BASE_URL,
+    val bgu4uPortalBaseUrl: String = com.betterbgu.app.core.network.bgu4u.Bgu4uClient.DEFAULT_PORTAL_BASE_URL,
+    val bgu4uReportsBaseUrl: String = com.betterbgu.app.core.network.bgu4u.Bgu4uClient.DEFAULT_REPORTS_BASE_URL,
+    val pdfTextExtractor: com.betterbgu.app.core.network.bgu4u.PdfTextExtractor? = null,
+    val bguCourseCatalogRemoteClient: com.betterbgu.app.core.bgu4u.BguCourseCatalogRemoteClient? = null,
     val mobileMinSpacingMs: Long = MoodleMobileClient.DEFAULT_MIN_REQUEST_SPACING_MS,
     val mobileWafCooldownMs: Long = MoodleMobileClient.DEFAULT_WAF_COOLDOWN_MS,
     val mobileClockMs: () -> Long = System::currentTimeMillis,
@@ -93,6 +97,7 @@ class AppContainer internal constructor(
             onClearTokenCache = {
                 mobileClient.clearCachedToken()
                 gezerClient.clearSession()
+                bgu4uClient.clearSession()
             },
             onAccountSwitchCleanup = { signOutCoordinator.clearLocalAccountData().getOrThrow() },
         )
@@ -139,6 +144,70 @@ class AppContainer internal constructor(
             gezerClient = gezerClient,
             pdfManager = gezerExamPdfManager,
             credentialProvider = credentialStore,
+            onIdCleared = {
+                bgu4uRepository.clearAllLocalData()
+                settingsRepository.clearBgu4uUserPreferences()
+            },
+            onExamGradesChanged = { changedTerms ->
+                for ((courseCode, year, semester) in changedTerms) {
+                    bgu4uRepository.invalidateDistributionsForCourseTerm(courseCode, year, semester)
+                }
+            },
+        )
+    }
+
+    val bgu4uCookieJar: MoodleCookieJar by lazy {
+        MoodleCookieJar(
+            persistence = if (config.persistCookies) {
+                SharedPrefsCookiePersistence(
+                    context = appContext,
+                    prefsName = "better_bgu_bgu4u_cookies",
+                )
+            } else {
+                null
+            },
+        )
+    }
+
+    val bgu4uHttpClient: OkHttpClient by lazy {
+        com.betterbgu.app.core.network.bgu4u.Bgu4uClient.createHttpClient(bgu4uCookieJar)
+    }
+
+    val bgu4uClient: com.betterbgu.app.core.network.bgu4u.Bgu4uClient by lazy {
+        com.betterbgu.app.core.network.bgu4u.Bgu4uClient(
+            httpClient = bgu4uHttpClient,
+            cookieJar = bgu4uCookieJar,
+            credentialProvider = credentialStore,
+            portalBaseUrl = config.bgu4uPortalBaseUrl,
+            reportsBaseUrl = config.bgu4uReportsBaseUrl,
+            errorSink = apiErrorLogger,
+        )
+    }
+
+    val pdfTextExtractor: com.betterbgu.app.core.network.bgu4u.PdfTextExtractor by lazy {
+        config.pdfTextExtractor ?: com.betterbgu.app.core.network.bgu4u.AndroidPdfBoxTextExtractor(appContext)
+    }
+
+    val bgu4uPdfManager: com.betterbgu.app.core.bgu4u.Bgu4uPdfManager by lazy {
+        com.betterbgu.app.core.bgu4u.Bgu4uPdfManager(appContext)
+    }
+
+    val bgu4uRepository: com.betterbgu.app.core.bgu4u.Bgu4uRepository by lazy {
+        com.betterbgu.app.core.bgu4u.Bgu4uRepository(
+            database = database,
+            client = bgu4uClient,
+            pdfTextExtractor = pdfTextExtractor,
+            pdfManager = bgu4uPdfManager,
+            onCampusDetected = settingsRepository::setDetectedBgu4uCampus,
+        )
+    }
+
+    val bguCourseCatalogRepository: com.betterbgu.app.core.bgu4u.BguCourseCatalogRepository by lazy {
+        com.betterbgu.app.core.bgu4u.BguCourseCatalogRepository(
+            context = appContext,
+            settingsRepository = settingsRepository,
+            remoteClient = config.bguCourseCatalogRemoteClient
+                ?: com.betterbgu.app.core.bgu4u.BguCourseCatalogRemoteClient(),
         )
     }
 
@@ -287,6 +356,7 @@ class AppContainer internal constructor(
             downloadCoordinator = downloadCoordinator,
             courseFileManager = courseFileManager,
             examPdfManager = gezerExamPdfManager,
+            bgu4uPdfManager = bgu4uPdfManager,
         )
     }
 
@@ -347,6 +417,7 @@ class AppContainer internal constructor(
                         httpClient.dispatcher.cancelAll()
                         imageHttpClient.dispatcher.cancelAll()
                         gezerHttpClient.dispatcher.cancelAll()
+                        bgu4uHttpClient.dispatcher.cancelAll()
                     }
                     announcementNotificationScheduler.cancelAndAwait()
                     assignmentReminderScheduler.cancelAndAwait()
@@ -359,6 +430,7 @@ class AppContainer internal constructor(
                     downloadCoordinator.deleteAllDownloads()
                     courseFileManager.clearAllOfflineFiles()
                     gezerExamPdfManager.clearAllExamPdfs()
+                    bgu4uPdfManager.clearAllBgu4uPdfs()
                     storageManager.clearTemporaryCache()
                     runCatching {
                         val imageLoader = coil3.SingletonImageLoader.get(appContext)
@@ -370,12 +442,14 @@ class AppContainer internal constructor(
                 override suspend fun clearDatabase() {
                     repository.clearAllUserData()
                     settingsRepository.clearAnnouncementPreferences()
+                    settingsRepository.clearBgu4uUserPreferences()
                     settingsRepository.setContinueWatchingDismissedAtMs(0L)
                 }
 
                 override suspend fun clearAuthState() {
                     mobileClient.clearCachedToken()
                     gezerClient.clearSession()
+                    bgu4uClient.clearSession()
                     authManager.logout()
                     authSessionController.onSignedOut()
                 }
@@ -394,6 +468,11 @@ class AppContainer internal constructor(
             gezerHttpClient.dispatcher.cancelAll()
             gezerHttpClient.dispatcher.executorService.shutdownNow()
             gezerHttpClient.connectionPool.evictAll()
+        }
+        runCatching {
+            bgu4uHttpClient.dispatcher.cancelAll()
+            bgu4uHttpClient.dispatcher.executorService.shutdownNow()
+            bgu4uHttpClient.connectionPool.evictAll()
         }
         runCatching {
             config.database?.close() ?: database.close()

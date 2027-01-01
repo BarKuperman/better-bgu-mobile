@@ -143,6 +143,7 @@ class AppStorageManager(
     private val downloadCoordinator: DownloadCoordinator,
     private val courseFileManager: CourseFileManager,
     private val examPdfManager: com.betterbgu.app.core.exams.GezerExamPdfManager? = null,
+    private val bgu4uPdfManager: com.betterbgu.app.core.bgu4u.Bgu4uPdfManager? = null,
 ) {
     suspend fun measureOverview(
         courses: List<CourseEntity>,
@@ -177,7 +178,8 @@ class AppStorageManager(
         }
 
         val attachmentsCacheBytes = directorySizeBytes(File(context.cacheDir, "announcement_attachments")) +
-            (examPdfManager?.measureExamScansBytes() ?: 0L)
+            (examPdfManager?.measureExamScansBytes() ?: 0L) +
+            (bgu4uPdfManager?.measureBgu4uPdfsBytes() ?: 0L)
         val imageCacheBytes = directorySizeBytes(thumbnailCacheDir()) +
             directorySizeBytes(File(context.cacheDir, LEGACY_IMAGE_CACHE_DIR_NAME))
         val calendarCacheBytes = directorySizeBytes(File(context.cacheDir, CalendarExportHelper.EXPORT_CACHE_SUBDIR))
@@ -262,6 +264,11 @@ class AppStorageManager(
         if (examScansBytes > 0L) {
             runCatching { examPdfManager?.clearAllExamPdfsAndResetDb() }
             freed += examScansBytes
+        }
+        val bgu4uPdfsBytes = bgu4uPdfManager?.measureBgu4uPdfsBytes() ?: 0L
+        if (bgu4uPdfsBytes > 0L) {
+            runCatching { bgu4uPdfManager?.clearAllBgu4uPdfs() }
+            freed += bgu4uPdfsBytes
         }
         freed
     }

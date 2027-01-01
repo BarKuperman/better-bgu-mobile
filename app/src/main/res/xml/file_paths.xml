@@ -13,4 +13,7 @@
     <files-path
         name="exam_scans"
         path="exam_scans/" />
+    <files-path
+        name="bgu4u_pdfs"
+        path="bgu4u_pdfs/" />
 </paths>

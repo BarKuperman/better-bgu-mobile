@@ -280,4 +280,159 @@ class GezerExamRulesTest {
         assertEquals(9_000L, GezerExamRules.resolveLastSyncedAtMs(true, listOf(older, newer), 9_000L))
         assertEquals(0L, GezerExamRules.resolveLastSyncedAtMs(true, emptyList(), -10L))
     }
+
+    @Test
+    fun `filterForGradesView, defaultGradesSemesterTitle, and computeSemesterSummary honor BGU4U fallback grades`() {
+        val sem = "שנה\"ל תשפ''ו סמסטר ב'"
+        val gezerGraded = sampleExam(
+            id = "g1",
+            semesterOrder = 1,
+            semesterTitle = sem,
+            courseNumber = "20212011",
+            gradeStatus = ExamGradeStatus.GRADED,
+            finalGradeValue = 80.0,
+        )
+        val bgu4uBackedPaper = sampleExam(
+            id = "p1",
+            semesterOrder = 0,
+            semesterTitle = sem,
+            courseNumber = "23214001",
+            examDateText = "עבודה",
+            examDateEpochDay = null,
+            gradeStatus = ExamGradeStatus.NOT_REPORTED,
+            finalGradeValue = null,
+        )
+        val hiddenUnattempted = sampleExam(
+            id = "u1",
+            semesterOrder = 0,
+            semesterTitle = sem,
+            courseNumber = "23214001",
+            moed = "ב'",
+            gradeStatus = ExamGradeStatus.NOT_REPORTED,
+            finalGradeValue = null,
+        )
+
+        val fallbackIds = setOf("p1")
+        val visible = GezerExamRules.filterForGradesView(
+            exams = listOf(gezerGraded, bgu4uBackedPaper, hiddenUnattempted),
+            selectedSemesterTitle = sem,
+            showAllMoeds = false,
+            bgu4uFallbackExamIds = fallbackIds,
+        )
+        assertEquals(setOf("g1", "p1"), visible.map { it.id }.toSet())
+
+        // defaultGradesSemesterTitle recognizes a semester with only BGU4U-backed grades
+        assertEquals(
+            sem,
+            GezerExamRules.defaultGradesSemesterTitle(
+                exams = listOf(bgu4uBackedPaper),
+                bgu4uFallbackExamIds = fallbackIds,
+            ),
+        )
+
+        // computeSemesterSummary includes BGU4U fallback final grade without double-counting Gezer-graded courses
+        val summary = GezerExamRules.computeSemesterSummary(
+            semesterTitle = sem,
+            semesterExams = listOf(gezerGraded, bgu4uBackedPaper),
+            bgu4uFallbackFinalGradesByCourseKey = mapOf(
+                "$sem|20212011" to 99.0, // ignored because Gezer already has 80.0
+                "$sem|23214001" to 96.0, // included because Gezer has no final grade
+            ),
+        )
+        assertEquals(2, summary.gradedCourseCount)
+        assertEquals(88.0, summary.unweightedAverage!!, 0.001)
+        assertEquals(1, summary.count90Plus)
+        assertEquals(1, summary.count80To89)
+        assertEquals(0, summary.countBelow80)
+    }
+
+    @Test
+    fun `groupGradesByCourse only uses latest non-midterm finalGrade as headline grade`() {
+        val sem = "שנה\"ל תשפ''ו סמסטר ב'"
+        val midtermOnly = sampleExam(
+            id = "mid1",
+            semesterTitle = sem,
+            courseNumber = "23212081",
+            moed = "בוחן 1",
+            examDateEpochDay = LocalDate.of(2026, 5, 10).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 88.0,
+            finalGradeValue = null,
+        )
+        val examWithoutFinal = sampleExam(
+            id = "ex1",
+            semesterTitle = sem,
+            courseNumber = "23213051",
+            moed = "א'",
+            examDateEpochDay = LocalDate.of(2026, 7, 1).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 74.4,
+            finalGradeValue = null,
+        )
+        val moedA = sampleExam(
+            id = "c3_a",
+            semesterTitle = sem,
+            courseNumber = "20212011",
+            moed = "א'",
+            examDateEpochDay = LocalDate.of(2026, 7, 7).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 74.4,
+            finalGradeValue = 75.0,
+        )
+        val moedB = sampleExam(
+            id = "c3_b",
+            semesterTitle = sem,
+            courseNumber = "20212011",
+            moed = "ב'",
+            examDateEpochDay = LocalDate.of(2026, 8, 2).toEpochDay(),
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 82.0,
+            finalGradeValue = 85.0,
+        )
+
+        val groups = GezerExamRules.groupGradesByCourse(listOf(midtermOnly, examWithoutFinal, moedA, moedB))
+            .associateBy { it.courseNumber }
+
+        // Midterm-only course must NOT show midterm exam score as course headline grade
+        assertEquals(null, groups["23212081"]?.headlineGradeText)
+        assertEquals(null, groups["23212081"]?.headlineGradeValue)
+
+        // Exam with only ציון בחינה (no ציון סופי) must NOT show raw exam score as course headline grade
+        assertEquals(null, groups["23213051"]?.headlineGradeText)
+        assertEquals(null, groups["23213051"]?.headlineGradeValue)
+
+        // Latest exam's ציון סופי wins (Moed B = 85.0 over Moed A = 75.0)
+        assertEquals("85.0", groups["20212011"]?.headlineGradeText)
+        assertEquals(85.0, groups["20212011"]!!.headlineGradeValue!!, 0.001)
+    }
+
+    @Test
+    fun `hasExamPdfInvalidatingChange and hasExamGradeChanged detect appeals and new scans without false positives`() {
+        val base = sampleExam(
+            id = "e1",
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 74.4,
+            finalGradeValue = 75.0,
+            publishedAtEpochMs = 1_000L,
+        ).copy(scanInputName = "btn_1", scanInputValue = "קובץ המחברת")
+
+        // Unchanged row -> neither PDF nor grade invalidated
+        assertFalse(GezerExamRules.hasExamPdfInvalidatingChange(base, base))
+        assertFalse(GezerExamRules.hasExamGradeChanged(base, base, hadExistingExams = true))
+
+        // Appeal changes exam grade -> invalidates BOTH cached notebook PDF and course histogram
+        val appealed = base.copy(examGradeValue = 79.0, examGradeText = "79.0")
+        assertTrue(GezerExamRules.hasExamPdfInvalidatingChange(base, appealed))
+        assertTrue(GezerExamRules.hasExamGradeChanged(base, appealed, hadExistingExams = true))
+
+        // New publish timestamp alone -> invalidates BOTH
+        val republished = base.copy(publishedAtEpochMs = 2_000L)
+        assertTrue(GezerExamRules.hasExamPdfInvalidatingChange(base, republished))
+        assertTrue(GezerExamRules.hasExamGradeChanged(base, republished, hadExistingExams = true))
+
+        // Scan button token changed (re-scan) -> invalidates PDF only, not histogram
+        val rescanned = base.copy(scanInputName = "btn_2")
+        assertTrue(GezerExamRules.hasExamPdfInvalidatingChange(base, rescanned))
+        assertFalse(GezerExamRules.hasExamGradeChanged(base, rescanned, hadExistingExams = true))
+    }
 }

@@ -165,9 +165,12 @@ object GezerExamRules {
      * Selects the most recent semester that has at least one graded exam as the initial Grades
      * tab filter, avoiding landing on an empty current semester before exams are graded.
      */
-    fun defaultGradesSemesterTitle(exams: List<ExamRecordEntity>): String? {
+    fun defaultGradesSemesterTitle(
+        exams: List<ExamRecordEntity>,
+        bgu4uFallbackExamIds: Set<String> = emptySet(),
+    ): String? {
         return exams
-            .filter { it.gradeStatus == ExamGradeStatus.GRADED }
+            .filter { it.gradeStatus == ExamGradeStatus.GRADED || it.id in bgu4uFallbackExamIds }
             .minByOrNull { it.semesterOrder }
             ?.semesterTitle
     }
@@ -175,12 +178,14 @@ object GezerExamRules {
     /**
      * Filters exams for the Grades view. When [showAllMoeds] is `false`, hides unattempted
      * moed rows (`NOT_REPORTED` such as untaken Moed B / special moeds) and unscheduled
-     * placeholder rows that have no grade yet.
+     * placeholder rows that have no grade yet (unless backed by a BGU4U fallback grade in
+     * [bgu4uFallbackExamIds]).
      */
     fun filterForGradesView(
         exams: List<ExamRecordEntity>,
         selectedSemesterTitle: String?,
         showAllMoeds: Boolean,
+        bgu4uFallbackExamIds: Set<String> = emptySet(),
     ): List<ExamRecordEntity> {
         return exams.asSequence()
             .filter { exam ->
@@ -190,7 +195,7 @@ object GezerExamRules {
                 if (showAllMoeds) {
                     true
                 } else {
-                    val hasGrade = exam.gradeStatus == ExamGradeStatus.GRADED
+                    val hasGrade = exam.gradeStatus == ExamGradeStatus.GRADED || exam.id in bgu4uFallbackExamIds
                     val isUnattempted = exam.gradeStatus == ExamGradeStatus.NOT_REPORTED
                     val isUnscheduledPlaceholder = exam.examDateEpochDay == null && !hasGrade
                     val isPaperWithoutGrade = exam.examDateText.trim() == "עבודה" && !hasGrade
@@ -225,31 +230,23 @@ object GezerExamRules {
                     .thenBy { it.rowOrder },
             )
             val first = sortedSittings.first()
+            // Course headline grade must come strictly from the latest exam's final grade
+            // ("ציון סופי"), never from a midterm ("בוחן") or a raw exam score ("ציון בחינה").
             val latestFinalRow = sortedSittings
-                .filter { it.finalGradeValue != null }
+                .filter { !isMidtermMoed(it.moed) && it.finalGradeValue != null }
                 .maxWithOrNull(
                     compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
                         .thenBy { it.publishedAtEpochMs }
                         .thenBy { moedSortRank(it.moed) },
                 )
-            val fallbackExamRow = if (latestFinalRow == null) {
-                sortedSittings
-                    .filter { it.examGradeValue != null }
-                    .maxWithOrNull(
-                        compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
-                            .thenBy { it.publishedAtEpochMs },
-                    )
-            } else {
-                null
-            }
             CourseExamGroup(
                 groupKey = key,
                 semesterOrder = first.semesterOrder,
                 semesterTitle = first.semesterTitle,
                 courseNumber = first.courseNumber,
                 courseName = first.courseName.ifBlank { first.courseNumber },
-                headlineGradeText = latestFinalRow?.finalGradeText ?: fallbackExamRow?.examGradeText,
-                headlineGradeValue = latestFinalRow?.finalGradeValue ?: fallbackExamRow?.examGradeValue,
+                headlineGradeText = latestFinalRow?.finalGradeText,
+                headlineGradeValue = latestFinalRow?.finalGradeValue,
                 sittings = sortedSittings,
             )
         }
@@ -262,18 +259,25 @@ object GezerExamRules {
     fun computeSemesterSummary(
         semesterTitle: String,
         semesterExams: List<ExamRecordEntity>,
+        bgu4uFallbackFinalGradesByCourseKey: Map<String, Double> = emptyMap(),
     ): SemesterGradeSummary {
         val byCourse = semesterExams
-            .filter { it.finalGradeValue != null }
+            .filter { !isMidtermMoed(it.moed) && it.finalGradeValue != null }
             .groupBy { "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}" }
 
-        val courseFinalGrades = byCourse.values.mapNotNull { rows ->
+        val courseFinalGrades = mutableListOf<Double>()
+        for (rows in byCourse.values) {
             val latest = rows.maxWithOrNull(
                 compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
                     .thenBy { it.publishedAtEpochMs }
                     .thenBy { moedSortRank(it.moed) },
             )
-            latest?.finalGradeValue
+            latest?.finalGradeValue?.let { courseFinalGrades.add(it) }
+        }
+        for ((courseKey, fallbackGrade) in bgu4uFallbackFinalGradesByCourseKey) {
+            if (courseKey !in byCourse) {
+                courseFinalGrades.add(fallbackGrade)
+            }
         }
 
         val average = if (courseFinalGrades.isNotEmpty()) {
@@ -304,6 +308,9 @@ object GezerExamRules {
             else -> "מועד $trimmed"
         }
     }
+
+    fun isMidtermMoed(moed: String): Boolean =
+        normalizeMoedLabel(moed).startsWith("בוחן")
 
     fun normalizeMoedLabel(moed: String): String =
         moed.trim().replace(Regex("""\s+"""), " ")
@@ -488,6 +495,50 @@ object GezerExamRules {
         if (!hasGezerId) return 0L
         val persistedMax = exams.maxOfOrNull { it.lastSyncedAt } ?: 0L
         return maxOf(persistedMax, sessionSyncedAtMs.coerceAtLeast(0L))
+    }
+
+    /**
+     * Returns `true` when an incoming Gezer exam row differs from [previous] in a way that
+     * invalidates a previously downloaded scanned exam notebook PDF (grade appeal / re-grade,
+     * new publish timestamp, or updated scan form token).
+     */
+    fun hasExamPdfInvalidatingChange(
+        previous: ExamRecordEntity?,
+        incoming: ExamRecordEntity,
+    ): Boolean {
+        if (previous == null) return false
+        return previous.examGradeValue != incoming.examGradeValue ||
+            previous.examGradeText != incoming.examGradeText ||
+            previous.finalGradeValue != incoming.finalGradeValue ||
+            previous.finalGradeText != incoming.finalGradeText ||
+            previous.publishedAtEpochMs != incoming.publishedAtEpochMs ||
+            previous.publishedAtText != incoming.publishedAtText ||
+            previous.scanInputName != incoming.scanInputName ||
+            previous.scanInputValue != incoming.scanInputValue
+    }
+
+    /**
+     * Returns `true` when a Gezer exam row's grade or publish timestamp changed (or a newly
+     * synced row carries a grade), indicating cached course distributions should be invalidated.
+     */
+    fun hasExamGradeChanged(
+        previous: ExamRecordEntity?,
+        incoming: ExamRecordEntity,
+        hadExistingExams: Boolean,
+    ): Boolean {
+        if (previous == null) {
+            return hadExistingExams && (
+                incoming.gradeStatus == ExamGradeStatus.GRADED ||
+                    incoming.examGradeValue != null ||
+                    incoming.finalGradeValue != null
+                )
+        }
+        return previous.examGradeValue != incoming.examGradeValue ||
+            previous.examGradeText != incoming.examGradeText ||
+            previous.finalGradeValue != incoming.finalGradeValue ||
+            previous.finalGradeText != incoming.finalGradeText ||
+            previous.gradeStatus != incoming.gradeStatus ||
+            previous.publishedAtEpochMs != incoming.publishedAtEpochMs
     }
 
     private fun shortSha256Hex(input: String, length: Int): String {

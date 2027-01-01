@@ -1,9 +1,13 @@
 package com.betterbgu.app.feature.exams
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,13 +31,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EventAvailable
@@ -64,6 +72,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,8 +81,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -94,6 +107,8 @@ import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.exams.ExamMoedOption
 import com.betterbgu.app.core.exams.GezerExamRules
 import com.betterbgu.app.core.exams.SemesterGradeSummary
+import com.betterbgu.app.feature.bgu4u.Bgu4uViewModel
+import com.betterbgu.app.feature.bgu4u.GradeDistributionSheet
 import com.betterbgu.app.ui.theme.AppErrorBanner
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import com.betterbgu.app.ui.theme.AppSnackbarEffect
@@ -164,17 +179,23 @@ private fun rememberGradeToneColors(score: Double?): GradeToneColors {
 @Composable
 fun ExamsScreen(
     viewModel: ExamsViewModel,
+    bgu4uViewModel: Bgu4uViewModel,
     onOpenCourse: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val bgu4uState by bgu4uViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val upcomingListState = rememberLazyListState()
+    val gezerListState = rememberLazyListState()
     var showExportCalendarSheet by rememberSaveable { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     AppSnackbarEffect(uiState.snackbarEvent, viewModel::consumeSnackbar, snackbarHostState)
+    AppSnackbarEffect(bgu4uState.snackbarEvent, bgu4uViewModel::consumeSnackbar, snackbarHostState)
 
     LaunchedEffect(uiState.isInitialLoading, uiState.hasGezerId) {
         if (!uiState.isInitialLoading) {
@@ -182,6 +203,7 @@ fun ExamsScreen(
                 viewModel.onScreenVisible()
             } else {
                 viewModel.onGezerDisconnected()
+                bgu4uViewModel.onDisconnected()
             }
         }
     }
@@ -216,16 +238,33 @@ fun ExamsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 76.dp)
-                        .padding(start = 20.dp, end = 8.dp),
+                        .padding(start = if (onNavigateBack != null) 8.dp else 20.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
+                    }
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = if (onNavigateBack != null) 4.dp else 0.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "Gezer",
-                            style = MaterialTheme.typography.headlineLarge,
+                            text = "Exams",
+                            style = if (onNavigateBack != null) {
+                                MaterialTheme.typography.headlineSmall
+                            } else {
+                                MaterialTheme.typography.headlineLarge
+                            },
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         if (!uiState.isInitialLoading && uiState.hasGezerId && uiState.lastSyncedAtMs > 0L) {
                             Text(
@@ -271,7 +310,7 @@ fun ExamsScreen(
                                 onClick = { viewModel.selectTab(ExamsTab.UPCOMING) },
                             )
                             StudyTab(
-                                label = "Grades",
+                                label = "Gezer",
                                 selected = uiState.selectedTab == ExamsTab.GRADES,
                                 onClick = { viewModel.selectTab(ExamsTab.GRADES) },
                             )
@@ -320,13 +359,28 @@ fun ExamsScreen(
                                 uiState = uiState,
                                 gridColumns = gridColumns,
                                 useCompactSummary = useCompactSummary,
+                                upcomingListState = upcomingListState,
+                                gezerListState = gezerListState,
+                                onScrollHandled = viewModel::consumeScrollToExam,
+                                onHighlightFinished = viewModel::clearExamHighlight,
                                 onDismissError = viewModel::dismissError,
                                 onOpenSettings = onOpenSettings,
                                 onToggleUpcomingMoed = viewModel::toggleUpcomingMoed,
                                 onSelectSemester = viewModel::selectSemester,
                                 onToggleShowAllMoeds = viewModel::toggleShowAllMoeds,
                                 onOpenCourse = onOpenCourse,
-                                onOpenOrDownloadPdf = { exam -> viewModel.openOrDownloadPdf(context, exam) },
+                                onOpenDistribution = { group ->
+                                    val target = group.distributionTarget ?: return@ExamsRtlTabListContent
+                                    bgu4uViewModel.openDistributionFromGezerCourse(
+                                        target = target,
+                                        displayTitle = group.courseName,
+                                        matchedCourse = group.matchedCourse,
+                                        sittings = group.sittings.map { it.exam },
+                                    )
+                                },
+                                onOpenOrDownloadPdf = { exam, forceRedownload ->
+                                    viewModel.openOrDownloadPdf(context, exam, forceRedownload = forceRedownload)
+                                },
                                 onAddSingleToCalendar = { exam -> viewModel.addSingleExamToCalendar(context, exam) },
                                 onRefresh = viewModel::refresh,
                             )
@@ -345,6 +399,31 @@ fun ExamsScreen(
             onExport = { selectedMoeds ->
                 showExportCalendarSheet = false
                 viewModel.exportSelectedExamsToCalendar(context, selectedMoeds)
+            },
+        )
+    }
+
+    bgu4uState.distributionSheet?.let { distSheet ->
+        GradeDistributionSheet(
+            state = distSheet,
+            onDismiss = bgu4uViewModel::dismissDistribution,
+            onSelectCohort = bgu4uViewModel::selectDistributionCohort,
+            onSelectGradeType = bgu4uViewModel::selectDistributionGradeType,
+            onSelectTerm = bgu4uViewModel::selectDistributionTerm,
+            onStepTerm = bgu4uViewModel::stepDistributionTerm,
+            onToggleMultiYearComparison = bgu4uViewModel::toggleMultiYearComparison,
+            onSelectMultiYearCohort = bgu4uViewModel::selectMultiYearCohort,
+            onSelectMultiYearSeason = bgu4uViewModel::selectMultiYearSeason,
+            onSelectMultiYearMetric = bgu4uViewModel::selectMultiYearMetric,
+            onLoadMoreMultiYearTerms = bgu4uViewModel::loadMoreMultiYearTerms,
+            onRefresh = bgu4uViewModel::refreshDistribution,
+            onRetry = bgu4uViewModel::retryDistribution,
+            onOpenOfficialPdf = { bgu4uViewModel.openRegistrarDistributionPdf(context) },
+            onShareImage = { bgu4uViewModel.shareDistributionImage(context) },
+            onShareOfficialPdf = { bgu4uViewModel.shareRegistrarDistributionPdf(context) },
+            onOpenGezerExam = { semesterTitle, examId ->
+                bgu4uViewModel.dismissDistribution()
+                viewModel.openGezerExamFromBgu4u(semesterTitle, examId)
             },
         )
     }
@@ -372,11 +451,16 @@ private fun InitialGezerSyncLoadingState() {
 }
 
 @Composable
-private fun GezerIdOnboardingContent(
+fun GezerIdOnboardingContent(
     isConnecting: Boolean,
     errorMessage: String?,
     onInputChanged: () -> Unit,
     onConnect: (String) -> Unit,
+    title: String = "Connect BGU Gezer Exams",
+    subtitle: String = "View your upcoming exam schedule, exam & final grades across all semesters, and download scanned exam notebooks.",
+    buttonLabel: String = "Connect & Load Exams",
+    connectingLabel: String = "Connecting & loading exams...",
+    icon: ImageVector = GezerIcons.CarrotOutlined,
 ) {
     var idText by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
@@ -400,7 +484,7 @@ private fun GezerIdOnboardingContent(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = GezerIcons.CarrotOutlined,
+                        imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(32.dp),
@@ -413,12 +497,12 @@ private fun GezerIdOnboardingContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "Connect BGU Gezer Exams",
+                    text = title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "View your upcoming exam schedule, exam & final grades across all semesters, and download scanned exam notebooks.",
+                    text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -474,9 +558,9 @@ private fun GezerIdOnboardingContent(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Connecting & loading exams...")
+                    Text(connectingLabel)
                 } else {
-                    Text("Connect & Load Exams", fontWeight = FontWeight.SemiBold)
+                    Text(buttonLabel, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -512,23 +596,97 @@ private fun ExamsRtlTabListContent(
     uiState: ExamsUiState,
     gridColumns: Int,
     useCompactSummary: Boolean,
+    upcomingListState: LazyListState,
+    gezerListState: LazyListState,
+    onScrollHandled: () -> Unit,
+    onHighlightFinished: () -> Unit,
     onDismissError: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleUpcomingMoed: (String?) -> Unit,
     onSelectSemester: (String?) -> Unit,
     onToggleShowAllMoeds: () -> Unit,
     onOpenCourse: (Long) -> Unit,
-    onOpenOrDownloadPdf: (ExamRecordEntity) -> Unit,
+    onOpenDistribution: (CourseGradeCardModel) -> Unit,
+    onOpenOrDownloadPdf: (ExamRecordEntity, Boolean) -> Unit,
     onAddSingleToCalendar: (ExamRecordEntity) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val horizontalPadding = if (gridColumns > 1) 24.dp else 16.dp
+    val activeListState = if (uiState.selectedTab == ExamsTab.UPCOMING) upcomingListState else gezerListState
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val semesterSections = remember(uiState.gradeCourseGroups) {
+        val sections = mutableListOf<Pair<String, MutableList<CourseGradeCardModel>>>()
+        for (courseGroup in uiState.gradeCourseGroups) {
+            val last = sections.lastOrNull()
+            if (last != null && last.first == courseGroup.semesterTitle) {
+                last.second.add(courseGroup)
+            } else {
+                sections.add(courseGroup.semesterTitle to mutableListOf(courseGroup))
+            }
+        }
+        sections
+    }
+
+    // Keep Upcoming anchored at the earliest month (index 0) when the top month changes
+    // (e.g. initial load, sync prepending an earlier month, or changing moed filters) so
+    // Compose's item-key anchoring never lands the list scrolled down on a later month.
+    val firstUpcomingMonthKey = uiState.upcomingMonthGroups.firstOrNull()?.monthLabel
+    LaunchedEffect(firstUpcomingMonthKey, uiState.selectedUpcomingMoeds) {
+        if (firstUpcomingMonthKey != null) {
+            upcomingListState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(uiState.scrollToExamId, uiState.selectedTab, semesterSections, gridColumns) {
+        val targetId = uiState.scrollToExamId ?: return@LaunchedEffect
+        if (uiState.selectedTab != ExamsTab.GRADES || semesterSections.isEmpty()) return@LaunchedEffect
+
+        var idx = 0
+        if (uiState.error != null) idx++
+        if (uiState.semesterTitles.isNotEmpty()) idx++
+        if (uiState.semesterSummary != null) idx++
+        if (uiState.semesterTitles.isNotEmpty()) idx++
+
+        var foundIdx: Int? = null
+        for ((_, sectionCourses) in semesterSections) {
+            if (uiState.selectedSemesterTitle == null) idx++
+            if (gridColumns <= 1) {
+                for (courseGroup in sectionCourses) {
+                    if (courseGroup.sittings.any { it.exam.id == targetId }) {
+                        foundIdx = idx
+                        break
+                    }
+                    idx++
+                }
+            } else {
+                if (sectionCourses.any { g -> g.sittings.any { it.exam.id == targetId } }) {
+                    foundIdx = idx
+                    break
+                }
+                idx++
+            }
+            if (foundIdx != null) break
+        }
+        if (foundIdx != null) {
+            gezerListState.animateScrollToItem(foundIdx)
+        }
+        onScrollHandled()
+    }
+
+    LaunchedEffect(uiState.highlightedExamId) {
+        if (uiState.highlightedExamId != null) {
+            delay(1_500L)
+            onHighlightFinished()
+        }
+    }
+
+    key(uiState.selectedTab) {
+        LazyColumn(
+            state = activeListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         uiState.error?.let { err ->
             item(key = "gezer_error") {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -667,17 +825,6 @@ private fun ExamsRtlTabListContent(
                         )
                     }
                 } else {
-                    // Group into contiguous semester sections so "All semesters" keeps crisp headers
-                    val semesterSections = mutableListOf<Pair<String, MutableList<CourseGradeCardModel>>>()
-                    for (courseGroup in uiState.gradeCourseGroups) {
-                        val last = semesterSections.lastOrNull()
-                        if (last != null && last.first == courseGroup.semesterTitle) {
-                            last.second.add(courseGroup)
-                        } else {
-                            semesterSections.add(courseGroup.semesterTitle to mutableListOf(courseGroup))
-                        }
-                    }
-
                     semesterSections.forEachIndexed { sectionIndex, (semesterTitle, sectionCourses) ->
                         if (uiState.selectedSemesterTitle == null) {
                             item(key = "sem_hdr_${sectionIndex}_$semesterTitle") {
@@ -696,7 +843,9 @@ private fun ExamsRtlTabListContent(
                                 item(key = "gr_course_${courseGroup.groupKey}") {
                                     CourseGradeCard(
                                         model = courseGroup,
+                                        highlightedExamId = uiState.highlightedExamId,
                                         onOpenCourse = onOpenCourse,
+                                        onOpenDistribution = { onOpenDistribution(courseGroup) },
                                         onOpenOrDownloadPdf = onOpenOrDownloadPdf,
                                     )
                                 }
@@ -723,7 +872,9 @@ private fun ExamsRtlTabListContent(
                                             for (courseGroup in columnCourses) {
                                                 CourseGradeCard(
                                                     model = courseGroup,
+                                                    highlightedExamId = uiState.highlightedExamId,
                                                     onOpenCourse = onOpenCourse,
+                                                    onOpenDistribution = { onOpenDistribution(courseGroup) },
                                                     onOpenOrDownloadPdf = onOpenOrDownloadPdf,
                                                 )
                                             }
@@ -740,6 +891,7 @@ private fun ExamsRtlTabListContent(
         item(key = "bottom_spacer") {
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
     }
 }
 
@@ -1243,8 +1395,10 @@ private fun GradeBandPill(
 @Composable
 private fun CourseGradeCard(
     model: CourseGradeCardModel,
+    highlightedExamId: String?,
     onOpenCourse: (Long) -> Unit,
-    onOpenOrDownloadPdf: (ExamRecordEntity) -> Unit,
+    onOpenDistribution: () -> Unit,
+    onOpenOrDownloadPdf: (ExamRecordEntity, Boolean) -> Unit,
 ) {
     val accent = rememberCourseAccent(
         hex = model.matchedCourse?.accentColorHex,
@@ -1252,55 +1406,68 @@ private fun CourseGradeCard(
     )
     val stripColor = accent?.accent ?: MaterialTheme.colorScheme.primary
     val headlineTone = rememberGradeToneColors(model.headlineGradeValue)
+    val hasHighlightedSitting = highlightedExamId != null &&
+        model.sittings.any { it.exam.id == highlightedExamId }
+    val cardBorderColor by animateColorAsState(
+        targetValue = if (hasHighlightedSitting) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(durationMillis = 550),
+        label = "gezerCardHighlightBorder",
+    )
 
     Surface(
         shape = StudyCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        border = BorderStroke(if (hasHighlightedSitting) 1.75.dp else 1.dp, cardBorderColor),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
+        // Draw the 4dp start accent strip via drawBehind instead of Row(height(IntrinsicSize.Min))
+        // so badges, BGU4U fallback pills, and the distribution footer never clip.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-        ) {
-            // 4dp colored course accent bar on the Start (Right in RTL)
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(stripColor),
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                // Clean course header: course title + headline final grade only (no course # or group)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (model.matchedCourse != null) {
-                                Modifier.clickable { onOpenCourse(model.matchedCourse.id) }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    BidiText(
-                        text = model.courseName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                .drawBehind {
+                    val barWidthPx = 4.dp.toPx()
+                    val leftX = if (layoutDirection == LayoutDirection.Rtl) size.width - barWidthPx else 0f
+                    drawRect(
+                        color = stripColor,
+                        topLeft = Offset(leftX, 0f),
+                        size = Size(barWidthPx, size.height),
                     )
-                    if (!model.headlineGradeText.isNullOrBlank()) {
+                }
+                .padding(start = 4.dp),
+        ) {
+            // Course header: course title + headline grade (+ "מ-BGU4U" pill when sourced from BGU4U)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (model.matchedCourse != null) {
+                            Modifier.clickable { onOpenCourse(model.matchedCourse.id) }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BidiText(
+                    text = model.courseName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!model.headlineGradeText.isNullOrBlank()) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = headlineTone.container,
@@ -1315,24 +1482,73 @@ private fun CourseGradeCard(
                                 )
                             }
                         }
+                        if (model.isHeadlineFromBgu4u) {
+                            Bgu4uSourcePill()
+                        }
                     }
                 }
+            }
 
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+
+            // Inline exam sitting rows
+            model.sittings.forEachIndexed { index, sitting ->
+                ExamSittingRow(
+                    model = sitting,
+                    isHighlighted = highlightedExamId != null && sitting.exam.id == highlightedExamId,
+                    isCourseHeadlineFromBgu4u = model.isHeadlineFromBgu4u,
+                    isSingleSitting = model.sittings.size == 1,
+                    onOpenOrDownloadPdf = { forceRedownload ->
+                        onOpenOrDownloadPdf(sitting.exam, forceRedownload)
+                    },
                 )
-
-                // Inline exam sitting rows
-                model.sittings.forEachIndexed { index, sitting ->
-                    ExamSittingRow(
-                        model = sitting,
-                        onOpenOrDownloadPdf = { onOpenOrDownloadPdf(sitting.exam) },
+                if (index < model.sittings.lastIndex) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(horizontal = 14.dp),
                     )
-                    if (index < model.sittings.lastIndex) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                        )
+                }
+            }
+
+            if (model.canShowDistribution) {
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button, onClick = onOpenDistribution),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BarChart,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "התפלגות",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                     }
                 }
             }
@@ -1341,11 +1557,40 @@ private fun CourseGradeCard(
 }
 
 @Composable
+private fun Bgu4uSourcePill() {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        BidiText(
+            text = "מ-BGU4U",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun ExamSittingRow(
     model: ExamSittingModel,
-    onOpenOrDownloadPdf: () -> Unit,
+    isHighlighted: Boolean,
+    isCourseHeadlineFromBgu4u: Boolean,
+    isSingleSitting: Boolean,
+    onOpenOrDownloadPdf: (forceRedownload: Boolean) -> Unit,
 ) {
     val exam = model.exam
+    val highlightBg by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 600),
+        label = "gezerSittingHighlightBg",
+    )
     val hasCachedPdf = remember(exam.localPdfPath) {
         exam.localPdfPath?.let { path ->
             val f = File(path)
@@ -1359,10 +1604,17 @@ private fun ExamSittingRow(
     val isGraded = exam.gradeStatus == ExamGradeStatus.GRADED
     val examScoreText = exam.examGradeText?.takeIf { it.isNotBlank() }
     val finalScoreText = exam.finalGradeText?.takeIf { it.isNotBlank() }
+    val hasGezerDisplayedGrade = isGraded && (examScoreText != null || finalScoreText != null)
+    val bgu4uFallbackScoreText = if (!hasGezerDisplayedGrade) {
+        model.bgu4uFallbackGradeText?.takeIf { it.isNotBlank() }
+    } else {
+        null
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(highlightBg)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1416,6 +1668,9 @@ private fun ExamSittingRow(
             }
 
             val secondaryNote = when {
+                bgu4uFallbackScoreText != null -> null
+                !hasGezerDisplayedGrade && isCourseHeadlineFromBgu4u &&
+                    (isSingleSitting || exam.examDateText.trim() == "עבודה") -> "ציון סופי דווח ב-BGU4U"
                 !isGraded && exam.gradeStatus == ExamGradeStatus.NOT_REPORTED -> "לא דווח ציון"
                 exam.notebookStatus == ExamNotebookStatus.LECTURER_VIEWING -> exam.notebookStatusText
                 else -> null
@@ -1431,9 +1686,8 @@ private fun ExamSittingRow(
             }
         }
 
-        // Exam grade + Final grade (always show final grade whenever Gezer reports one,
-        // even when it equals the exam grade, to distinguish finals from mid-semester quizzes).
-        if (isGraded && (examScoreText != null || finalScoreText != null)) {
+        // Exam grade + Final grade (or BGU4U fallback grade explicitly labeled "מ-BGU4U")
+        if (hasGezerDisplayedGrade) {
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -1470,6 +1724,32 @@ private fun ExamSittingRow(
                     }
                 }
             }
+        } else if (bgu4uFallbackScoreText != null) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "סופי",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = bgu4uFallbackScoreText,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                Bgu4uSourcePill()
+            }
         }
 
         // Icon-only PDF button (no "מחברת" text label)
@@ -1490,10 +1770,16 @@ private fun ExamSittingRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(
+                    .combinedClickable(
                         enabled = !model.isDownloadingPdf,
                         role = Role.Button,
-                        onClick = onOpenOrDownloadPdf,
+                        onClick = { onOpenOrDownloadPdf(false) },
+                        onLongClick = if (hasCachedPdf) {
+                            { onOpenOrDownloadPdf(true) }
+                        } else {
+                            null
+                        },
+                        onLongClickLabel = if (hasCachedPdf) "הורד מחברת מחדש" else null,
                     ),
             ) {
                 Box(contentAlignment = Alignment.Center) {

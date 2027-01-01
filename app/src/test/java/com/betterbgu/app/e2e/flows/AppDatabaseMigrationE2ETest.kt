@@ -7,6 +7,9 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.betterbgu.app.core.database.AppDatabase
+import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
+import com.betterbgu.app.core.database.Bgu4uGradeDistributionEntity
+import com.betterbgu.app.core.database.Bgu4uTranscriptSummaryEntity
 import com.betterbgu.app.core.database.ExamRecordEntity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -21,21 +24,21 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * Validates Room's complete non-destructive migration chain (v1 -> v12) under Robolectric:
+ * Validates Room's complete non-destructive migration chain (v1 -> v13) under Robolectric:
  * 1. Builds a real SQLite v1 database from the exported `1.json` Room schema file.
  * 2. Seeds representative user rows (course + watch progress).
- * 3. Upgrades through all 11 real migrations (`MIGRATION_1_2` .. `MIGRATION_11_12`) via
- *    `Room.databaseBuilder`, triggering Room's KSP-generated v12 schema validation across every
+ * 3. Upgrades through all 12 real migrations (`MIGRATION_1_2` .. `MIGRATION_12_13`) via
+ *    `Room.databaseBuilder`, triggering Room's KSP-generated v13 schema validation across every
  *    table, column, type, nullability, default value, primary key, and index.
- * 4. Verifies v1 user data survived intact and v12 DAOs operate cleanly.
+ * 4. Verifies v1 user data survived intact and v13 DAOs (including BGU4U tables) operate cleanly.
  */
 @RunWith(AndroidJUnit4::class)
 class AppDatabaseMigrationE2ETest {
 
     @Test
-    fun migrate1To12_preservesUserData_andPassesRoomV12SchemaValidation() {
+    fun migrate1To13_preservesUserData_andPassesRoomV13SchemaValidation() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val dbName = "migration-e2e-v1-to-v12.db"
+        val dbName = "migration-e2e-v1-to-v13.db"
         context.deleteDatabase(dbName)
 
         // 1. Load exported v1 schema JSON and create a real SQLite v1 database
@@ -83,7 +86,7 @@ class AppDatabaseMigrationE2ETest {
             )
         }
 
-        // 2. Open with real Room AppDatabase (v12) and run all 11 migrations + Room schema validation
+        // 2. Open with real Room AppDatabase (v13) and run all 12 migrations + Room schema validation
         val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .addMigrations(
                 AppDatabase.MIGRATION_1_2,
@@ -97,22 +100,23 @@ class AppDatabaseMigrationE2ETest {
                 AppDatabase.MIGRATION_9_10,
                 AppDatabase.MIGRATION_10_11,
                 AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13,
             )
             .allowMainThreadQueries()
             .build()
 
         try {
-            // Triggers SQLite migration + Room's full column/type/index validation against v12
+            // Triggers SQLite migration + Room's full column/type/index validation against v13
             val preservedCourse = runBlocking { roomDb.courseDao().getCourseById(68800L) }
-            assertNotNull("Course seeded in v1 must survive migration to v12", preservedCourse)
+            assertNotNull("Course seeded in v1 must survive migration to v13", preservedCourse)
             assertEquals("202.1.2081 - מערכות הפעלה", preservedCourse?.fullname)
             assertTrue(preservedCourse?.isFavourite == true)
 
             val preservedProgress = runBlocking { roomDb.watchProgressDao().getProgress(55001L) }
-            assertNotNull("Watch progress seeded in v1 must survive migration to v12", preservedProgress)
+            assertNotNull("Watch progress seeded in v1 must survive migration to v13", preservedProgress)
             assertEquals(125_000L, preservedProgress?.positionMs)
 
-            // Verify newer v11/v12 tables work after migration
+            // Verify newer v11/v12/v13 tables work after migration
             runBlocking {
                 roomDb.examDao().upsertAll(
                     listOf(
@@ -146,6 +150,67 @@ class AppDatabaseMigrationE2ETest {
                     ),
                 )
                 assertEquals(1, roomDb.examDao().getAllOnce().size)
+
+                // Verify v13 BGU4U tables
+                roomDb.bgu4uDao().upsertSummary(
+                    Bgu4uTranscriptSummaryEntity(
+                        degreeCode = "1",
+                        degreeTitleHe = "מדעי המחשב",
+                        degreeTitleEn = "B.Sc in Computer Science",
+                        departmentName = "202 Computer Science",
+                        officialGpa = 90.5,
+                        officialCredits = 60.0,
+                        lastSyncedAt = 1763200000000L,
+                    ),
+                )
+                roomDb.bgu4uDao().upsertAllCourses(
+                    listOf(
+                        Bgu4uCourseRecordEntity(
+                            id = "2027_1_202.1.2041",
+                            degreeCode = "1",
+                            year = 2027,
+                            semester = 1,
+                            rowOrder = 0,
+                            courseCode = "202.1.2041",
+                            courseNumber8 = "20212041",
+                            groupNumber = "1",
+                            titleHe = "אלגוריתמים",
+                            titleEn = "Algorithms",
+                            lecturerHe = "ד\"ר לוי",
+                            lecturerEn = "Dr. Levi",
+                            courseType = "Lecture",
+                            gradeRaw = "94",
+                            numericGrade = 94,
+                            gradeStatus = "GRADED",
+                            credits = 5.0,
+                            hours = 6.0,
+                            moedGradesJson = "[]",
+                            lastSyncedAt = 1763200000000L,
+                        ),
+                    ),
+                )
+                roomDb.bgu4uDao().upsertDistribution(
+                    Bgu4uGradeDistributionEntity(
+                        cacheKey = "202.1.2041_2027_1_FINAL_ALL",
+                        courseCode = "202.1.2041",
+                        year = 2027,
+                        semester = 1,
+                        kind = "FINAL_ALL",
+                        source = "REGISTRAR_PDF",
+                        displayTitle = "ציון סופי · כלל הנבחנים",
+                        sourceSubtitle = "מנהל תלמידים · דוח רשמי (PDF)",
+                        bucketsJson = "[]",
+                        totalExaminees = 160,
+                        mean = 81.4,
+                        stdDev = 12.4,
+                        examDate = null,
+                        dataDate = null,
+                        localPdfPath = null,
+                        fetchedAt = 1763200000000L,
+                    ),
+                )
+                assertEquals(1, roomDb.bgu4uDao().getAllCoursesOnce().size)
+                assertNotNull(roomDb.bgu4uDao().getDistribution("202.1.2041_2027_1_FINAL_ALL"))
             }
         } finally {
             roomDb.close()

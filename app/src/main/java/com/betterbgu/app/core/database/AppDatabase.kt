@@ -29,8 +29,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         QuizAttemptDetailEntity::class,
         ZoomMeetingEntity::class,
         ExamRecordEntity::class,
+        Bgu4uTranscriptSummaryEntity::class,
+        Bgu4uCourseRecordEntity::class,
+        Bgu4uGradeDistributionEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -51,6 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun quizDao(): QuizDao
     abstract fun zoomMeetingDao(): ZoomMeetingDao
     abstract fun examDao(): ExamDao
+    abstract fun bgu4uDao(): Bgu4uDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -537,6 +541,78 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bgu4u_transcript_summary` (
+                        `degreeCode` TEXT NOT NULL,
+                        `degreeTitleHe` TEXT,
+                        `degreeTitleEn` TEXT,
+                        `departmentName` TEXT,
+                        `officialGpa` REAL,
+                        `officialCredits` REAL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`degreeCode`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bgu4u_course_records` (
+                        `id` TEXT NOT NULL,
+                        `degreeCode` TEXT NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `semester` INTEGER NOT NULL,
+                        `rowOrder` INTEGER NOT NULL,
+                        `courseCode` TEXT NOT NULL,
+                        `courseNumber8` TEXT NOT NULL,
+                        `groupNumber` TEXT NOT NULL,
+                        `titleHe` TEXT,
+                        `titleEn` TEXT NOT NULL,
+                        `lecturerHe` TEXT,
+                        `lecturerEn` TEXT NOT NULL,
+                        `courseType` TEXT NOT NULL,
+                        `gradeRaw` TEXT NOT NULL,
+                        `numericGrade` INTEGER,
+                        `gradeStatus` TEXT NOT NULL,
+                        `credits` REAL NOT NULL,
+                        `hours` REAL NOT NULL,
+                        `moedGradesJson` TEXT NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bgu4u_course_records_year_semester` ON `bgu4u_course_records` (`year`, `semester`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bgu4u_course_records_courseNumber8` ON `bgu4u_course_records` (`courseNumber8`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bgu4u_grade_distributions` (
+                        `cacheKey` TEXT NOT NULL,
+                        `courseCode` TEXT NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `semester` INTEGER NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `displayTitle` TEXT NOT NULL,
+                        `sourceSubtitle` TEXT NOT NULL,
+                        `bucketsJson` TEXT NOT NULL,
+                        `totalExaminees` INTEGER NOT NULL,
+                        `mean` REAL,
+                        `stdDev` REAL,
+                        `examDate` TEXT,
+                        `dataDate` TEXT,
+                        `localPdfPath` TEXT,
+                        `fetchedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`cacheKey`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bgu4u_grade_distributions_courseCode_year_semester` ON `bgu4u_grade_distributions` (`courseCode`, `year`, `semester`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -555,6 +631,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                 .build()
         }

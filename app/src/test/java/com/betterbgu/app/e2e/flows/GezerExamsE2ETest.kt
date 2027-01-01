@@ -1,11 +1,14 @@
 package com.betterbgu.app.e2e.flows
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -13,6 +16,7 @@ import com.betterbgu.app.e2e.fixtures.BguFixtures
 import com.betterbgu.app.e2e.harness.E2EAppRule
 import com.betterbgu.app.e2e.harness.waitUntilCondition
 import com.betterbgu.app.e2e.harness.waitUntilContentDescription
+import com.betterbgu.app.e2e.harness.waitUntilNodeExists
 import com.betterbgu.app.e2e.harness.waitUntilText
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -40,8 +44,10 @@ class GezerExamsE2ETest {
         e2e.seedAuthenticatedSession()
         composeRule.setContent { e2e.AppRoot() }
 
-        // Open Gezer (Exams) tab without saved Gezer ID
-        composeRule.waitUntilText("Gezer").performClick()
+        // Open More -> Exams without saved ID
+        composeRule.waitUntilText("More").performClick()
+        composeRule.waitUntilNodeExists(hasText("Exams") and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntilText("Connect & Load Exams").assertIsDisplayed()
 
         // 1. Invalid ID -> displays validation error and stays on setup form
@@ -65,8 +71,8 @@ class GezerExamsE2ETest {
         // Upcoming exam from windows-1255 HTML renders cleanly
         composeRule.waitUntilText("מערכות הפעלה", substring = true).assertIsDisplayed()
 
-        // Switch to Grades tab -> graded exam + download PDF button appear
-        composeRule.waitUntilText("Grades").performClick()
+        // Switch to Gezer tab -> graded exam + download PDF button appear
+        composeRule.waitUntilText("Gezer").performClick()
         composeRule.waitUntilText("אלגוריתמים", substring = true).assertIsDisplayed()
         composeRule.waitUntilText("94", substring = true).assertIsDisplayed()
 
@@ -91,7 +97,7 @@ class GezerExamsE2ETest {
         // Button icon updates to cached/open state
         composeRule.waitUntilContentDescription("פתח מחברת בחינה").assertIsDisplayed()
 
-        // 4. Security invariant: strict cookie isolation between Moodle and Gezer
+        // 4. Security invariant: strict cookie isolation between Moodle, Gezer, and BGU4U
         assertTrue(
             "MoodleSession cookie must NEVER be sent to Gezer",
             e2e.gezerServer.recordedCalls.none { it.cookieHeader?.contains("MoodleSession") == true },
@@ -99,6 +105,13 @@ class GezerExamsE2ETest {
         assertTrue(
             "Gezer PHPSESSID cookie must NEVER be sent to Moodle",
             e2e.moodleServer.recordedCalls.none { it.cookieHeader?.contains("PHPSESSID") == true },
+        )
+        assertTrue(
+            "MoodleSession and PHPSESSID cookies must NEVER be sent to BGU4U",
+            e2e.bgu4uServer.recordedCalls.none {
+                it.cookieHeader?.contains("MoodleSession") == true ||
+                    it.cookieHeader?.contains("PHPSESSID") == true
+            },
         )
     }
 }
