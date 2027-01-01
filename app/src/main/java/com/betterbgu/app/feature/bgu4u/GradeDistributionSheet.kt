@@ -67,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -108,6 +109,7 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.StudyCardShape
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -135,6 +137,7 @@ fun GradeDistributionSheet(
     onSelectMultiYearSeason: (Int?) -> Unit = {},
     onSelectMultiYearMetric: (MultiYearTrendMetric) -> Unit = {},
     onLoadMoreMultiYearTerms: () -> Unit = {},
+    onRefresh: () -> Unit = {},
     onRetry: () -> Unit,
     onOpenOfficialPdf: () -> Unit,
     onShareImage: () -> Unit,
@@ -153,9 +156,20 @@ fun GradeDistributionSheet(
     }
     var showShareMenu by remember { mutableStateOf(false) }
     var showTermPicker by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val bodyListState = rememberLazyListState()
     val showCollapsedTitle by remember {
         derivedStateOf { bodyListState.firstVisibleItemIndex > 0 }
+    }
+
+    val activeFetchedAtMs = state.distribution?.fetchedAtMs ?: 0L
+    LaunchedEffect(activeFetchedAtMs) {
+        nowMs = System.currentTimeMillis()
+        if (activeFetchedAtMs <= 0L) return@LaunchedEffect
+        while (true) {
+            delay(60_000L)
+            nowMs = System.currentTimeMillis()
+        }
     }
 
     LaunchedEffect(state.multiYearComparison.isExpanded) {
@@ -304,6 +318,36 @@ fun GradeDistributionSheet(
                                             )
                                         }
                                     }
+                                }
+                            }
+
+                            // Compact Refresh Button (re-fetches histogram & invalidates cached Registrar PDF)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                ),
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(enabled = !state.isLoading, onClick = onRefresh),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = "רענן התפלגות",
+                                        modifier = Modifier.size(18.dp),
+                                        tint = if (state.isLoading) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
                                 }
                             }
 
@@ -579,10 +623,18 @@ fun GradeDistributionSheet(
                                 } else {
                                     state.distribution?.sourceSubtitle ?: shownKind.sourceSubtitleHe
                                 }
+                                val updatedLabel = if (!state.isLoading && activeFetchedAtMs > 0L) {
+                                    Bgu4uRules.formatHebrewLastUpdated(activeFetchedAtMs, nowMs)
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { "עודכן $it" }
+                                } else {
+                                    null
+                                }
                                 CompactSourceStrip(
                                     isExam = shownKind.isExamGrade,
                                     title = shownTitle,
                                     subtitle = shownSubtitle,
+                                    updatedLabel = updatedLabel,
                                 )
                             }
                         }
@@ -2333,6 +2385,7 @@ private fun CompactSourceStrip(
     isExam: Boolean,
     title: String,
     subtitle: String,
+    updatedLabel: String? = null,
 ) {
     val container = if (isExam) {
         MaterialTheme.colorScheme.tertiaryContainer
@@ -2368,15 +2421,27 @@ private fun CompactSourceStrip(
                     .clip(CircleShape)
                     .background(dot),
             )
-            Text(
-                text = "$title · $subtitle",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = content,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            Column(
                 modifier = Modifier.weight(1f),
-            )
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "$title · $subtitle",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = content,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!updatedLabel.isNullOrBlank()) {
+                    Text(
+                        text = updatedLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = content.copy(alpha = 0.78f),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

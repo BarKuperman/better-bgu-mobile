@@ -574,11 +574,22 @@ class ExamsViewModel(
         }
     }
 
-    fun openOrDownloadPdf(activityContext: Context, exam: ExamRecordEntity) {
+    fun openOrDownloadPdf(
+        activityContext: Context,
+        exam: ExamRecordEntity,
+        forceRedownload: Boolean = false,
+    ) {
         if (exam.id in controls.value.downloadingExamIds) return
         viewModelScope.launch {
+            if (forceRedownload) {
+                snackbarEvent.value = AppSnackbarEvent(message = "מוריד מחברת בחינה מחדש...")
+            }
             controls.update { it.copy(downloadingExamIds = it.downloadingExamIds + exam.id) }
-            val result = pdfManager.downloadAndOpen(activityContext = activityContext, exam = exam)
+            val result = pdfManager.downloadAndOpen(
+                activityContext = activityContext,
+                exam = exam,
+                forceRedownload = forceRedownload,
+            )
             controls.update { it.copy(downloadingExamIds = it.downloadingExamIds - exam.id) }
             result.onFailure { error ->
                 val authErr = error as? GezerAuthException

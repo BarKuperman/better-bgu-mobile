@@ -228,6 +228,7 @@ fun Bgu4uGradesScreen(
             onSelectMultiYearSeason = viewModel::selectMultiYearSeason,
             onSelectMultiYearMetric = viewModel::selectMultiYearMetric,
             onLoadMoreMultiYearTerms = viewModel::loadMoreMultiYearTerms,
+            onRefresh = viewModel::refreshDistribution,
             onRetry = viewModel::retryDistribution,
             onOpenOfficialPdf = { viewModel.openRegistrarDistributionPdf(context) },
             onShareImage = { viewModel.shareDistributionImage(context) },

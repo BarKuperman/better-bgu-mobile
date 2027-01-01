@@ -955,6 +955,18 @@ interface Bgu4uDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDistribution(distribution: Bgu4uGradeDistributionEntity)
 
+    @Query(
+        """
+        DELETE FROM bgu4u_grade_distributions
+        WHERE courseCode = :courseCode AND year = :year AND semester = :semester
+        """,
+    )
+    suspend fun deleteDistributionsForCourseTerm(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+    )
+
     @Query("UPDATE bgu4u_grade_distributions SET localPdfPath = NULL")
     suspend fun clearAllDistributionPdfPaths()
 

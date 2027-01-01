@@ -139,6 +139,35 @@ class Bgu4uPdfManager(
         }
     }
 
+    suspend fun deleteDistributionPdf(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+        term: Bgu4uDistributionTerm,
+        institution: Int = 0,
+    ) = withContext(Dispatchers.IO) {
+        val target = distributionPdfFile(courseCode, year, semester, term, institution)
+        if (target.exists()) {
+            runCatching { target.delete() }
+        }
+    }
+
+    suspend fun deleteDistributionPdfsForCourseTerm(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+    ) = withContext(Dispatchers.IO) {
+        val dir = rootDir()
+        if (!dir.exists() || !dir.isDirectory) return@withContext
+        val safeCourse = Bgu4uRules.toCourseNumber8(courseCode).ifBlank { return@withContext }
+        val prefix = "dist_${safeCourse}_${year}_${semester}_"
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.startsWith(prefix)) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     fun measureBgu4uPdfsBytes(): Long {
         val dir = rootDir()
         if (!dir.exists()) return 0L

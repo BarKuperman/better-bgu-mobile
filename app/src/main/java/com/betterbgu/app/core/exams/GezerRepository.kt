@@ -1,6 +1,7 @@
 package com.betterbgu.app.core.exams
 
 import androidx.room.withTransaction
+import com.betterbgu.app.core.bgu4u.Bgu4uRules
 import com.betterbgu.app.core.database.AppDatabase
 import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.error.runCatchingCancellable
@@ -23,6 +24,7 @@ class GezerRepository(
     private val pdfManager: GezerExamPdfManager,
     private val credentialProvider: CredentialProvider,
     private val onIdCleared: suspend () -> Unit = {},
+    private val onExamGradesChanged: suspend (Set<Triple<String, Int, Int>>) -> Unit = {},
 ) {
     private val examDao = database.examDao()
 
@@ -69,13 +71,13 @@ class GezerRepository(
         val nowMs = System.currentTimeMillis()
         val parsedRows = semesters.flatMap { it.rows }
         val existingById = examDao.getAllOnce().associateBy { it.id }
+        val hadExistingExams = existingById.isNotEmpty()
+        val stalePdfFilesToDelete = ArrayList<File>()
+        val changedCourseTerms = HashSet<Triple<String, Int, Int>>()
 
         val entities = parsedRows.map { row ->
-            val preservedPdfPath = existingById[row.id]?.localPdfPath?.takeIf { path ->
-                val f = File(path)
-                f.exists() && f.isFile && f.length() >= 5L
-            }
-            ExamRecordEntity(
+            val existing = existingById[row.id]
+            val candidate = ExamRecordEntity(
                 id = row.id,
                 semesterOrder = row.semesterOrder,
                 semesterTitle = row.semesterTitle,
@@ -98,10 +100,36 @@ class GezerRepository(
                 gradeStatusText = row.gradeStatusText,
                 publishedAtText = row.publishedAtText,
                 publishedAtEpochMs = row.publishedAtEpochMs,
-                localPdfPath = preservedPdfPath,
+                localPdfPath = null,
                 rowOrder = row.rowOrder,
                 lastSyncedAt = nowMs,
             )
+
+            val invalidatePdf = GezerExamRules.hasExamPdfInvalidatingChange(existing, candidate)
+            if (invalidatePdf) {
+                existing?.localPdfPath?.let { path ->
+                    val f = File(path)
+                    if (f.exists() && f.isFile) stalePdfFilesToDelete.add(f)
+                }
+            }
+
+            if (GezerExamRules.hasExamGradeChanged(existing, candidate, hadExistingExams)) {
+                val courseCode = Bgu4uRules.fromCourseNumber8ToCode(row.courseNumber)
+                val parsedTerm = Bgu4uRules.parseGezerSemesterTitle(row.semesterTitle)
+                if (courseCode != null && parsedTerm != null) {
+                    changedCourseTerms.add(Triple(courseCode, parsedTerm.first, parsedTerm.second))
+                }
+            }
+
+            val preservedPdfPath = if (invalidatePdf) {
+                null
+            } else {
+                existing?.localPdfPath?.takeIf { path ->
+                    val f = File(path)
+                    f.exists() && f.isFile && f.length() >= 5L
+                }
+            }
+            candidate.copy(localPdfPath = preservedPdfPath)
         }
 
         database.withTransaction {
@@ -109,6 +137,13 @@ class GezerRepository(
             if (entities.isNotEmpty()) {
                 examDao.upsertAll(entities)
             }
+        }
+
+        for (staleFile in stalePdfFilesToDelete) {
+            runCatching { staleFile.delete() }
+        }
+        if (changedCourseTerms.isNotEmpty()) {
+            runCatchingCancellable { onExamGradesChanged(changedCourseTerms) }
         }
         return entities.size
     }

@@ -112,6 +112,11 @@ class AppContainer(context: Context) {
                 bgu4uRepository.clearAllLocalData()
                 settingsRepository.clearBgu4uUserPreferences()
             },
+            onExamGradesChanged = { changedTerms ->
+                for ((courseCode, year, semester) in changedTerms) {
+                    bgu4uRepository.invalidateDistributionsForCourseTerm(courseCode, year, semester)
+                }
+            },
         )
     }
 

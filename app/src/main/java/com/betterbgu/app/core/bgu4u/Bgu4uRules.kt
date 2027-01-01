@@ -694,6 +694,76 @@ object Bgu4uRules {
         else -> "סמסטר $semester"
     }
 
+    /**
+     * Identifies `(courseCode, year, semester)` tuples whose grade, status, or per-moed breakdown
+     * changed between [previous] and [incoming] BGU4U transcript syncs (or newly appeared with a
+     * reported grade), so cached grade distributions and Registrar PDFs for those courses are
+     * invalidated cleanly without re-fetching unchanged courses.
+     */
+    fun findChangedCourseTerms(
+        previous: List<Bgu4uCourseRecordEntity>,
+        incoming: List<Bgu4uCourseRecordEntity>,
+    ): Set<Triple<String, Int, Int>> {
+        if (incoming.isEmpty()) return emptySet()
+        val prevById = previous.associateBy { it.id }
+        val prevByCourseTerm = previous.associateBy { Triple(it.courseCode, it.year, it.semester) }
+        val changed = HashSet<Triple<String, Int, Int>>()
+
+        for (next in incoming) {
+            if (next.year <= 0 || next.semester <= 0 || next.courseCode.isBlank()) continue
+            val key = Triple(next.courseCode, next.year, next.semester)
+            val prev = prevById[next.id] ?: prevByCourseTerm[key]
+            if (prev == null) {
+                val hasGradeSignal = next.numericGrade != null ||
+                    next.gradeStatus == Bgu4uGradeStatus.GRADED.name ||
+                    next.gradeStatus == Bgu4uGradeStatus.FAILED.name ||
+                    decodeMoedGrades(next.moedGradesJson).isNotEmpty()
+                if (hasGradeSignal && previous.isNotEmpty()) {
+                    changed.add(key)
+                }
+            } else if (
+                prev.numericGrade != next.numericGrade ||
+                prev.gradeStatus != next.gradeStatus ||
+                prev.gradeRaw != next.gradeRaw ||
+                prev.moedGradesJson != next.moedGradesJson
+            ) {
+                changed.add(key)
+            }
+        }
+        return changed
+    }
+
+    /**
+     * Formats a freshness timestamp in natural Hebrew for the RTL Grade Distribution view
+     * (e.g., `"עכשיו"`, `"לפני 12 דק'"`, `"לפני 3 שעות"`, `"אתמול"`, or `"01/01/2027"`).
+     */
+    fun formatHebrewLastUpdated(
+        timestampMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        if (timestampMs <= 0L) return ""
+        val diffMs = (nowMs - timestampMs).coerceAtLeast(0L)
+        val minutes = diffMs / 60_000L
+        val hours = minutes / 60L
+        val days = hours / 24L
+        return when {
+            minutes < 1L -> "עכשיו"
+            minutes < 60L -> "לפני $minutes דק'"
+            hours == 1L -> "לפני שעה"
+            hours == 2L -> "לפני שעתיים"
+            hours < 24L -> "לפני $hours שעות"
+            days == 1L -> "אתמול"
+            days == 2L -> "לפני יומיים"
+            days < 7L -> "לפני $days ימים"
+            else -> {
+                val date = java.time.Instant.ofEpochMilli(timestampMs)
+                    .atZone(java.time.ZoneId.of("Asia/Jerusalem"))
+                    .toLocalDate()
+                String.format(java.util.Locale.US, "%02d/%02d/%04d", date.dayOfMonth, date.monthValue, date.year)
+            }
+        }
+    }
+
     fun computeGradeBandShares(
         buckets: List<GradeDistributionBucket>,
         totalExaminees: Int = 0,

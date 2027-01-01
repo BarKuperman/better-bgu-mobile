@@ -405,4 +405,34 @@ class GezerExamRulesTest {
         assertEquals("85.0", groups["20212011"]?.headlineGradeText)
         assertEquals(85.0, groups["20212011"]!!.headlineGradeValue!!, 0.001)
     }
+
+    @Test
+    fun `hasExamPdfInvalidatingChange and hasExamGradeChanged detect appeals and new scans without false positives`() {
+        val base = sampleExam(
+            id = "e1",
+            gradeStatus = ExamGradeStatus.GRADED,
+            examGradeValue = 74.4,
+            finalGradeValue = 75.0,
+            publishedAtEpochMs = 1_000L,
+        ).copy(scanInputName = "btn_1", scanInputValue = "קובץ המחברת")
+
+        // Unchanged row -> neither PDF nor grade invalidated
+        assertFalse(GezerExamRules.hasExamPdfInvalidatingChange(base, base))
+        assertFalse(GezerExamRules.hasExamGradeChanged(base, base, hadExistingExams = true))
+
+        // Appeal changes exam grade -> invalidates BOTH cached notebook PDF and course histogram
+        val appealed = base.copy(examGradeValue = 79.0, examGradeText = "79.0")
+        assertTrue(GezerExamRules.hasExamPdfInvalidatingChange(base, appealed))
+        assertTrue(GezerExamRules.hasExamGradeChanged(base, appealed, hadExistingExams = true))
+
+        // New publish timestamp alone -> invalidates BOTH
+        val republished = base.copy(publishedAtEpochMs = 2_000L)
+        assertTrue(GezerExamRules.hasExamPdfInvalidatingChange(base, republished))
+        assertTrue(GezerExamRules.hasExamGradeChanged(base, republished, hadExistingExams = true))
+
+        // Scan button token changed (re-scan) -> invalidates PDF only, not histogram
+        val rescanned = base.copy(scanInputName = "btn_2")
+        assertTrue(GezerExamRules.hasExamPdfInvalidatingChange(base, rescanned))
+        assertFalse(GezerExamRules.hasExamGradeChanged(base, rescanned, hadExistingExams = true))
+    }
 }

@@ -4,8 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -376,7 +378,9 @@ fun ExamsScreen(
                                         sittings = group.sittings.map { it.exam },
                                     )
                                 },
-                                onOpenOrDownloadPdf = { exam -> viewModel.openOrDownloadPdf(context, exam) },
+                                onOpenOrDownloadPdf = { exam, forceRedownload ->
+                                    viewModel.openOrDownloadPdf(context, exam, forceRedownload = forceRedownload)
+                                },
                                 onAddSingleToCalendar = { exam -> viewModel.addSingleExamToCalendar(context, exam) },
                                 onRefresh = viewModel::refresh,
                             )
@@ -412,6 +416,7 @@ fun ExamsScreen(
             onSelectMultiYearSeason = bgu4uViewModel::selectMultiYearSeason,
             onSelectMultiYearMetric = bgu4uViewModel::selectMultiYearMetric,
             onLoadMoreMultiYearTerms = bgu4uViewModel::loadMoreMultiYearTerms,
+            onRefresh = bgu4uViewModel::refreshDistribution,
             onRetry = bgu4uViewModel::retryDistribution,
             onOpenOfficialPdf = { bgu4uViewModel.openRegistrarDistributionPdf(context) },
             onShareImage = { bgu4uViewModel.shareDistributionImage(context) },
@@ -602,7 +607,7 @@ private fun ExamsRtlTabListContent(
     onToggleShowAllMoeds: () -> Unit,
     onOpenCourse: (Long) -> Unit,
     onOpenDistribution: (CourseGradeCardModel) -> Unit,
-    onOpenOrDownloadPdf: (ExamRecordEntity) -> Unit,
+    onOpenOrDownloadPdf: (ExamRecordEntity, Boolean) -> Unit,
     onAddSingleToCalendar: (ExamRecordEntity) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -1393,7 +1398,7 @@ private fun CourseGradeCard(
     highlightedExamId: String?,
     onOpenCourse: (Long) -> Unit,
     onOpenDistribution: () -> Unit,
-    onOpenOrDownloadPdf: (ExamRecordEntity) -> Unit,
+    onOpenOrDownloadPdf: (ExamRecordEntity, Boolean) -> Unit,
 ) {
     val accent = rememberCourseAccent(
         hex = model.matchedCourse?.accentColorHex,
@@ -1495,7 +1500,9 @@ private fun CourseGradeCard(
                     isHighlighted = highlightedExamId != null && sitting.exam.id == highlightedExamId,
                     isCourseHeadlineFromBgu4u = model.isHeadlineFromBgu4u,
                     isSingleSitting = model.sittings.size == 1,
-                    onOpenOrDownloadPdf = { onOpenOrDownloadPdf(sitting.exam) },
+                    onOpenOrDownloadPdf = { forceRedownload ->
+                        onOpenOrDownloadPdf(sitting.exam, forceRedownload)
+                    },
                 )
                 if (index < model.sittings.lastIndex) {
                     HorizontalDivider(
@@ -1565,13 +1572,14 @@ private fun Bgu4uSourcePill() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ExamSittingRow(
     model: ExamSittingModel,
     isHighlighted: Boolean,
     isCourseHeadlineFromBgu4u: Boolean,
     isSingleSitting: Boolean,
-    onOpenOrDownloadPdf: () -> Unit,
+    onOpenOrDownloadPdf: (forceRedownload: Boolean) -> Unit,
 ) {
     val exam = model.exam
     val highlightBg by animateColorAsState(
@@ -1762,10 +1770,16 @@ private fun ExamSittingRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(
+                    .combinedClickable(
                         enabled = !model.isDownloadingPdf,
                         role = Role.Button,
-                        onClick = onOpenOrDownloadPdf,
+                        onClick = { onOpenOrDownloadPdf(false) },
+                        onLongClick = if (hasCachedPdf) {
+                            { onOpenOrDownloadPdf(true) }
+                        } else {
+                            null
+                        },
+                        onLongClickLabel = if (hasCachedPdf) "הורד מחברת מחדש" else null,
                     ),
             ) {
                 Box(contentAlignment = Alignment.Center) {

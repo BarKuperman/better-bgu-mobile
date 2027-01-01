@@ -497,6 +497,50 @@ object GezerExamRules {
         return maxOf(persistedMax, sessionSyncedAtMs.coerceAtLeast(0L))
     }
 
+    /**
+     * Returns `true` when an incoming Gezer exam row differs from [previous] in a way that
+     * invalidates a previously downloaded scanned exam notebook PDF (grade appeal / re-grade,
+     * new publish timestamp, or updated scan form token).
+     */
+    fun hasExamPdfInvalidatingChange(
+        previous: ExamRecordEntity?,
+        incoming: ExamRecordEntity,
+    ): Boolean {
+        if (previous == null) return false
+        return previous.examGradeValue != incoming.examGradeValue ||
+            previous.examGradeText != incoming.examGradeText ||
+            previous.finalGradeValue != incoming.finalGradeValue ||
+            previous.finalGradeText != incoming.finalGradeText ||
+            previous.publishedAtEpochMs != incoming.publishedAtEpochMs ||
+            previous.publishedAtText != incoming.publishedAtText ||
+            previous.scanInputName != incoming.scanInputName ||
+            previous.scanInputValue != incoming.scanInputValue
+    }
+
+    /**
+     * Returns `true` when a Gezer exam row's grade or publish timestamp changed (or a newly
+     * synced row carries a grade), indicating cached course distributions should be invalidated.
+     */
+    fun hasExamGradeChanged(
+        previous: ExamRecordEntity?,
+        incoming: ExamRecordEntity,
+        hadExistingExams: Boolean,
+    ): Boolean {
+        if (previous == null) {
+            return hadExistingExams && (
+                incoming.gradeStatus == ExamGradeStatus.GRADED ||
+                    incoming.examGradeValue != null ||
+                    incoming.finalGradeValue != null
+                )
+        }
+        return previous.examGradeValue != incoming.examGradeValue ||
+            previous.examGradeText != incoming.examGradeText ||
+            previous.finalGradeValue != incoming.finalGradeValue ||
+            previous.finalGradeText != incoming.finalGradeText ||
+            previous.gradeStatus != incoming.gradeStatus ||
+            previous.publishedAtEpochMs != incoming.publishedAtEpochMs
+    }
+
     private fun shortSha256Hex(input: String, length: Int): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         val sb = StringBuilder(length)

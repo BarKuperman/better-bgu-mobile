@@ -191,11 +191,25 @@ class Bgu4uRepository(
                 )
             }
 
+            val previousCourses = dao.getAllCoursesOnce()
+            val changedTerms = Bgu4uRules.findChangedCourseTerms(
+                previous = previousCourses,
+                incoming = courseEntities,
+            )
+
             database.withTransaction {
                 dao.clearSummaries()
                 dao.upsertSummary(summaryEntity)
                 dao.clearCourses()
                 dao.upsertAllCourses(courseEntities)
+                for ((courseCode, year, semester) in changedTerms) {
+                    dao.deleteDistributionsForCourseTerm(courseCode, year, semester)
+                }
+            }
+
+            for ((courseCode, year, semester) in changedTerms) {
+                evictPage22CacheForCourseTerm(courseCode, year, semester)
+                pdfManager.deleteDistributionPdfsForCourseTerm(courseCode, year, semester)
             }
 
             Bgu4uSyncResult(
@@ -252,11 +266,18 @@ class Bgu4uRepository(
                 val extractedText = pdfTextExtractor.extractText(pdfBytes)
                 val parsed = Bgu4uPdfParsers.parseDistributionPdfText(extractedText)
                 if (parsed != null) {
+                    if (forceRefresh) {
+                        pdfManager.deleteDistributionPdf(courseCode, year, semester, term, institution)
+                    }
                     // Only save the raw Registrar PDF on disk when the user explicitly opens or
                     // shares the PDF; browsing histograms & multi-year comparisons stay Room-only.
-                    val preservedLocalPdf = pdfManager
-                        .getValidCachedFile(dao.getDistribution(cacheKey)?.localPdfPath)
-                        ?.absolutePath
+                    val preservedLocalPdf = if (forceRefresh) {
+                        null
+                    } else {
+                        pdfManager
+                            .getValidCachedFile(dao.getDistribution(cacheKey)?.localPdfPath)
+                            ?.absolutePath
+                    }
                     val entity = Bgu4uGradeDistributionEntity(
                         cacheKey = cacheKey,
                         courseCode = courseCode,
@@ -586,6 +607,32 @@ class Bgu4uRepository(
                 pdfManager.openPdf(activityContext, file)
             }
             file
+        }
+    }
+
+    /**
+     * Invalidates cached Room distributions, disk Registrar PDFs, and Page 22 sittings for a
+     * specific `(courseCode, year, semester)` — called when a grade changes on BGU4U or Gezer.
+     */
+    suspend fun invalidateDistributionsForCourseTerm(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+    ) = withContext(Dispatchers.IO) {
+        if (courseCode.isBlank() || year <= 0 || semester <= 0) return@withContext
+        evictPage22CacheForCourseTerm(courseCode, year, semester)
+        dao.deleteDistributionsForCourseTerm(courseCode, year, semester)
+        pdfManager.deleteDistributionPdfsForCourseTerm(courseCode, year, semester)
+    }
+
+    private fun evictPage22CacheForCourseTerm(
+        courseCode: String,
+        year: Int,
+        semester: Int,
+    ) {
+        val basePrefix = "${courseCode}_${year}_${semester}"
+        page22RowsCache.keys.removeAll { key ->
+            key == basePrefix || key.startsWith("${basePrefix}_ins")
         }
     }
 

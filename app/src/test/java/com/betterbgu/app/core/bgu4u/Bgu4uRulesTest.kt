@@ -484,6 +484,39 @@ class Bgu4uRulesTest {
         assertEquals(true, summary.seasonGapInsightHe!!.contains("סמסטר א'"))
     }
 
+    @Test
+    fun findChangedCourseTerms_andFormatHebrewLastUpdated_workAccurately() {
+        val unchanged = sampleRecord("202.1.2011", 88, 4.0, Bgu4uGradeStatus.GRADED)
+        val appealedPrev = sampleRecord("232.1.3051", 75, 4.0, Bgu4uGradeStatus.GRADED)
+        val appealedNext = appealedPrev.copy(numericGrade = 79, gradeRaw = "79")
+        val newlyGraded = sampleRecord("232.1.2081", 92, 5.0, Bgu4uGradeStatus.GRADED)
+
+        val changed = Bgu4uRules.findChangedCourseTerms(
+            previous = listOf(unchanged, appealedPrev),
+            incoming = listOf(unchanged, appealedNext, newlyGraded),
+        )
+        assertEquals(
+            setOf(
+                Triple("232.1.3051", 2026, 1),
+                Triple("232.1.2081", 2026, 1),
+            ),
+            changed,
+        )
+
+        // Initial cold sync (empty previous) does not trigger redundant invalidations
+        assertEquals(
+            emptySet<Triple<String, Int, Int>>(),
+            Bgu4uRules.findChangedCourseTerms(previous = emptyList(), incoming = listOf(unchanged)),
+        )
+
+        val now = 1_800_000_000_000L
+        assertEquals("עכשיו", Bgu4uRules.formatHebrewLastUpdated(now - 20_000L, now))
+        assertEquals("לפני 12 דק'", Bgu4uRules.formatHebrewLastUpdated(now - 12 * 60_000L, now))
+        assertEquals("לפני שעה", Bgu4uRules.formatHebrewLastUpdated(now - 65 * 60_000L, now))
+        assertEquals("לפני שעתיים", Bgu4uRules.formatHebrewLastUpdated(now - 125 * 60_000L, now))
+        assertEquals("אתמול", Bgu4uRules.formatHebrewLastUpdated(now - 26 * 3_600_000L, now))
+    }
+
     private fun sampleGezerExam(
         courseNumber: String,
         semesterTitle: String,

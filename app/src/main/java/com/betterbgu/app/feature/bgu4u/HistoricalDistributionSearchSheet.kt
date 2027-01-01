@@ -503,6 +503,7 @@ fun HistoricalDistributionSearchScreen(
             onSelectMultiYearSeason = bgu4uViewModel::selectMultiYearSeason,
             onSelectMultiYearMetric = bgu4uViewModel::selectMultiYearMetric,
             onLoadMoreMultiYearTerms = bgu4uViewModel::loadMoreMultiYearTerms,
+            onRefresh = bgu4uViewModel::refreshDistribution,
             onRetry = bgu4uViewModel::retryDistribution,
             onOpenOfficialPdf = { bgu4uViewModel.openRegistrarDistributionPdf(context) },
             onShareImage = { bgu4uViewModel.shareDistributionImage(context) },

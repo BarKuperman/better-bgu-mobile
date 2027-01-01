@@ -99,6 +99,7 @@ data class Bgu4uDistributionDisplay(
     val passRatePercent: Double?,
     val examDate: String?,
     val dataDate: String?,
+    val fetchedAtMs: Long = 0L,
     val studentPosition: StudentDistributionPosition?,
     val studentScoreLabel: String?,
 )
@@ -1588,6 +1589,15 @@ class Bgu4uViewModel(
         loadActiveDistribution(forceRefresh = false)
     }
 
+    fun refreshDistribution() {
+        val sheet = localControls.value.distributionSheet ?: return
+        if (sheet.isLoading) return
+        loadActiveDistribution(forceRefresh = true)
+        sheet.enrolledCourse?.let { enrolled ->
+            discoverPage22SittingsInBackground(enrolled, sheet.campus, forceRefresh = true)
+        }
+    }
+
     fun retryDistribution() {
         if (localControls.value.distributionSheet?.errorMessage != null) {
             bgu4uRepository.clearSession()
@@ -1877,9 +1887,10 @@ class Bgu4uViewModel(
     private fun discoverPage22SittingsInBackground(
         course: Bgu4uCourseCardModel,
         campus: BguCampus,
+        forceRefresh: Boolean = false,
     ) {
         sittingsDiscoveryJob?.cancel()
-        if (bgu4uRepository.getCachedPage22Sittings(
+        if (!forceRefresh && bgu4uRepository.getCachedPage22Sittings(
                 courseCode = course.entity.courseCode,
                 year = course.entity.year,
                 semester = course.entity.semester,
@@ -1894,6 +1905,7 @@ class Bgu4uViewModel(
                 year = course.entity.year,
                 semester = course.entity.semester,
                 institution = campus.institutionCode,
+                forceRefresh = forceRefresh,
             ).onSuccess { rows ->
                 if (rows.isEmpty()) return@onSuccess
                 val updatedCohorts = buildAvailableCohorts(course, rows)
@@ -1996,6 +2008,7 @@ class Bgu4uViewModel(
             passRatePercent = passRate,
             examDate = entity.examDate,
             dataDate = entity.dataDate,
+            fetchedAtMs = entity.fetchedAt,
             studentPosition = position,
             studentScoreLabel = scoreLabel,
         )
