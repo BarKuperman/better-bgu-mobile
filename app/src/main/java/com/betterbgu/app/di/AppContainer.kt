@@ -199,6 +199,13 @@ class AppContainer internal constructor(
         )
     }
 
+    val mobittiRepository: com.betterbgu.app.core.mobitti.MobittiRepository by lazy {
+        com.betterbgu.app.core.mobitti.MobittiRepository(
+            database = database,
+            mobittiClient = mobittiClient,
+        )
+    }
+
     val pdfTextExtractor: com.betterbgu.app.core.network.bgu4u.PdfTextExtractor by lazy {
         config.pdfTextExtractor ?: com.betterbgu.app.core.network.bgu4u.AndroidPdfBoxTextExtractor(appContext)
     }

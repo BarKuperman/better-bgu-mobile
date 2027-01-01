@@ -9,7 +9,7 @@ Guidance for AI coding agents working on **Better BGU Mobile** (`com.betterbgu.a
 - **Language & Toolchain:** Kotlin `2.1.10`, AGP `8.9.1`, KSP `2.1.10-1.0.31`, **JDK 17**
 - **Android SDK:** `compileSdk = 36`, `targetSdk = 35`, `minSdk = 26`
 - **UI:** Jetpack Compose (BOM `2025.02.00`), Material 3 + `material3-window-size-class`, Navigation Compose `2.8.8`, Coil 3 (`coil-compose`, `coil-network-okhttp`)
-- **Data & Background:** Room `2.7.0` (**schema version 13**, exported to `app/schemas/`), DataStore Preferences, WorkManager `2.10.0`
+- **Data & Background:** Room `2.7.0` (**schema version 14**, exported to `app/schemas/`), DataStore Preferences, WorkManager `2.10.0`
 - **Networking & Parsing:** OkHttp `4.12.0`, Kotlinx Serialization JSON `1.8.0`, Jsoup `1.18.3`, `pdfbox-android` `2.0.27.0` (BGU4U transcript & distribution PDF extraction)
 - **Media:** AndroidX Media3 / ExoPlayer `1.5.1` (MP4/HLS, dual-stream sync, PiP, WebVTT Hebrew captions)
 - **DI:** Manual lazy singleton graph in [`AppContainer.kt`](app/src/main/java/com/betterbgu/app/di/AppContainer.kt) (no Hilt/Koin)
@@ -53,7 +53,7 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
 
 ### Key Source Packages (`app/src/main/java/com/betterbgu/app/`)
 - `di/AppContainer.kt` — App-wide dependency wiring (OkHttp, Coil `imageCallFactory` / `imageHttpClient` / cookie-less `externalImageHttpClient`, Room DB, repositories, schedulers, managers).
-- `core/database/` — `Entities.kt`, `Daos.kt`, `AppDatabase.kt` (Room v13, migrations `MIGRATION_1_2` .. `MIGRATION_12_13`).
+- `core/database/` — `Entities.kt`, `Daos.kt`, `AppDatabase.kt` (Room v14, migrations `MIGRATION_1_2` .. `MIGRATION_13_14`).
 - `core/network/` — Dual-track Moodle client, isolated Gezer client & isolated BGU4U client:
   - `MoodleMobileClient.kt`: Mobile REST (`wstoken` via `/login/token.php` & `/webservice/rest/server.php`), global pacing, Akamai WAF circuit breaker, strict same-origin `/pluginfile.php/` token auth.
   - `MoodleAuthManager.kt` & `MoodleCookieJar.kt`: Web session (`MoodleSession` + in-memory CSRF `sesskey`) with Android Keystore AES-256-GCM encrypted cookie persistence (`EncryptedCookiePersistence`).
@@ -137,7 +137,7 @@ BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns H
 ## 5. Testing & Git Conventions
 
 - **Unit testing pattern:** Keep business logic, parsers, sync merge rules, deadline/reminder/calendar rules, inset calculations, navigation, update eligibility and filename rules in pure JVM Kotlin classes/objects (no Android framework dependencies) and cover them with JUnit 4 tests in `app/src/test/`. Use MockWebServer for release requests and interrupted downloads.
-- **Emulator-free E2E suite (`app/src/test/.../e2e/`):** Full UI + Navigation + ViewModel + Room + OkHttp journeys run on the JVM via Robolectric (SDK 35 via `robolectric.properties`), Compose UI Test (`androidx.compose.ui:ui-test-junit4`), in-memory Room (`AppDatabase` v13), `InMemoryCredentialProvider`, `InMemoryPreferencesDataStore`, in-memory `MoodleCookieJar`, and local `MockWebServer` dispatchers (`FakeMoodleServer`, `FakeGezerServer`, `FakeBgu4uServer`). Always use `E2EAppRule` + `ComposeWaitHelpers` (never touch `AndroidKeyStore`, weaken `network_security_config.xml`, or open real disk DataStore/Room files in E2E tests). Update `AppDatabaseMigrationE2ETest` whenever adding a new Room schema migration.
+- **Emulator-free E2E suite (`app/src/test/.../e2e/`):** Full UI + Navigation + ViewModel + Room + OkHttp journeys run on the JVM via Robolectric (SDK 35 via `robolectric.properties`), Compose UI Test (`androidx.compose.ui:ui-test-junit4`), in-memory Room (`AppDatabase` v14), `InMemoryCredentialProvider`, `InMemoryPreferencesDataStore`, in-memory `MoodleCookieJar`, and local `MockWebServer` dispatchers (`FakeMoodleServer`, `FakeGezerServer`, `FakeBgu4uServer`, `FakeMobittiServer`). Always use `E2EAppRule` + `ComposeWaitHelpers` (never touch `AndroidKeyStore`, weaken `network_security_config.xml`, or open real disk DataStore/Room files in E2E tests). Update `AppDatabaseMigrationE2ETest` whenever adding a new Room schema migration.
 - **Keep docs in sync:** When adding features, endpoints, or migrations, update `docs/moodle-api-and-html.md`, `docs/gezer-api-and-html.md`, `docs/bgu4u-api-and-html.md`, `docs/design.md`, and `AGENTS.md`.
 - **Git hygiene:**
   - Keep `local.properties` untracked (never commit machine-local SDK paths).

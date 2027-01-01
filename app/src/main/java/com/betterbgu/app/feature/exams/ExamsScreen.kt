@@ -45,8 +45,10 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -199,12 +201,11 @@ fun ExamsScreen(
 
     LaunchedEffect(uiState.isInitialLoading, uiState.hasGezerId) {
         if (!uiState.isInitialLoading) {
-            if (uiState.hasGezerId) {
-                viewModel.onScreenVisible()
-            } else {
+            if (!uiState.hasGezerId) {
                 viewModel.onGezerDisconnected()
                 bgu4uViewModel.onDisconnected()
             }
+            viewModel.onScreenVisible()
         }
     }
 
@@ -266,7 +267,7 @@ fun ExamsScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (!uiState.isInitialLoading && uiState.hasGezerId && uiState.lastSyncedAtMs > 0L) {
+                        if (!uiState.isInitialLoading && uiState.lastSyncedAtMs > 0L) {
                             Text(
                                 text = "Updated ${formatLastUpdated(uiState.lastSyncedAtMs, nowMs)}",
                                 style = MaterialTheme.typography.labelMedium,
@@ -276,7 +277,7 @@ fun ExamsScreen(
                             )
                         }
                     }
-                    if (uiState.hasGezerId && uiState.upcomingMoedOptions.isNotEmpty()) {
+                    if (!uiState.isInitialLoading && uiState.upcomingMoedOptions.isNotEmpty()) {
                         IconButton(onClick = { showExportCalendarSheet = true }) {
                             Icon(
                                 imageVector = Icons.Outlined.EventAvailable,
@@ -284,7 +285,7 @@ fun ExamsScreen(
                             )
                         }
                     }
-                    if (uiState.hasGezerId) {
+                    if (!uiState.isInitialLoading) {
                         IconButton(
                             onClick = viewModel::refresh,
                             enabled = !uiState.isRefreshing,
@@ -296,7 +297,7 @@ fun ExamsScreen(
                         }
                     }
                 }
-                if (!uiState.isInitialLoading && uiState.hasGezerId) {
+                if (!uiState.isInitialLoading) {
                     Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                         StudyTabs {
                             val upcomingLabel = if (uiState.totalUpcomingCount > 0) {
@@ -333,7 +334,7 @@ fun ExamsScreen(
         ) {
             if (uiState.isInitialLoading) {
                 Box(modifier = Modifier.fillMaxSize())
-            } else if (!uiState.hasGezerId) {
+            } else if (uiState.selectedTab == ExamsTab.GRADES && !uiState.hasGezerId) {
                 GezerIdOnboardingContent(
                     isConnecting = uiState.isConnectingId,
                     errorMessage = uiState.idInputError,
@@ -381,7 +382,9 @@ fun ExamsScreen(
                                 onOpenOrDownloadPdf = { exam, forceRedownload ->
                                     viewModel.openOrDownloadPdf(context, exam, forceRedownload = forceRedownload)
                                 },
-                                onAddSingleToCalendar = { exam -> viewModel.addSingleExamToCalendar(context, exam) },
+                                onAddSingleToCalendar = { model ->
+                                    viewModel.addSingleExamToCalendar(context, model.exam, model.scheduleDetails)
+                                },
                                 onRefresh = viewModel::refresh,
                             )
                         }
@@ -608,7 +611,7 @@ private fun ExamsRtlTabListContent(
     onOpenCourse: (Long) -> Unit,
     onOpenDistribution: (CourseGradeCardModel) -> Unit,
     onOpenOrDownloadPdf: (ExamRecordEntity, Boolean) -> Unit,
-    onAddSingleToCalendar: (ExamRecordEntity) -> Unit,
+    onAddSingleToCalendar: (ExamCardModel) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val horizontalPadding = if (gridColumns > 1) 24.dp else 16.dp
@@ -999,7 +1002,7 @@ private fun UpcomingMonthSection(
     todayEpochDay: Long,
     gridColumns: Int,
     onOpenCourse: (Long) -> Unit,
-    onAddSingleToCalendar: (ExamRecordEntity) -> Unit,
+    onAddSingleToCalendar: (ExamCardModel) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (monthGroup.monthLabel.isNotBlank()) {
@@ -1024,7 +1027,7 @@ private fun UpcomingMonthSection(
                             model = model,
                             todayEpochDay = todayEpochDay,
                             onOpenCourse = onOpenCourse,
-                            onAddSingleToCalendar = { onAddSingleToCalendar(model.exam) },
+                            onAddSingleToCalendar = { onAddSingleToCalendar(model) },
                         )
                         if (index < monthGroup.items.lastIndex) {
                             HorizontalDivider(
@@ -1057,7 +1060,7 @@ private fun UpcomingMonthSection(
                                     model = model,
                                     todayEpochDay = todayEpochDay,
                                     onOpenCourse = onOpenCourse,
-                                    onAddSingleToCalendar = { onAddSingleToCalendar(model.exam) },
+                                    onAddSingleToCalendar = { onAddSingleToCalendar(model) },
                                 )
                             }
                         }
@@ -1140,10 +1143,10 @@ private fun UpcomingExamRow(
             }
         }
 
-        // Course title + Moed chip + Hebrew countdown
+        // Course title + Moed chip + Hebrew countdown + Mobitti time & room badges
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             BidiText(
                 text = exam.courseName.ifBlank { exam.courseNumber },
@@ -1152,6 +1155,9 @@ private fun UpcomingExamRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            val details = model.scheduleDetails
+            val timeLabel = com.betterbgu.app.core.exams.MobittiExamMatchRules.formatTimeRange(details)
+            val locationLabel = com.betterbgu.app.core.exams.MobittiExamMatchRules.formatLocationDisplay(details)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1175,6 +1181,80 @@ private fun UpcomingExamRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
+                }
+            }
+            if (timeLabel != null || locationLabel != null || details?.isExplicitlyUnassigned == true) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (timeLabel != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = timeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (locationLabel != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LocationOn,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                BidiText(
+                                    text = locationLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else if (details?.isExplicitlyUnassigned == true) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.75f),
+                        ) {
+                            BidiText(
+                                text = com.betterbgu.app.core.network.mobitti.MobittiConstants.UNASSIGNED_ROOM_MARKER,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

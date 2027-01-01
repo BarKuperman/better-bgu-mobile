@@ -44,10 +44,19 @@ class GezerExamsE2ETest {
         e2e.seedAuthenticatedSession()
         composeRule.setContent { e2e.AppRoot() }
 
-        // Open More -> Exams without saved ID
+        // Open More -> Exams without saved ID: Upcoming tab immediately loads Mobitti hours & rooms!
         composeRule.waitUntilText("More").performClick()
         composeRule.waitUntilNodeExists(hasText("Exams") and hasClickAction())
             .performSemanticsAction(SemanticsActions.OnClick)
+
+        composeRule.waitUntilText("מערכות הפעלה", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("09:00", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("בנין 34", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("חדר 201", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("טרם נקבע מקום", substring = true).assertIsDisplayed()
+
+        // Switch to Gezer tab without saved ID -> shows ID onboarding form
+        composeRule.waitUntilText("Gezer").performClick()
         composeRule.waitUntilText("Connect & Load Exams").assertIsDisplayed()
 
         // 1. Invalid ID -> displays validation error and stays on setup form
@@ -68,13 +77,19 @@ class GezerExamsE2ETest {
         idField.performTextInput(BguFixtures.DEFAULT_GEZER_ID)
         composeRule.onNodeWithText("Connect & Load Exams").performClick()
 
-        // Upcoming exam from windows-1255 HTML renders cleanly
-        composeRule.waitUntilText("מערכות הפעלה", substring = true).assertIsDisplayed()
-
-        // Switch to Gezer tab -> graded exam + download PDF button appear
-        composeRule.waitUntilText("Gezer").performClick()
+        // Graded exam + download PDF button appear right on the Gezer tab
         composeRule.waitUntilText("אלגוריתמים", substring = true).assertIsDisplayed()
         composeRule.waitUntilText("94", substring = true).assertIsDisplayed()
+
+        // Switch back to Upcoming -> Gezer + Mobitti merged exam still shows time & room cleanly
+        composeRule.waitUntilText("Upcoming", substring = true).performClick()
+        composeRule.waitUntilText("מערכות הפעלה", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("09:00", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("בנין 34", substring = true).assertIsDisplayed()
+
+        // Switch back to Gezer tab for PDF scan test
+        composeRule.waitUntilText("Gezer").performClick()
+        composeRule.waitUntilText("אלגוריתמים", substring = true).assertIsDisplayed()
 
         // 3. Tap scanned exam PDF -> 2-step tiflink.php -> exam.php, strips leading whitespace before %PDF-
         composeRule.waitUntilContentDescription("הורד מחברת בחינה").performClick()
@@ -112,6 +127,10 @@ class GezerExamsE2ETest {
                 it.cookieHeader?.contains("MoodleSession") == true ||
                     it.cookieHeader?.contains("PHPSESSID") == true
             },
+        )
+        assertTrue(
+            "Moodle, Gezer, and BGU4U cookies must NEVER be sent to Mobitti",
+            e2e.mobittiServer.recordedCalls.none { !it.cookieHeader.isNullOrBlank() },
         )
     }
 }

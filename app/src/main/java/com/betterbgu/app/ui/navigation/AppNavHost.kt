@@ -787,6 +787,7 @@ private fun AuthenticatedGraph(
                 factory = ExamsViewModel.Factory(
                     credentialStore = appContainer.credentialStore,
                     gezerRepository = appContainer.gezerRepository,
+                    mobittiRepository = appContainer.mobittiRepository,
                     bgu4uRepository = appContainer.bgu4uRepository,
                     moodleRepository = appContainer.repository,
                     pdfManager = appContainer.gezerExamPdfManager,

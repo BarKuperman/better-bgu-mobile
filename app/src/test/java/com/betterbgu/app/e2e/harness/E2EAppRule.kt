@@ -23,6 +23,7 @@ import com.betterbgu.app.di.AppContainerConfig
 import com.betterbgu.app.e2e.fixtures.BguFixtures
 import com.betterbgu.app.e2e.server.FakeBgu4uServer
 import com.betterbgu.app.e2e.server.FakeGezerServer
+import com.betterbgu.app.e2e.server.FakeMobittiServer
 import com.betterbgu.app.e2e.server.FakeMoodleServer
 import com.betterbgu.app.feature.updates.LocalCanAskForUpdates
 import com.betterbgu.app.feature.updates.LocalUpdates
@@ -63,6 +64,8 @@ class E2EAppRule(
         private set
     lateinit var bgu4uServer: FakeBgu4uServer
         private set
+    lateinit var mobittiServer: FakeMobittiServer
+        private set
     lateinit var database: AppDatabase
         private set
     lateinit var credentialProvider: InMemoryCredentialProvider
@@ -85,6 +88,7 @@ class E2EAppRule(
         moodleServer = FakeMoodleServer().apply { start() }
         gezerServer = FakeGezerServer().apply { start() }
         bgu4uServer = FakeBgu4uServer().apply { start() }
+        mobittiServer = FakeMobittiServer().apply { start() }
 
         database = Room.inMemoryDatabaseBuilder(application, AppDatabase::class.java)
             .allowMainThreadQueries()
@@ -104,6 +108,7 @@ class E2EAppRule(
                 gezerBaseUrl = gezerServer.baseUrl,
                 bgu4uPortalBaseUrl = bgu4uServer.baseUrl,
                 bgu4uReportsBaseUrl = bgu4uServer.baseUrl,
+                mobittiBaseUrl = mobittiServer.baseUrl,
                 pdfTextExtractor = FakeBgu4uServer.plainTextPdfExtractor(),
                 bguCourseCatalogRemoteClient = BguCourseCatalogRemoteClient(
                     baseUrl = "${bgu4uServer.baseUrl}/catalog",
@@ -123,6 +128,7 @@ class E2EAppRule(
         runCatching { moodleServer.shutdown() }
         runCatching { gezerServer.shutdown() }
         runCatching { bgu4uServer.shutdown() }
+        runCatching { mobittiServer.shutdown() }
         resetFileProviderCache()
     }
 

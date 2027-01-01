@@ -303,7 +303,13 @@ object IcsCalendarBuilder {
         return sdf.format(Date(epochMs))
     }
 
-    fun buildExamEventSpec(exam: com.betterbgu.app.core.database.ExamRecordEntity): ExamCalendarEventSpec? {
+    const val DEFAULT_EXAM_DURATION_HOURS: Long = 3L
+    private val ISRAEL_ZONE: java.time.ZoneId = java.time.ZoneId.of("Asia/Jerusalem")
+
+    fun buildExamEventSpec(
+        exam: com.betterbgu.app.core.database.ExamRecordEntity,
+        scheduleDetails: com.betterbgu.app.core.exams.ExamScheduleDetails? = null,
+    ): ExamCalendarEventSpec? {
         val epochDay = exam.examDateEpochDay ?: return null
         val startDate = java.time.LocalDate.ofEpochDay(epochDay)
         val endDateExclusive = startDate.plusDays(1L)
@@ -314,6 +320,23 @@ object IcsCalendarBuilder {
         } else {
             moedLabel
         }
+
+        val startLocalTime = parseLocalTimeOrNull(scheduleDetails?.startTime)
+        val endLocalTime = parseLocalTimeOrNull(scheduleDetails?.endTime)
+        val timedRange = if (startLocalTime != null) {
+            val startZoned = java.time.LocalDateTime.of(startDate, startLocalTime).atZone(ISRAEL_ZONE)
+            val endZoned = if (endLocalTime != null && endLocalTime.isAfter(startLocalTime)) {
+                java.time.LocalDateTime.of(startDate, endLocalTime).atZone(ISRAEL_ZONE)
+            } else {
+                startZoned.plusHours(DEFAULT_EXAM_DURATION_HOURS)
+            }
+            startZoned.toInstant().toEpochMilli() to endZoned.toInstant().toEpochMilli()
+        } else {
+            null
+        }
+        val location = com.betterbgu.app.core.exams.MobittiExamMatchRules.formatCalendarLocation(scheduleDetails)
+        val timeDisplay = com.betterbgu.app.core.exams.MobittiExamMatchRules.formatTimeRange(scheduleDetails)
+
         val descLines = buildList {
             if (courseName.isNotBlank()) add("Course: $courseName")
             if (exam.courseNumber.isNotBlank()) add("Course #: ${exam.courseNumber}")
@@ -321,6 +344,8 @@ object IcsCalendarBuilder {
             if (exam.examPeriod.isNotBlank()) add("Period: ${exam.examPeriod}")
             add("Moed: $moedLabel")
             if (exam.examDateText.isNotBlank()) add("Date: ${exam.examDateText}")
+            if (!timeDisplay.isNullOrBlank()) add("Time: $timeDisplay")
+            if (location.isNotBlank()) add("Location: $location")
             if (exam.semesterTitle.isNotBlank()) add("Semester: ${exam.semesterTitle}")
         }
         val safeUidKey = exam.id.hashCode().toUInt().toString(16)
@@ -330,16 +355,37 @@ object IcsCalendarBuilder {
             description = descLines.joinToString("\n"),
             startDate = startDate,
             endDateExclusive = endDateExclusive,
+            startTimeEpochMs = timedRange?.first,
+            endTimeEpochMs = timedRange?.second,
+            location = location,
         )
+    }
+
+    private fun parseLocalTimeOrNull(raw: String?): java.time.LocalTime? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val parts = trimmed.split(':')
+        if (parts.size < 2) return null
+        val hour = parts[0].toIntOrNull() ?: return null
+        val minute = parts[1].toIntOrNull() ?: return null
+        return runCatching { java.time.LocalTime.of(hour, minute) }.getOrNull()
     }
 
     fun buildExamsIcsContent(
         exams: List<com.betterbgu.app.core.database.ExamRecordEntity>,
         nowMs: Long = System.currentTimeMillis(),
+    ): String = buildScheduledExamsIcsContent(
+        exams = exams.map { it to null },
+        nowMs = nowMs,
+    )
+
+    fun buildScheduledExamsIcsContent(
+        exams: List<Pair<com.betterbgu.app.core.database.ExamRecordEntity, com.betterbgu.app.core.exams.ExamScheduleDetails?>>,
+        nowMs: Long = System.currentTimeMillis(),
     ): String {
         val dateFormatter = java.time.format.DateTimeFormatter.BASIC_ISO_DATE
         val dtStamp = formatUtcTimestamp(nowMs)
-        val specs = exams.mapNotNull { buildExamEventSpec(it) }
+        val specs = exams.mapNotNull { (exam, details) -> buildExamEventSpec(exam, details) }
 
         val lines = mutableListOf(
             "BEGIN:VCALENDAR",
@@ -355,15 +401,30 @@ object IcsCalendarBuilder {
             lines += "BEGIN:VEVENT"
             lines += "UID:${spec.uid}"
             lines += "DTSTAMP:$dtStamp"
-            lines += "DTSTART;VALUE=DATE:${spec.startDate.format(dateFormatter)}"
-            lines += "DTEND;VALUE=DATE:${spec.endDateExclusive.format(dateFormatter)}"
+            if (spec.isTimed) {
+                lines += "DTSTART:${formatUtcTimestamp(spec.startTimeEpochMs!!)}"
+                lines += "DTEND:${formatUtcTimestamp(spec.endTimeEpochMs!!)}"
+            } else {
+                lines += "DTSTART;VALUE=DATE:${spec.startDate.format(dateFormatter)}"
+                lines += "DTEND;VALUE=DATE:${spec.endDateExclusive.format(dateFormatter)}"
+            }
             lines += "SUMMARY:${escapeIcsText(spec.title)}"
             lines += "DESCRIPTION:${escapeIcsText(spec.description)}"
+            if (spec.location.isNotBlank()) {
+                lines += "LOCATION:${escapeIcsText(spec.location)}"
+            }
             lines += "BEGIN:VALARM"
             lines += "ACTION:DISPLAY"
             lines += "DESCRIPTION:${escapeIcsText("Exam tomorrow: ${spec.title}")}"
             lines += "TRIGGER:-P1D"
             lines += "END:VALARM"
+            if (spec.isTimed) {
+                lines += "BEGIN:VALARM"
+                lines += "ACTION:DISPLAY"
+                lines += "DESCRIPTION:${escapeIcsText("Exam in 2 hours: ${spec.title}")}"
+                lines += "TRIGGER:-PT2H"
+                lines += "END:VALARM"
+            }
             lines += "END:VEVENT"
         }
 
@@ -378,7 +439,13 @@ data class ExamCalendarEventSpec(
     val description: String,
     val startDate: java.time.LocalDate,
     val endDateExclusive: java.time.LocalDate,
-)
+    val startTimeEpochMs: Long? = null,
+    val endTimeEpochMs: Long? = null,
+    val location: String = "",
+) {
+    val isTimed: Boolean
+        get() = startTimeEpochMs != null && endTimeEpochMs != null
+}
 
 /**
  * Android Intent & FileProvider helper for 1-tap single-assignment/exam calendar insert and
@@ -462,22 +529,31 @@ object CalendarExportHelper {
     fun openInsertExamEventIntent(
         activityContext: Context,
         exam: com.betterbgu.app.core.database.ExamRecordEntity,
+        scheduleDetails: com.betterbgu.app.core.exams.ExamScheduleDetails? = null,
     ): Result<Unit> = runCatching {
-        val spec = IcsCalendarBuilder.buildExamEventSpec(exam)
+        val spec = IcsCalendarBuilder.buildExamEventSpec(exam, scheduleDetails)
             ?: throw IllegalStateException("This exam has no scheduled date")
-
-        // Android CalendarContract requires UTC midnight timestamps when EXTRA_EVENT_ALL_DAY is true.
-        val utcZone = java.time.ZoneOffset.UTC
-        val startUtcMs = spec.startDate.atStartOfDay(utcZone).toInstant().toEpochMilli()
-        val endUtcMs = spec.endDateExclusive.atStartOfDay(utcZone).toInstant().toEpochMilli()
 
         val intent = Intent(Intent.ACTION_INSERT).apply {
             data = CalendarContract.Events.CONTENT_URI
             putExtra(CalendarContract.Events.TITLE, spec.title)
             putExtra(CalendarContract.Events.DESCRIPTION, spec.description)
-            putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
-            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startUtcMs)
-            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endUtcMs)
+            if (spec.location.isNotBlank()) {
+                putExtra(CalendarContract.Events.EVENT_LOCATION, spec.location)
+            }
+            if (spec.isTimed) {
+                putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, false)
+                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, spec.startTimeEpochMs!!)
+                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, spec.endTimeEpochMs!!)
+            } else {
+                // Android CalendarContract requires UTC midnight timestamps when EXTRA_EVENT_ALL_DAY is true.
+                val utcZone = java.time.ZoneOffset.UTC
+                val startUtcMs = spec.startDate.atStartOfDay(utcZone).toInstant().toEpochMilli()
+                val endUtcMs = spec.endDateExclusive.atStartOfDay(utcZone).toInstant().toEpochMilli()
+                putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startUtcMs)
+                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endUtcMs)
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {
@@ -490,13 +566,21 @@ object CalendarExportHelper {
     suspend fun exportAndShareExamsIcs(
         activityContext: Context,
         exams: List<com.betterbgu.app.core.database.ExamRecordEntity>,
+    ): Result<Int> = exportAndShareScheduledExamsIcs(
+        activityContext = activityContext,
+        exams = exams.map { it to null },
+    )
+
+    suspend fun exportAndShareScheduledExamsIcs(
+        activityContext: Context,
+        exams: List<Pair<com.betterbgu.app.core.database.ExamRecordEntity, com.betterbgu.app.core.exams.ExamScheduleDetails?>>,
     ): Result<Int> = runCatching {
-        val validExams = exams.filter { it.examDateEpochDay != null }
+        val validExams = exams.filter { (exam, _) -> exam.examDateEpochDay != null }
         if (validExams.isEmpty()) {
             return@runCatching 0
         }
 
-        val icsText = IcsCalendarBuilder.buildExamsIcsContent(exams = validExams)
+        val icsText = IcsCalendarBuilder.buildScheduledExamsIcsContent(exams = validExams)
 
         val icsFile = withContext(Dispatchers.IO) {
             val dir = File(activityContext.cacheDir, EXPORT_CACHE_SUBDIR).apply { mkdirs() }
