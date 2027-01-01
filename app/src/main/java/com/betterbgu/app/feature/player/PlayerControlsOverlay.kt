@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,19 +20,26 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Subject
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -147,6 +155,10 @@ fun PlayerControlsOverlay(
     modifier: Modifier = Modifier,
     canUseSideBySide: Boolean = false,
     onToggleDualLayout: () -> Unit = {},
+    isTranscriptOpen: Boolean = false,
+    activeTranscriptPanelMode: TranscriptPanelMode? = null,
+    onToggleTranscript: () -> Unit = {},
+    transcriptMatchTimestampsMs: List<Long> = emptyList(),
 ) {
     var activePanel by remember { mutableStateOf<PlayerOverlayPanel?>(null) }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -159,6 +171,18 @@ fun PlayerControlsOverlay(
 
     val displayedPositionMs = if (isScrubbing) scrubPositionMs.toLong() else snapshot.positionMs
     val totalDurationMs = snapshot.durationMs.coerceAtLeast(1L)
+
+    // Never include IME insets in the video controls overlay; when the transcript search keyboard
+    // opens, the transcript panel handles IME padding while video controls stay anchored inside the video frame.
+    val baseSystemInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val controlsInsets = when (activeTranscriptPanelMode) {
+        TranscriptPanelMode.BOTTOM_SHEET ->
+            baseSystemInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        TranscriptPanelMode.COMPACT_SIDE_DRAWER,
+        TranscriptPanelMode.EXPANDED_SIDE_PANEL,
+        -> baseSystemInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+        null -> baseSystemInsets
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -178,7 +202,7 @@ fun PlayerControlsOverlay(
                             1f to Color.Black.copy(alpha = 0.82f),
                         ),
                     )
-                    .safeDrawingPadding()
+                    .windowInsetsPadding(controlsInsets)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 // Top bar
@@ -324,6 +348,22 @@ fun PlayerControlsOverlay(
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
                                     Color.White.copy(alpha = 0.7f)
+                                },
+                            )
+                        }
+
+                        IconButton(onClick = {
+                            onAnyInteraction()
+                            activePanel = null
+                            onToggleTranscript()
+                        }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Subject,
+                                contentDescription = "Transcript",
+                                tint = if (isTranscriptOpen) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    Color.White
                                 },
                             )
                         }
@@ -500,25 +540,60 @@ fun PlayerControlsOverlay(
                         }
                     }
 
-                    Slider(
-                        value = displayedPositionMs.toFloat().coerceIn(0f, totalDurationMs.toFloat()),
-                        onValueChange = { value ->
-                            isScrubbing = true
-                            scrubPositionMs = value
-                            onAnyInteraction()
-                        },
-                        onValueChangeFinished = {
-                            isScrubbing = false
-                            onSeekToMs(scrubPositionMs.toLong())
-                        },
-                        valueRange = 0f..totalDurationMs.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                        ),
+                    val matchFractions = remember(transcriptMatchTimestampsMs, snapshot.durationMs) {
+                        TranscriptLayoutRules.computeTimelineMatchFractions(
+                            matchTimestampsMs = transcriptMatchTimestampsMs,
+                            durationMs = snapshot.durationMs,
+                        )
+                    }
+                    Box(
                         modifier = Modifier.fillMaxWidth(),
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Slider(
+                            value = displayedPositionMs.toFloat().coerceIn(0f, totalDurationMs.toFloat()),
+                            onValueChange = { value ->
+                                isScrubbing = true
+                                scrubPositionMs = value
+                                onAnyInteraction()
+                            },
+                            onValueChangeFinished = {
+                                isScrubbing = false
+                                onSeekToMs(scrubPositionMs.toLong())
+                            },
+                            valueRange = 0f..totalDurationMs.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (matchFractions.isNotEmpty()) {
+                            val markerColor = Color(0xFFFFB574)
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp)
+                                    .height(14.dp),
+                            ) {
+                                val tickWidth = 3.dp.toPx()
+                                val tickHeight = 10.dp.toPx()
+                                val corner = androidx.compose.ui.geometry.CornerRadius(tickWidth / 2f)
+                                val top = (size.height - tickHeight) / 2f
+                                for (fraction in matchFractions) {
+                                    val x = (fraction * size.width - tickWidth / 2f)
+                                        .coerceIn(0f, (size.width - tickWidth).coerceAtLeast(0f))
+                                    drawRoundRect(
+                                        color = markerColor,
+                                        topLeft = androidx.compose.ui.geometry.Offset(x, top),
+                                        size = androidx.compose.ui.geometry.Size(tickWidth, tickHeight),
+                                        cornerRadius = corner,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -623,7 +698,7 @@ private fun SpeedAndAudioFloatingPanel(
                 indication = null,
                 onClick = onDismiss,
             )
-            .safeDrawingPadding()
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
             .padding(16.dp),
         contentAlignment = Alignment.Center,
     ) {

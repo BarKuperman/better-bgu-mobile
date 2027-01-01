@@ -22,7 +22,7 @@ import com.betterbgu.app.core.exams.GezerRepository
 import com.betterbgu.app.core.exams.SemesterGradeSummary
 import com.betterbgu.app.core.network.gezer.GezerAuthException
 import com.betterbgu.app.core.repository.MoodleRepository
-import com.betterbgu.app.core.security.CredentialStore
+import com.betterbgu.app.core.security.CredentialProvider
 import com.betterbgu.app.ui.theme.AppSnackbarEvent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -126,7 +126,7 @@ private data class ExamsSourcesSnapshot(
 )
 
 class ExamsViewModel(
-    private val credentialStore: CredentialStore,
+    private val credentialStore: CredentialProvider,
     private val gezerRepository: GezerRepository,
     private val bgu4uRepository: Bgu4uRepository,
     private val moodleRepository: MoodleRepository,
@@ -655,7 +655,7 @@ class ExamsViewModel(
     }
 
     class Factory(
-        private val credentialStore: CredentialStore,
+        private val credentialStore: CredentialProvider,
         private val gezerRepository: GezerRepository,
         private val bgu4uRepository: Bgu4uRepository,
         private val moodleRepository: MoodleRepository,

@@ -7,6 +7,8 @@ sealed interface PlayerShortcutAction {
     data class SeekSeconds(val deltaSeconds: Int) : PlayerShortcutAction
     data class StepSpeed(val deltaSpeed: Float) : PlayerShortcutAction
     data object ToggleCaptions : PlayerShortcutAction
+    data object ToggleTranscript : PlayerShortcutAction
+    data object FocusTranscriptSearch : PlayerShortcutAction
     data object SwapDualCamera : PlayerShortcutAction
     data object ToggleDualLayout : PlayerShortcutAction
     data object ToggleOrientation : PlayerShortcutAction
@@ -26,6 +28,9 @@ object PlayerKeyboardShortcuts {
         isAltPressed: Boolean = false,
         isMetaPressed: Boolean = false,
     ): PlayerShortcutAction? {
+        if (isCtrlPressed && !isAltPressed && !isMetaPressed && keyCode == KeyEvent.KEYCODE_F) {
+            return PlayerShortcutAction.FocusTranscriptSearch
+        }
         if (isCtrlPressed || isAltPressed || isMetaPressed) return null
         return when (keyCode) {
             KeyEvent.KEYCODE_SPACE,
@@ -42,6 +47,7 @@ object PlayerKeyboardShortcuts {
             KeyEvent.KEYCODE_RIGHT_BRACKET -> PlayerShortcutAction.StepSpeed(SPEED_STEP)
 
             KeyEvent.KEYCODE_C -> PlayerShortcutAction.ToggleCaptions
+            KeyEvent.KEYCODE_T -> PlayerShortcutAction.ToggleTranscript
             KeyEvent.KEYCODE_S -> PlayerShortcutAction.SwapDualCamera
             KeyEvent.KEYCODE_V -> PlayerShortcutAction.ToggleDualLayout
             KeyEvent.KEYCODE_F -> PlayerShortcutAction.ToggleOrientation

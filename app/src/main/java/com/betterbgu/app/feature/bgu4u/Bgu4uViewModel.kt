@@ -43,7 +43,7 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uTranscriptReport
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.core.network.bgu4u.ParsedPage22ExamRow
 import com.betterbgu.app.core.repository.MoodleRepository
-import com.betterbgu.app.core.security.CredentialStore
+import com.betterbgu.app.core.security.CredentialProvider
 import com.betterbgu.app.core.settings.SettingsRepository
 import com.betterbgu.app.ui.theme.AppSnackbarEvent
 import kotlinx.coroutines.Dispatchers
@@ -272,7 +272,7 @@ private data class Bgu4uLocalControls(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class Bgu4uViewModel(
-    private val credentialStore: CredentialStore,
+    private val credentialStore: CredentialProvider,
     private val bgu4uRepository: Bgu4uRepository,
     moodleRepository: MoodleRepository,
     private val gezerRepository: GezerRepository,
@@ -2088,7 +2088,7 @@ class Bgu4uViewModel(
     )
 
     class Factory(
-        private val credentialStore: CredentialStore,
+        private val credentialStore: CredentialProvider,
         private val bgu4uRepository: Bgu4uRepository,
         private val moodleRepository: MoodleRepository,
         private val gezerRepository: GezerRepository,

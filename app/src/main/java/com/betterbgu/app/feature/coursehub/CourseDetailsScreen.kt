@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -407,13 +409,20 @@ fun CourseDetailsScreen(
                                                                 },
                                                                 shape = CircleShape,
                                                             )
-                                                            .clickable { viewModel.setAccentColor(slot.hex) },
+                                                            .semantics {
+                                                                contentDescription = if (isSelected) {
+                                                                    "${slot.label} selected"
+                                                                } else {
+                                                                    slot.label
+                                                                }
+                                                            }
+                                                            .clickable(role = Role.Button) { viewModel.setAccentColor(slot.hex) },
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         if (isSelected) {
                                                             Icon(
                                                                 imageVector = Icons.Outlined.Check,
-                                                                contentDescription = "${slot.label} selected",
+                                                                contentDescription = null,
                                                                 tint = checkTint,
                                                                 modifier = Modifier.size(18.dp),
                                                             )
