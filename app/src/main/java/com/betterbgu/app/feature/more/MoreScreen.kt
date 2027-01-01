@@ -146,7 +146,7 @@ fun MoreScreen(
 
                         MoreToolRow(
                             title = "Historical Distributions",
-                            subtitle = "Search BGU grade histograms · $campusName",
+                            subtitle = "Grade histograms · $campusName",
                             icon = Icons.Outlined.BarChart,
                             tint = Color(0xFF0E6774),
                             position = MoreRowPosition.LAST,
@@ -217,7 +217,7 @@ private fun MoreToolRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
