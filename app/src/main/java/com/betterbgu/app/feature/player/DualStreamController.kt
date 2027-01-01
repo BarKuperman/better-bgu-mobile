@@ -313,14 +313,18 @@ class DualStreamController(
         }
     }
 
+    fun playPlayback() {
+        if (primaryPlayer.playbackState == Player.STATE_ENDED) {
+            primaryPlayer.seekTo(0L)
+        }
+        primaryPlayer.play()
+    }
+
     fun togglePlayPause() {
         if (primaryPlayer.isPlaying) {
             primaryPlayer.pause()
         } else {
-            if (primaryPlayer.playbackState == Player.STATE_ENDED) {
-                primaryPlayer.seekTo(0L)
-            }
-            primaryPlayer.play()
+            playPlayback()
         }
     }
 

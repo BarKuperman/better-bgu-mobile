@@ -51,13 +51,74 @@ enum class VerticalHudKind {
     VOLUME,
 }
 
+data class SeekRippleState(
+    val activeSide: Int = 0, // -1 left, 0 hidden, +1 right
+    val leftDisplayedSeconds: Int = -10,
+    val rightDisplayedSeconds: Int = 10,
+) {
+    fun onDoubleTap(side: Int, stepSeconds: Int = 10): SeekRippleState = when {
+        side < 0 -> {
+            val next = if (activeSide == -1) leftDisplayedSeconds - stepSeconds else -stepSeconds
+            copy(activeSide = -1, leftDisplayedSeconds = next)
+        }
+        side > 0 -> {
+            val next = if (activeSide == 1) rightDisplayedSeconds + stepSeconds else stepSeconds
+            copy(activeSide = 1, rightDisplayedSeconds = next)
+        }
+        else -> this
+    }
+
+    /**
+     * Hides the indicator without zeroing [leftDisplayedSeconds] / [rightDisplayedSeconds],
+     * preventing the text from flashing `0s` while `AnimatedVisibility` runs its `fadeOut()`.
+     */
+    fun onHide(): SeekRippleState = copy(activeSide = 0)
+}
+
+/**
+ * Pure-JVM hit-testing and state rules for [PlayerGestureLayer].
+ */
+object PlayerGestureRules {
+    const val VERTICAL_DRAG_EDGE_FRACTION = 0.20f
+    const val VERTICAL_DRAG_MAX_EDGE_DP = 120f
+    const val VERTICAL_DRAG_GUARD_FRACTION = 0.10f
+    const val VERTICAL_DRAG_MAX_GUARD_DP = 32f
+
+    /**
+     * Only activates vertical brightness (left) or volume (right) drags when the gesture starts
+     * inside the left/right edge strip and outside the top/bottom system-gesture guard band.
+     */
+    fun resolveVerticalDragHudKind(
+        startX: Float,
+        startY: Float,
+        containerWidth: Float,
+        containerHeight: Float,
+        maxEdgeWidthPx: Float,
+        maxVerticalGuardPx: Float,
+    ): VerticalHudKind? {
+        if (containerWidth <= 0f || containerHeight <= 0f) return null
+        val verticalGuard = minOf(containerHeight * VERTICAL_DRAG_GUARD_FRACTION, maxVerticalGuardPx)
+            .coerceAtLeast(0f)
+        if (startY < verticalGuard || startY > (containerHeight - verticalGuard)) {
+            return null
+        }
+        val edgeWidth = minOf(containerWidth * VERTICAL_DRAG_EDGE_FRACTION, maxEdgeWidthPx)
+            .coerceAtLeast(0f)
+        return when {
+            startX <= edgeWidth -> VerticalHudKind.BRIGHTNESS
+            startX >= (containerWidth - edgeWidth) -> VerticalHudKind.VOLUME
+            else -> null
+        }
+    }
+}
+
 /**
  * Fullscreen mobile player gesture surface:
  * - Single tap: toggle controls overlay
  * - Double-tap left/right third: ±10s with animated translucent ripple & cumulative delta
  * - Press-and-hold: temporary 2.0x (or max(speed, 2.0x)) with top pill indicator
- * - Vertical drag left half: brightness HUD (0.01..1.0)
- * - Vertical drag right half: volume HUD (0.0..1.0)
+ * - Vertical drag near left edge: brightness HUD (0.01..1.0)
+ * - Vertical drag near right edge: volume HUD (0.0..1.0)
  */
 @Composable
 fun PlayerGestureLayer(
@@ -75,26 +136,26 @@ fun PlayerGestureLayer(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    var seekSide by remember { mutableIntStateOf(0) } // -1 left, +1 right, 0 none
-    var cumulativeSeekSeconds by remember { mutableIntStateOf(0) }
+    var seekRippleState by remember { mutableStateOf(SeekRippleState()) }
     var seekRippleToken by remember { mutableIntStateOf(0) }
 
-    var activeHudKind by remember { mutableStateOf<VerticalHudKind?>(null) }
+    var isHudVisible by remember { mutableStateOf(false) }
+    var isDraggingHud by remember { mutableStateOf(false) }
+    var displayedHudKind by remember { mutableStateOf(VerticalHudKind.VOLUME) }
     var activeHudValue by remember { mutableFloatStateOf(0.5f) }
     var hudHideToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(seekRippleToken) {
         if (seekRippleToken > 0) {
             delay(800L)
-            seekSide = 0
-            cumulativeSeekSeconds = 0
+            seekRippleState = seekRippleState.onHide()
         }
     }
 
-    LaunchedEffect(hudHideToken) {
-        if (hudHideToken > 0) {
+    LaunchedEffect(hudHideToken, isDraggingHud) {
+        if (hudHideToken > 0 && !isDraggingHud) {
             delay(700L)
-            activeHudKind = null
+            isHudVisible = false
         }
     }
 
@@ -127,16 +188,12 @@ fun PlayerGestureLayer(
                         val third = size.width / 3f
                         when {
                             offset.x < third -> {
-                                val nextCumulative = if (seekSide == -1) cumulativeSeekSeconds - 10 else -10
-                                seekSide = -1
-                                cumulativeSeekSeconds = nextCumulative
+                                seekRippleState = seekRippleState.onDoubleTap(side = -1)
                                 seekRippleToken++
                                 onDoubleTapSeek(-10)
                             }
                             offset.x > third * 2f -> {
-                                val nextCumulative = if (seekSide == 1) cumulativeSeekSeconds + 10 else 10
-                                seekSide = 1
-                                cumulativeSeekSeconds = nextCumulative
+                                seekRippleState = seekRippleState.onDoubleTap(side = 1)
                                 seekRippleToken++
                                 onDoubleTapSeek(10)
                             }
@@ -153,30 +210,47 @@ fun PlayerGestureLayer(
                 detectVerticalDragGestures(
                     onDragStart = { startOffset ->
                         totalDragY = 0f
-                        if (startOffset.x < size.width / 2f) {
-                            draggingKind = VerticalHudKind.BRIGHTNESS
-                            startFraction = getCurrentBrightness().coerceIn(0.01f, 1f)
-                        } else {
-                            draggingKind = VerticalHudKind.VOLUME
-                            startFraction = getCurrentVolumeFraction().coerceIn(0f, 1f)
+                        val resolved = PlayerGestureRules.resolveVerticalDragHudKind(
+                            startX = startOffset.x,
+                            startY = startOffset.y,
+                            containerWidth = size.width.toFloat(),
+                            containerHeight = size.height.toFloat(),
+                            maxEdgeWidthPx = PlayerGestureRules.VERTICAL_DRAG_MAX_EDGE_DP.dp.toPx(),
+                            maxVerticalGuardPx = PlayerGestureRules.VERTICAL_DRAG_MAX_GUARD_DP.dp.toPx(),
+                        )
+                        draggingKind = resolved
+                        if (resolved != null) {
+                            startFraction = when (resolved) {
+                                VerticalHudKind.BRIGHTNESS -> getCurrentBrightness().coerceIn(0.01f, 1f)
+                                VerticalHudKind.VOLUME -> getCurrentVolumeFraction().coerceIn(0f, 1f)
+                            }
+                            displayedHudKind = resolved
+                            activeHudValue = startFraction
+                            isDraggingHud = true
+                            isHudVisible = true
                         }
-                        activeHudKind = draggingKind
-                        activeHudValue = startFraction
                     },
                     onDragEnd = {
-                        draggingKind = null
-                        hudHideToken++
+                        if (draggingKind != null) {
+                            draggingKind = null
+                            isDraggingHud = false
+                            hudHideToken++
+                        }
                     },
                     onDragCancel = {
-                        draggingKind = null
-                        hudHideToken++
+                        if (draggingKind != null) {
+                            draggingKind = null
+                            isDraggingHud = false
+                            hudHideToken++
+                        }
                     },
                     onVerticalDrag = { change, dragAmount ->
+                        val kind = draggingKind ?: return@detectVerticalDragGestures
                         change.consume()
                         totalDragY -= dragAmount
                         val sensitivityHeight = (size.height * 0.65f).coerceAtLeast(240f)
                         val deltaFraction = totalDragY / sensitivityHeight
-                        when (draggingKind) {
+                        when (kind) {
                             VerticalHudKind.BRIGHTNESS -> {
                                 val next = (startFraction + deltaFraction).coerceIn(0.01f, 1f)
                                 activeHudValue = next
@@ -187,7 +261,6 @@ fun PlayerGestureLayer(
                                 activeHudValue = next
                                 onVolumeChange(next)
                             }
-                            null -> Unit
                         }
                     },
                 )
@@ -195,7 +268,7 @@ fun PlayerGestureLayer(
     ) {
         // Left double-tap -10s translucent ripple indicator
         AnimatedVisibility(
-            visible = seekSide == -1,
+            visible = seekRippleState.activeSide == -1,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -217,7 +290,7 @@ fun PlayerGestureLayer(
                         modifier = Modifier.size(30.dp),
                     )
                     Text(
-                        text = "${cumulativeSeekSeconds}s",
+                        text = "${seekRippleState.leftDisplayedSeconds}s",
                         color = Color.White,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
@@ -228,7 +301,7 @@ fun PlayerGestureLayer(
 
         // Right double-tap +10s translucent ripple indicator
         AnimatedVisibility(
-            visible = seekSide == 1,
+            visible = seekRippleState.activeSide == 1,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -250,7 +323,7 @@ fun PlayerGestureLayer(
                         modifier = Modifier.size(30.dp),
                     )
                     Text(
-                        text = "+${cumulativeSeekSeconds}s",
+                        text = "+${seekRippleState.rightDisplayedSeconds}s",
                         color = Color.White,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
@@ -284,12 +357,12 @@ fun PlayerGestureLayer(
 
         // Brightness / Volume vertical HUD bar
         AnimatedVisibility(
-            visible = activeHudKind != null,
+            visible = isHudVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(
-                    if (activeHudKind == VerticalHudKind.BRIGHTNESS) {
+                    if (displayedHudKind == VerticalHudKind.BRIGHTNESS) {
                         Alignment.CenterStart
                     } else {
                         Alignment.CenterEnd
@@ -297,7 +370,7 @@ fun PlayerGestureLayer(
                 )
                 .padding(horizontal = 28.dp),
         ) {
-            val isBrightness = activeHudKind == VerticalHudKind.BRIGHTNESS
+            val isBrightness = displayedHudKind == VerticalHudKind.BRIGHTNESS
             Surface(
                 color = Color.Black.copy(alpha = 0.72f),
                 shape = RoundedCornerShape(16.dp),

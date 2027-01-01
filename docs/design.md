@@ -219,7 +219,7 @@ Under Course Announcements, compare metadata predictions with scheduled discussi
 
 ## 13. Searchable Lecture Transcripts ([`PlayerTranscriptPanel.kt`](../app/src/main/java/com/betterbgu/app/feature/player/PlayerTranscriptPanel.kt), [`TranscriptParser.kt`](../app/src/main/java/com/betterbgu/app/feature/player/TranscriptParser.kt), [`TranscriptLayoutRules.kt`](../app/src/main/java/com/betterbgu/app/feature/player/TranscriptLayoutRules.kt))
 
-- **Adaptive non-occluding layouts:** Opening the transcript keeps the lecture video visible in every form factor via a flicker-free `movableContentOf` video pane:
+- **Adaptive non-occluding layouts:** Opening the transcript keeps the entire lecture video visible in every form factor via a single stable custom `Layout` (`TranscriptLayoutRules.computePaneBounds`) hosting a `TextureView` (`RESIZE_MODE_FIT`) video pane that never reparents across fullscreen, portrait, and landscape modes:
   - **Phone portrait (`BOTTOM_SHEET`):** Pinned `16:9` video at top, transcript sheet filling the remaining height below (`imePadding` + `navigationBarsPadding`).
   - **Phone / medium landscape (`COMPACT_SIDE_DRAWER`):** `60%` video beside a `40%` docked side drawer.
   - **Tablet `Expanded` (`≥ 840dp`, `EXPANDED_SIDE_PANEL`):** Dual-stream/split video beside a docked `360dp` side panel.

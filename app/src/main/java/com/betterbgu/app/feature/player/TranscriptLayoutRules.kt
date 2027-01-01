@@ -1,6 +1,7 @@
 package com.betterbgu.app.feature.player
 
 import com.betterbgu.app.ui.theme.AdaptiveLayoutRules
+import kotlin.math.roundToInt
 
 /**
  * Adaptive layout mode for the in-player searchable transcript panel.
@@ -15,6 +16,19 @@ enum class TranscriptPanelMode {
     EXPANDED_SIDE_PANEL,
 }
 
+data class PaneRect(
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+)
+
+data class PlayerTranscriptLayoutBounds(
+    val video: PaneRect,
+    val divider: PaneRect?,
+    val transcript: PaneRect?,
+)
+
 /**
  * Pure-JVM layout & scrubber-marker rules for the searchable transcript experience.
  */
@@ -27,6 +41,66 @@ object TranscriptLayoutRules {
         widthDp >= AdaptiveLayoutRules.EXPANDED_MIN_WIDTH_DP -> TranscriptPanelMode.EXPANDED_SIDE_PANEL
         widthDp > heightDp -> TranscriptPanelMode.COMPACT_SIDE_DRAWER
         else -> TranscriptPanelMode.BOTTOM_SHEET
+    }
+
+    /**
+     * Computes exact non-overlapping pixel bounds for the video pane, optional divider, and
+     * optional transcript panel inside a single stable parent container (avoiding `AndroidView`
+     * reparenting when toggling the transcript open/closed or rotating).
+     */
+    fun computePaneBounds(
+        totalWidthPx: Int,
+        totalHeightPx: Int,
+        showTranscript: Boolean,
+        panelMode: TranscriptPanelMode,
+        dividerPx: Int,
+        tabletPanelWidthPx: Int,
+    ): PlayerTranscriptLayoutBounds {
+        val safeW = totalWidthPx.coerceAtLeast(0)
+        val safeH = totalHeightPx.coerceAtLeast(0)
+        if (!showTranscript) {
+            return PlayerTranscriptLayoutBounds(
+                video = PaneRect(0, 0, safeW, safeH),
+                divider = null,
+                transcript = null,
+            )
+        }
+        return when (panelMode) {
+            TranscriptPanelMode.BOTTOM_SHEET -> {
+                val videoH = ((safeW * 9f) / 16f).roundToInt().coerceIn(0, safeH)
+                val transcriptH = (safeH - videoH).coerceAtLeast(0)
+                PlayerTranscriptLayoutBounds(
+                    video = PaneRect(0, 0, safeW, videoH),
+                    divider = null,
+                    transcript = PaneRect(0, videoH, safeW, transcriptH),
+                )
+            }
+
+            TranscriptPanelMode.COMPACT_SIDE_DRAWER -> {
+                val safeDivider = dividerPx.coerceIn(0, safeW)
+                val availableW = (safeW - safeDivider).coerceAtLeast(0)
+                val videoW = (availableW * COMPACT_VIDEO_WEIGHT).roundToInt().coerceIn(0, availableW)
+                val transcriptW = (availableW - videoW).coerceAtLeast(0)
+                PlayerTranscriptLayoutBounds(
+                    video = PaneRect(0, 0, videoW, safeH),
+                    divider = PaneRect(videoW, 0, safeDivider, safeH),
+                    transcript = PaneRect(videoW + safeDivider, 0, transcriptW, safeH),
+                )
+            }
+
+            TranscriptPanelMode.EXPANDED_SIDE_PANEL -> {
+                val safeDivider = dividerPx.coerceIn(0, safeW)
+                val availableW = (safeW - safeDivider).coerceAtLeast(0)
+                val maxPanelW = availableW / 2
+                val panelW = tabletPanelWidthPx.coerceIn(0, maxPanelW)
+                val videoW = (availableW - panelW).coerceAtLeast(0)
+                PlayerTranscriptLayoutBounds(
+                    video = PaneRect(0, 0, videoW, safeH),
+                    divider = PaneRect(videoW, 0, safeDivider, safeH),
+                    transcript = PaneRect(videoW + safeDivider, 0, panelW, safeH),
+                )
+            }
+        }
     }
 
     /**

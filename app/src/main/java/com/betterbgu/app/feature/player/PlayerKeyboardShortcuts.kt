@@ -4,6 +4,8 @@ import android.view.KeyEvent
 
 sealed interface PlayerShortcutAction {
     data object TogglePlayPause : PlayerShortcutAction
+    data object Play : PlayerShortcutAction
+    data object Pause : PlayerShortcutAction
     data class SeekSeconds(val deltaSeconds: Int) : PlayerShortcutAction
     data class StepSpeed(val deltaSpeed: Float) : PlayerShortcutAction
     data object ToggleCaptions : PlayerShortcutAction
@@ -16,7 +18,7 @@ sealed interface PlayerShortcutAction {
 }
 
 /**
- * Pure key-event mapper for hardware keyboards on tablets and Chromebooks.
+ * Pure key-event mapper for hardware keyboards and media buttons.
  */
 object PlayerKeyboardShortcuts {
     const val SEEK_STEP_SECONDS = 10
@@ -37,11 +39,22 @@ object PlayerKeyboardShortcuts {
             KeyEvent.KEYCODE_K,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> PlayerShortcutAction.TogglePlayPause
 
+            KeyEvent.KEYCODE_MEDIA_PLAY -> PlayerShortcutAction.Play
+
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_STOP -> PlayerShortcutAction.Pause
+
             KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_J -> PlayerShortcutAction.SeekSeconds(-SEEK_STEP_SECONDS)
+            KeyEvent.KEYCODE_J,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> PlayerShortcutAction.SeekSeconds(-SEEK_STEP_SECONDS)
 
             KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_L -> PlayerShortcutAction.SeekSeconds(SEEK_STEP_SECONDS)
+            KeyEvent.KEYCODE_L,
+            KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> PlayerShortcutAction.SeekSeconds(SEEK_STEP_SECONDS)
 
             KeyEvent.KEYCODE_LEFT_BRACKET -> PlayerShortcutAction.StepSpeed(-SPEED_STEP)
             KeyEvent.KEYCODE_RIGHT_BRACKET -> PlayerShortcutAction.StepSpeed(SPEED_STEP)
@@ -54,5 +67,20 @@ object PlayerKeyboardShortcuts {
             KeyEvent.KEYCODE_ESCAPE -> PlayerShortcutAction.ExitPlayer
             else -> null
         }
+    }
+
+    fun isMediaButtonKeyCode(keyCode: Int): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_MEDIA_PLAY,
+        KeyEvent.KEYCODE_MEDIA_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_STOP,
+        KeyEvent.KEYCODE_MEDIA_NEXT,
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+        KeyEvent.KEYCODE_MEDIA_REWIND,
+        KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
+        KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
+        KeyEvent.KEYCODE_HEADSETHOOK -> true
+        else -> false
     }
 }

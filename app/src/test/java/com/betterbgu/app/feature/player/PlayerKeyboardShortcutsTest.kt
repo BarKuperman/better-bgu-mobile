@@ -2,13 +2,15 @@ package com.betterbgu.app.feature.player
 
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerKeyboardShortcutsTest {
 
     @Test
-    fun playPauseKeys_mapToTogglePlayPause() {
+    fun playPauseKeys_mapToTogglePlayPauseAndExplicitMediaCommands() {
         assertEquals(
             PlayerShortcutAction.TogglePlayPause,
             PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_SPACE),
@@ -21,6 +23,21 @@ class PlayerKeyboardShortcutsTest {
             PlayerShortcutAction.TogglePlayPause,
             PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE),
         )
+        assertEquals(
+            PlayerShortcutAction.Play,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_PLAY),
+        )
+        assertEquals(
+            PlayerShortcutAction.Pause,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_PAUSE),
+        )
+        assertEquals(
+            PlayerShortcutAction.Pause,
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_STOP),
+        )
+        assertTrue(PlayerKeyboardShortcuts.isMediaButtonKeyCode(KeyEvent.KEYCODE_MEDIA_NEXT))
+        assertTrue(PlayerKeyboardShortcuts.isMediaButtonKeyCode(KeyEvent.KEYCODE_MEDIA_PAUSE))
+        assertFalse(PlayerKeyboardShortcuts.isMediaButtonKeyCode(KeyEvent.KEYCODE_SPACE))
     }
 
     @Test
@@ -34,12 +51,28 @@ class PlayerKeyboardShortcutsTest {
             PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_J),
         )
         assertEquals(
+            PlayerShortcutAction.SeekSeconds(-10),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_PREVIOUS),
+        )
+        assertEquals(
+            PlayerShortcutAction.SeekSeconds(-10),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_REWIND),
+        )
+        assertEquals(
             PlayerShortcutAction.SeekSeconds(10),
             PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT),
         )
         assertEquals(
             PlayerShortcutAction.SeekSeconds(10),
             PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_L),
+        )
+        assertEquals(
+            PlayerShortcutAction.SeekSeconds(10),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_NEXT),
+        )
+        assertEquals(
+            PlayerShortcutAction.SeekSeconds(10),
+            PlayerKeyboardShortcuts.mapKeyCode(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD),
         )
     }
 
