@@ -4,8 +4,12 @@
   <h1>Better BGU</h1>
 
   <p>
-    A native Android client for <strong>Ben-Gurion University (BGU) Moodle &amp; Gezer</strong>,<br />
+    An unofficial native Android client for <strong>Ben-Gurion University (BGU) Moodle, Gezer &amp; BGU4U</strong>,<br />
     built with Jetpack Compose and Material 3 with full support for phones and tablets.
+  </p>
+
+  <p>
+    <sub><em>Not affiliated with, endorsed by, or connected to Ben-Gurion University of the Negev (BGU).</em></sub>
   </p>
 
   <p>
@@ -29,16 +33,17 @@ In release builds, open **Settings → Storage & Diagnostics → App updates** t
 ## Features
 
 - **Courses:** Course pages, files, assignments, read-only quizzes, grades, announcements, forums, and Zoom links.
-- **Lecture Recordings:** Stream and download recorded lectures with `0.5x-3x` playback speed, captions, audio boost, picture-in-picture, dual-stream viewing, and watch progress.
+- **Lecture Recordings:** Stream and download recorded lectures with `0.5x-3x` playback speed, captions, searchable transcripts, audio boost, picture-in-picture, dual-stream viewing, and watch progress.
 - **Offline Downloads:** Save lecture recordings and course files for offline study, export to device folders, and manage storage per course.
 - **Deadlines & Notifications:** Unified deadline agenda with `.ics` calendar export and background alerts for announcements, watched forums, grades, and due dates.
-- **BGU Gezer:** Upcoming exam dates with calendar export, semester exam grades, and scanned exam notebook PDFs.
+- **BGU Gezer (Exams):** Upcoming exam dates with calendar export, semester exam grades (with BGU4U fallback when Gezer has no grade yet), grade distribution access, and scanned exam notebook PDFs.
+- **BGU4U (Grades & Distributions):** Official grades, GPA, credits, transcript PDFs, grade distribution charts with multi-year comparison, and historical course distribution search (Beer-Sheva & Eilat).
 - **Design:** Material 3 theming with AMOLED dark mode and full tablet support.
 
 ## Privacy & Verification
 
-- **BGU servers only:** This app uses **no external servers**, no analytics, and no tracking. It communicates directly with BGU servers only and never sends your data anywhere else.
-- **On-device encryption:** Credentials are stored locally using Android Keystore (`AES-256-GCM`). Anyone can audit the auth and storage code directly in [`CredentialStore.kt`](./app/src/main/java/com/betterbgu/app/core/security/CredentialStore.kt), [`MoodleAuthManager.kt`](./app/src/main/java/com/betterbgu/app/core/network/MoodleAuthManager.kt), and [`GezerClient.kt`](./app/src/main/java/com/betterbgu/app/core/network/gezer/GezerClient.kt).
+- **No backend, analytics, or tracking:** Better BGU has **no external backend**, no analytics, and no tracking. Your credentials, session cookies, and academic data are sent **only** directly to official BGU servers (`moodle.bgu.ac.il`, `gezer1.bgu.ac.il`, `bgu4u22.bgu.ac.il`, `reports4u22.bgu.ac.il`). Unauthenticated, cookie-free requests to GitHub are used only for optional app update checks and periodic course-catalog refreshes.
+- **On-device encryption:** Credentials and session cookies are stored locally using Android Keystore (`AES-256-GCM`). Anyone can audit the auth and storage code directly in [`CredentialStore.kt`](./app/src/main/java/com/betterbgu/app/core/security/CredentialStore.kt), [`MoodleAuthManager.kt`](./app/src/main/java/com/betterbgu/app/core/network/MoodleAuthManager.kt), [`GezerClient.kt`](./app/src/main/java/com/betterbgu/app/core/network/gezer/GezerClient.kt), and [`Bgu4uClient.kt`](./app/src/main/java/com/betterbgu/app/core/network/bgu4u/Bgu4uClient.kt).
 - **Public CI builds & verification:** Release APKs are built publicly via [GitHub Actions](./.github/workflows/android-release.yml) with `.sha256` checksums and [GitHub Build Provenance Attestations](https://github.com/BarKuperman/better-bgu-mobile/attestations). You can verify a downloaded APK with:
   ```bash
   gh attestation verify better-bgu-<version>.apk --repo BarKuperman/better-bgu-mobile
@@ -53,7 +58,11 @@ Requires **JDK 17** and the Android SDK (`minSdk 26`, `compileSdk 36`).
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-For architecture, UI conventions, and BGU Moodle/Gezer protocol details, see [`docs/`](./docs) and [`AGENTS.md`](./AGENTS.md).
+For architecture, UI conventions, and BGU Moodle, Gezer, and BGU4U protocol details, see [`docs/`](./docs) and [`AGENTS.md`](./AGENTS.md).
+
+## Disclaimer
+
+Better BGU is an independent, student-built open-source project and is **not affiliated with, endorsed by, or officially connected to Ben-Gurion University of the Negev (BGU)** in any way. All BGU names, portals, and services belong to Ben-Gurion University of the Negev.
 
 ## License
 
