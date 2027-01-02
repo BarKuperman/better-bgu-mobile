@@ -4,6 +4,7 @@ import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.ExamGradeStatus
 import com.betterbgu.app.core.database.ExamNotebookStatus
 import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -434,5 +435,85 @@ class GezerExamRulesTest {
         val rescanned = base.copy(scanInputName = "btn_2")
         assertTrue(GezerExamRules.hasExamPdfInvalidatingChange(base, rescanned))
         assertFalse(GezerExamRules.hasExamGradeChanged(base, rescanned, hadExistingExams = true))
+    }
+
+    @Test
+    fun `computeSemesterSummary calculates weighted average from BGU4U credits and handles partial matches`() {
+        val sem = "שנה\"ל תשפ''ו סמסטר ב'"
+        val c1 = sampleExam(
+            id = "w1",
+            semesterTitle = sem,
+            courseNumber = "20212011",
+            moed = "א'",
+            gradeStatus = ExamGradeStatus.GRADED,
+            finalGradeValue = 90.0,
+        )
+        val c2 = sampleExam(
+            id = "w2",
+            semesterTitle = sem,
+            courseNumber = "20213011",
+            moed = "א'",
+            gradeStatus = ExamGradeStatus.GRADED,
+            finalGradeValue = 80.0,
+        )
+        val c3 = sampleExam(
+            id = "w3",
+            semesterTitle = sem,
+            courseNumber = "20214011",
+            moed = "א'",
+            gradeStatus = ExamGradeStatus.GRADED,
+            finalGradeValue = 100.0,
+        )
+
+        // Full BGU4U credit match including a 0-credit workshop
+        val full = GezerExamRules.computeSemesterSummary(
+            semesterTitle = sem,
+            semesterExams = listOf(c1, c2, c3),
+            creditsByCourseKey = mapOf(
+                "$sem|20212011" to 5.0,
+                "$sem|20213011" to 2.5,
+                "$sem|20214011" to 0.0,
+            ),
+        )
+        assertTrue(full.isWeighted)
+        assertFalse(full.isPartiallyWeighted)
+        // (90*5 + 80*2.5) / 7.5 = 86.666...
+        assertEquals(86.666, full.weightedAverage!!, 0.01)
+        assertEquals(7.5, full.weightedCredits, 0.001)
+        assertEquals(90.0, full.unweightedAverage!!, 0.001)
+        assertEquals(
+            "3 קורסים עם ציון · 7.5 נק\"ז · ממוצע משוקלל",
+            GezerExamRules.formatSummarySubtitleHe(full),
+        )
+
+        // Partial credit match (only 2 of 3 courses have BGU4U credits)
+        val partial = GezerExamRules.computeSemesterSummary(
+            semesterTitle = sem,
+            semesterExams = listOf(c1, c2, c3),
+            creditsByCourseKey = mapOf(
+                "$sem|20212011" to 4.0,
+                "$sem|20213011" to 2.0,
+            ),
+        )
+        assertTrue(partial.isWeighted)
+        assertTrue(partial.isPartiallyWeighted)
+        assertEquals(2, partial.creditsMatchedCourseCount)
+        assertEquals(86.666, partial.weightedAverage!!, 0.01)
+        assertEquals(
+            "3 קורסים · ממוצע משוקלל (2/3 עם נק\"ז · 6 נק\"ז)",
+            GezerExamRules.formatSummarySubtitleHe(partial),
+        )
+    }
+
+    @Test
+    fun `formatSemesterTitle and formatShortSemesterChip honor Hebrew and Gregorian year formats`() {
+        val raw = "שנה\"ל תשפ''ו סמסטר ב'"
+        assertEquals(raw, GezerExamRules.formatSemesterTitle(raw, AcademicYearFormat.HEBREW))
+        assertEquals("שנה\"ל 2026 סמסטר ב'", GezerExamRules.formatSemesterTitle(raw, AcademicYearFormat.GREGORIAN))
+
+        assertEquals("תשפ''ו ב'", GezerExamRules.formatShortSemesterChip(raw, AcademicYearFormat.HEBREW))
+        assertEquals("2026 ב'", GezerExamRules.formatShortSemesterChip(raw, AcademicYearFormat.GREGORIAN))
+
+        assertEquals("כל הסמסטרים", GezerExamRules.formatSemesterTitle("כל הסמסטרים", AcademicYearFormat.GREGORIAN))
     }
 }

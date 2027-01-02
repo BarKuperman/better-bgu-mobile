@@ -66,11 +66,23 @@ enum class ExportFolderMode(val displayName: String) {
     }
 }
 
+enum class AcademicYearFormat(val displayName: String) {
+    HEBREW("תשפ\"ה"),
+    GREGORIAN("2025"),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): AcademicYearFormat =
+            raw?.let { name -> entries.firstOrNull { it.name == name } } ?: HEBREW
+    }
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledDark: Boolean = false,
     val dynamicColor: Boolean = false,
     val accentColor: AppAccentColor = AppAccentColor.BGU_ORANGE,
+    val academicYearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
     val defaultCourseFilter: CourseClassification = CourseClassification.FAVOURITES,
     val showContinueWatching: Boolean = true,
     val continueWatchingDismissedAtMs: Long = 0L,
@@ -125,6 +137,7 @@ class SettingsRepository internal constructor(
             amoledDark = prefs[KEY_AMOLED_DARK] ?: false,
             dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: false,
             accentColor = AppAccentColor.fromStoredName(prefs[KEY_ACCENT_COLOR]),
+            academicYearFormat = AcademicYearFormat.fromStoredName(prefs[KEY_ACADEMIC_YEAR_FORMAT]),
             defaultCourseFilter = prefs[KEY_DEFAULT_COURSE_FILTER]
                 ?.let { runCatching { CourseClassification.valueOf(it) }.getOrNull() }
                 ?: CourseClassification.FAVOURITES,
@@ -181,6 +194,10 @@ class SettingsRepository internal constructor(
             prefs[KEY_ACCENT_COLOR] = color.name
             prefs[KEY_DYNAMIC_COLOR] = false
         }
+    }
+
+    suspend fun setAcademicYearFormat(format: AcademicYearFormat) {
+        dataStore.edit { it[KEY_ACADEMIC_YEAR_FORMAT] = format.name }
     }
 
     suspend fun setDefaultCourseFilter(filter: CourseClassification) {
@@ -428,6 +445,7 @@ class SettingsRepository internal constructor(
         private val KEY_AMOLED_DARK = booleanPreferencesKey("amoled_dark")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         private val KEY_ACCENT_COLOR = stringPreferencesKey("accent_color")
+        private val KEY_ACADEMIC_YEAR_FORMAT = stringPreferencesKey("academic_year_format")
         private val KEY_DEFAULT_COURSE_FILTER = stringPreferencesKey("default_course_filter")
         private val KEY_SHOW_CONTINUE_WATCHING = booleanPreferencesKey("show_continue_watching")
         private val KEY_CONTINUE_WATCHING_DISMISSED_AT_MS = longPreferencesKey("continue_watching_dismissed_at_ms")

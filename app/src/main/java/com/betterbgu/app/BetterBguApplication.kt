@@ -12,6 +12,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
+import com.betterbgu.app.core.database.AppDatabase
 import com.betterbgu.app.core.download.DownloadPaths
 import com.betterbgu.app.core.download.LectureDownloadWorker
 import com.betterbgu.app.di.AppContainer
@@ -27,6 +28,25 @@ open class BetterBguApplication : Application(), SingletonImageLoader.Factory {
 
     internal fun setAppContainerForTest(container: AppContainer) {
         appContainer = container
+    }
+
+    fun resetDatabaseAndRecreateContainer(): Result<Unit> = runCatching {
+        appContainer.closeForDatabaseReset()
+        AppDatabase.deleteDatabaseFiles(this)
+        appContainer = createAppContainer()
+        if (autoStartAlertReconciler()) {
+            appContainer.alertScheduleReconciler
+        }
+    }
+
+    internal fun rebindProcessLifecycleObservers(
+        previousUpdates: com.betterbgu.app.core.update.AppUpdateManager?,
+    ) {
+        if (!BuildConfig.DEBUG) {
+            val lifecycle = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle
+            previousUpdates?.let { lifecycle.removeObserver(it) }
+            lifecycle.addObserver(appContainer.appUpdates)
+        }
     }
 
     override fun onCreate() {

@@ -560,31 +560,34 @@ private fun CourseHubTile(
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
-
                 if (!tile.badgeText.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (tile.isUrgentBadge) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer
-                        },
-                        modifier = Modifier.weight(1f, fill = false),
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.TopEnd,
                     ) {
-                        Text(
-                            text = tile.badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
                             color = if (tile.isUrgentBadge) {
-                                MaterialTheme.colorScheme.onErrorContainer
+                                MaterialTheme.colorScheme.errorContainer
                             } else {
-                                courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer
+                                courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer
                             },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
+                        ) {
+                            Text(
+                                text = tile.badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (tile.isUrgentBadge) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
                     }
                 }
             }

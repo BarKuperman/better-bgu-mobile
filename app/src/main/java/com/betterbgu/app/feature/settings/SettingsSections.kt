@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Folder
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.AppAccentColor
 import com.betterbgu.app.core.settings.ExportFolderMode
@@ -759,6 +761,52 @@ internal fun AppearanceSettingsSection(
                     onCheckedChange = viewModel::setDynamicColor,
                     position = ExpressiveRowPosition.LAST,
                 )
+            }
+        }
+
+        // Display Format Stack
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SettingsSectionHeader(title = "Display")
+
+            ExpressiveRowCard(position = ExpressiveRowPosition.SINGLE) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SettingsNeutralIconBadge(icon = Icons.Outlined.CalendarToday)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Academic Year Format",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = when (settings.academicYearFormat) {
+                                    AcademicYearFormat.HEBREW -> "Shown as תשפ\"ה · א' across Exams, Grades & What-If"
+                                    AcademicYearFormat.GREGORIAN -> "Shown as 2025 · א' across Exams, Grades & What-If"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    SettingsSegmentedPillRow(
+                        options = listOf(
+                            AcademicYearFormat.HEBREW to "תשפ\"ה",
+                            AcademicYearFormat.GREGORIAN to "2025",
+                        ),
+                        selected = settings.academicYearFormat,
+                        onSelect = viewModel::setAcademicYearFormat,
+                    )
+                }
             }
         }
     }

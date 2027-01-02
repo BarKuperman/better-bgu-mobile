@@ -194,12 +194,13 @@ internal fun WhatIfCourseEditorContent(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                             val subline = buildString {
                                 if (course.courseCode.isNotBlank()) {
                                     append(course.courseCode)
                                     append(" · ")
                                 }
-                                append(course.semesterKey.displayLabelHe)
+                                append(course.semesterKey.displayLabel(yearFormat))
                             }
                             BidiText(
                                 text = subline,
@@ -1517,6 +1518,7 @@ private fun WhatIfSemesterPickerRow(
     onSelectPresetTerm: (Bgu4uSemesterKey) -> Unit,
     onUpdateCustomTerm: (Bgu4uSemesterKey) -> Unit,
 ) {
+    val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
     val isCustomSelected = selectedTerm !in suggestedTerms
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(
@@ -1525,13 +1527,13 @@ private fun WhatIfSemesterPickerRow(
         ) {
             suggestedTerms.forEach { term ->
                 WhatIfChoiceChip(
-                    label = term.displayLabelHe,
+                    label = term.displayLabel(yearFormat),
                     selected = !showCustomPicker && term == selectedTerm,
                     onClick = { onSelectPresetTerm(term) },
                 )
             }
             WhatIfChoiceChip(
-                label = if (isCustomSelected) "${selectedTerm.displayLabelHe} (אחר)" else "אחר...",
+                label = if (isCustomSelected) "${selectedTerm.displayLabel(yearFormat)} (אחר)" else "אחר...",
                 selected = showCustomPicker || isCustomSelected,
                 onClick = onToggleCustomPicker,
             )
@@ -1572,9 +1574,16 @@ private fun WhatIfSemesterPickerRow(
                                         onUpdateCustomTerm(Bgu4uSemesterKey(nextYear, selectedTerm.semester.coerceIn(1, 3)))
                                     },
                                 )
-                                val hebYear = Bgu4uRules.formatHebrewAcademicYear(selectedTerm.year)
+                                val yearLabel = when (yearFormat) {
+                                    com.betterbgu.app.core.settings.AcademicYearFormat.GREGORIAN ->
+                                        selectedTerm.year.toString()
+                                    com.betterbgu.app.core.settings.AcademicYearFormat.HEBREW -> {
+                                        val hebYear = Bgu4uRules.formatHebrewAcademicYear(selectedTerm.year)
+                                        if (hebYear != null) "$hebYear (${selectedTerm.year})" else selectedTerm.year.toString()
+                                    }
+                                }
                                 Text(
-                                    text = if (hebYear != null) "$hebYear (${selectedTerm.year})" else selectedTerm.year.toString(),
+                                    text = yearLabel,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                 )

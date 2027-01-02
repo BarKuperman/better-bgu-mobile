@@ -1,9 +1,11 @@
 package com.betterbgu.app.core.exams
 
+import com.betterbgu.app.core.bgu4u.Bgu4uRules
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.ExamGradeStatus
 import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.download.FilenameSanitizer
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.ZoneId
@@ -18,10 +20,19 @@ data class SemesterGradeSummary(
     val semesterTitle: String,
     val gradedCourseCount: Int,
     val unweightedAverage: Double?,
+    val weightedAverage: Double? = null,
+    val weightedCredits: Double = 0.0,
+    val weightedCourseCount: Int = 0,
+    val creditsMatchedCourseCount: Int = 0,
     val count90Plus: Int = 0,
     val count80To89: Int = 0,
     val countBelow80: Int = 0,
-)
+) {
+    val displayAverage: Double? get() = weightedAverage ?: unweightedAverage
+    val isWeighted: Boolean get() = weightedAverage != null
+    val isPartiallyWeighted: Boolean
+        get() = weightedAverage != null && creditsMatchedCourseCount < gradedCourseCount
+}
 
 data class CourseExamGroup(
     val groupKey: String,
@@ -253,35 +264,58 @@ object GezerExamRules {
     }
 
     /**
-     * Computes an unweighted average and score-band distribution (`90+`, `80-89`, `<80`)
-     * of graded final courses in [semesterExams].
+     * Computes unweighted and (when BGU4U credits are available) credit-weighted averages plus
+     * score-band distribution (`90+`, `80-89`, `<80`) of graded final courses in [semesterExams].
      */
     fun computeSemesterSummary(
         semesterTitle: String,
         semesterExams: List<ExamRecordEntity>,
         bgu4uFallbackFinalGradesByCourseKey: Map<String, Double> = emptyMap(),
+        creditsByCourseKey: Map<String, Double> = emptyMap(),
     ): SemesterGradeSummary {
         val byCourse = semesterExams
             .filter { !isMidtermMoed(it.moed) && it.finalGradeValue != null }
             .groupBy { "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}" }
 
-        val courseFinalGrades = mutableListOf<Double>()
-        for (rows in byCourse.values) {
+        val courseFinalGrades = LinkedHashMap<String, Double>()
+        for ((courseKey, rows) in byCourse) {
             val latest = rows.maxWithOrNull(
                 compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
                     .thenBy { it.publishedAtEpochMs }
                     .thenBy { moedSortRank(it.moed) },
             )
-            latest?.finalGradeValue?.let { courseFinalGrades.add(it) }
+            latest?.finalGradeValue?.let { courseFinalGrades[courseKey] = it }
         }
         for ((courseKey, fallbackGrade) in bgu4uFallbackFinalGradesByCourseKey) {
-            if (courseKey !in byCourse) {
-                courseFinalGrades.add(fallbackGrade)
+            if (courseKey !in courseFinalGrades) {
+                courseFinalGrades[courseKey] = fallbackGrade
             }
         }
 
-        val average = if (courseFinalGrades.isNotEmpty()) {
-            courseFinalGrades.average()
+        val grades = courseFinalGrades.values
+        val unweightedAverage = if (grades.isNotEmpty()) {
+            grades.average()
+        } else {
+            null
+        }
+
+        var weightedSum = 0.0
+        var weightedCredits = 0.0
+        var weightedCourseCount = 0
+        var creditsMatchedCourseCount = 0
+        for ((courseKey, grade) in courseFinalGrades) {
+            val credits = creditsByCourseKey[courseKey]
+            if (credits != null && credits >= 0.0) {
+                creditsMatchedCourseCount++
+                if (credits > 0.0) {
+                    weightedSum += grade * credits
+                    weightedCredits += credits
+                    weightedCourseCount++
+                }
+            }
+        }
+        val weightedAverage = if (weightedCredits > 0.0) {
+            weightedSum / weightedCredits
         } else {
             null
         }
@@ -289,11 +323,34 @@ object GezerExamRules {
         return SemesterGradeSummary(
             semesterTitle = semesterTitle,
             gradedCourseCount = courseFinalGrades.size,
-            unweightedAverage = average,
-            count90Plus = courseFinalGrades.count { it >= 90.0 },
-            count80To89 = courseFinalGrades.count { it >= 80.0 && it < 90.0 },
-            countBelow80 = courseFinalGrades.count { it < 80.0 },
+            unweightedAverage = unweightedAverage,
+            weightedAverage = weightedAverage,
+            weightedCredits = weightedCredits,
+            weightedCourseCount = weightedCourseCount,
+            creditsMatchedCourseCount = creditsMatchedCourseCount,
+            count90Plus = grades.count { it >= 90.0 },
+            count80To89 = grades.count { it >= 80.0 && it < 90.0 },
+            countBelow80 = grades.count { it < 80.0 },
         )
+    }
+
+    fun formatCredits(value: Double): String {
+        return if (value % 1.0 == 0.0) {
+            value.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", value)
+        }
+    }
+
+    fun formatSummarySubtitleHe(summary: SemesterGradeSummary): String {
+        return when {
+            summary.isWeighted && !summary.isPartiallyWeighted ->
+                "${summary.gradedCourseCount} קורסים עם ציון · ${formatCredits(summary.weightedCredits)} נק\"ז · ממוצע משוקלל"
+            summary.isWeighted ->
+                "${summary.gradedCourseCount} קורסים · ממוצע משוקלל (${summary.creditsMatchedCourseCount}/${summary.gradedCourseCount} עם נק\"ז · ${formatCredits(summary.weightedCredits)} נק\"ז)"
+            else ->
+                "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל"
+        }
     }
 
     /**
@@ -315,12 +372,83 @@ object GezerExamRules {
     fun normalizeMoedLabel(moed: String): String =
         moed.trim().replace(Regex("""\s+"""), " ")
 
-    fun formatShortSemesterChip(semesterTitle: String): String {
+    fun formatSemesterTitle(
+        semesterTitle: String,
+        yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
+    ): String {
+        if (yearFormat == AcademicYearFormat.HEBREW) return semesterTitle
+        val parsed = Bgu4uRules.parseGezerSemesterTitle(semesterTitle)
+        if (parsed != null) {
+            val (year, semester) = parsed
+            val semName = when (semester) {
+                1 -> "סמסטר א'"
+                2 -> "סמסטר ב'"
+                3 -> "סמסטר קיץ"
+                else -> "סמסטר $semester"
+            }
+            return "שנה\"ל $year $semName"
+        }
+        return replaceHebrewYearTokensWithGregorian(semesterTitle)
+    }
+
+    fun formatShortSemesterChip(
+        semesterTitle: String,
+        yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
+    ): String {
+        if (yearFormat == AcademicYearFormat.GREGORIAN) {
+            val parsed = Bgu4uRules.parseGezerSemesterTitle(semesterTitle)
+            if (parsed != null) {
+                val (year, semester) = parsed
+                val semName = when (semester) {
+                    1 -> "א'"
+                    2 -> "ב'"
+                    3 -> "קיץ"
+                    else -> semester.toString()
+                }
+                return "$year $semName"
+            }
+            return replaceHebrewYearTokensWithGregorian(
+                semesterTitle
+                    .removePrefix("שנה\"ל ")
+                    .replace("סמסטר ", "")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim(),
+            )
+        }
         return semesterTitle
             .removePrefix("שנה\"ל ")
             .replace("סמסטר ", "")
             .replace(Regex("""\s+"""), " ")
             .trim()
+    }
+
+    private val HEBREW_YEAR_TOKEN_REGEX = Regex("""תש([נסעפצ])["'״׳]{0,2}([א-ט])?""")
+
+    private fun replaceHebrewYearTokensWithGregorian(text: String): String {
+        return HEBREW_YEAR_TOKEN_REGEX.replace(text) { match ->
+            val tens = when (match.groupValues[1]) {
+                "נ" -> 50
+                "ס" -> 60
+                "ע" -> 70
+                "פ" -> 80
+                "צ" -> 90
+                else -> return@replace match.value
+            }
+            val ones = when (match.groupValues[2]) {
+                "" -> 0
+                "א" -> 1
+                "ב" -> 2
+                "ג" -> 3
+                "ד" -> 4
+                "ה" -> 5
+                "ו" -> 6
+                "ז" -> 7
+                "ח" -> 8
+                "ט" -> 9
+                else -> return@replace match.value
+            }
+            (5700 + tens + ones - 3760).toString()
+        }
     }
 
     fun formatShortPublishedAt(publishedAtText: String): String {

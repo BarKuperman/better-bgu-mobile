@@ -1217,9 +1217,10 @@ private fun DistributionMainBodySection(
             }
 
             !state.isLoading && (state.isUnavailable || state.distribution == null) -> {
+                val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                 UnavailableDistributionCard(
                     isExam = isExamIntent,
-                    termLabel = formatFullTermLabelHe(state.year, state.semester),
+                    termLabel = formatFullTermLabelHe(state.year, state.semester, yearFormat),
                     canStepOlder = canStepOlder,
                     onStepOlder = onStepOlder,
                     onOpenTermPicker = onOpenTermPicker,
@@ -1968,8 +1969,9 @@ private fun TermSwitcherBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f),
                 ) {
+                    val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                     Text(
-                        text = formatFullTermLabelHe(year, semester),
+                        text = formatFullTermLabelHe(year, semester, yearFormat),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -2194,11 +2196,13 @@ private fun MultiYearComparisonCard(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                                     offeredTerms.take(10).forEach { term ->
                                         val isMine = enrolledTerms.contains(term)
                                         val isActive = term == activeTerm
+                                        val termLabel = term.displayLabel(yearFormat)
                                         MultiYearFilterPill(
-                                            label = if (isMine) "${term.displayLabelHe} · שלך" else term.displayLabelHe,
+                                            label = if (isMine) "$termLabel · שלך" else termLabel,
                                             selected = isActive,
                                             useTertiaryTone = false,
                                             onClick = { onSelectTerm(term) },
@@ -2556,6 +2560,7 @@ private fun MultiYearTrendChart(
     }
     val span = (maxVal - minVal).coerceAtLeast(10f)
     val textMeasurer = rememberTextMeasurer()
+    val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
 
     fun formatMetricValue(v: Float): String = when (metric) {
         MultiYearTrendMetric.MEAN -> String.format(Locale.US, "%.1f", v)
@@ -2789,7 +2794,7 @@ private fun MultiYearTrendChart(
                         }
 
                         if (idx % labelStep == 0 || isActive || idx == points.lastIndex) {
-                            val shortTerm = term.displayLabelHe.replace(" · ", " ")
+                            val shortTerm = term.displayLabel(yearFormat).replace(" · ", " ")
                             val termLayout = textMeasurer.measure(
                                 text = shortTerm,
                                 style = axisStyle.copy(
@@ -2858,8 +2863,9 @@ private fun MultiYearBandRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                     Text(
-                        text = row.term.displayLabelHe,
+                        text = row.term.displayLabel(yearFormat),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (isSelected) {
@@ -3124,6 +3130,7 @@ private fun TermPickerContent(
     var draftYear by remember(selectedYear) { mutableIntStateOf(selectedYear) }
     var draftSemester by remember(selectedSemester) { mutableIntStateOf(selectedSemester) }
     var showOlderYears by remember { mutableStateOf(selectedYear < 2015) }
+    val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
 
     val years = remember(maxYear, showOlderYears) {
         val minY = if (showOlderYears) 1998 else 2015
@@ -3186,8 +3193,9 @@ private fun TermPickerContent(
                                             draftSemester = term.semester
                                         },
                                 ) {
+                                    val termLabel = term.displayLabel(yearFormat)
                                     Text(
-                                        text = if (isMine) "${term.displayLabelHe} · שלך" else term.displayLabelHe,
+                                        text = if (isMine) "$termLabel · שלך" else termLabel,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) {
@@ -3228,6 +3236,16 @@ private fun TermPickerContent(
                         years.forEach { y ->
                             val selected = y == draftYear
                             val heb = Bgu4uRules.formatHebrewAcademicYear(y)
+                            val primaryYear = if (yearFormat == com.betterbgu.app.core.settings.AcademicYearFormat.GREGORIAN) {
+                                y.toString()
+                            } else {
+                                heb ?: y.toString()
+                            }
+                            val secondaryYear = if (yearFormat == com.betterbgu.app.core.settings.AcademicYearFormat.GREGORIAN) {
+                                heb
+                            } else {
+                                if (heb != null) y.toString() else null
+                            }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (selected) {
@@ -3244,7 +3262,7 @@ private fun TermPickerContent(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(
-                                        text = heb ?: y.toString(),
+                                        text = primaryYear,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                         color = if (selected) {
@@ -3253,9 +3271,9 @@ private fun TermPickerContent(
                                             MaterialTheme.colorScheme.onSurface
                                         },
                                     )
-                                    if (heb != null) {
+                                    if (secondaryYear != null) {
                                         Text(
-                                            text = y.toString(),
+                                            text = secondaryYear,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (selected) {
                                                 MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
@@ -3326,7 +3344,7 @@ private fun TermPickerContent(
                         .heightIn(min = 46.dp),
                 ) {
                     Text(
-                        text = "טען התפלגות (${Bgu4uRules.formatSemesterLabelHe(draftYear, draftSemester)})",
+                        text = "טען התפלגות (${Bgu4uRules.formatSemesterLabelHe(draftYear, draftSemester, yearFormat)})",
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -3867,15 +3885,24 @@ private fun CompactStatTile(
     }
 }
 
-private fun formatFullTermLabelHe(year: Int, semester: Int): String {
-    val heb = Bgu4uRules.formatHebrewAcademicYear(year)
+private fun formatFullTermLabelHe(
+    year: Int,
+    semester: Int,
+    yearFormat: com.betterbgu.app.core.settings.AcademicYearFormat = com.betterbgu.app.core.settings.AcademicYearFormat.HEBREW,
+): String {
     val semName = when (semester) {
         1 -> "סמסטר א'"
         2 -> "סמסטר ב'"
         3 -> "קיץ"
         else -> "סמסטר $semester"
     }
-    return if (heb != null) "$heb · $semName ($year)" else "$semName ($year)"
+    return when (yearFormat) {
+        com.betterbgu.app.core.settings.AcademicYearFormat.GREGORIAN -> "$year · $semName"
+        com.betterbgu.app.core.settings.AcademicYearFormat.HEBREW -> {
+            val heb = Bgu4uRules.formatHebrewAcademicYear(year)
+            if (heb != null) "$heb · $semName ($year)" else "$semName ($year)"
+        }
+    }
 }
 
 private fun expectedKindForSelection(state: DistributionSheetUiState): DistributionKind {

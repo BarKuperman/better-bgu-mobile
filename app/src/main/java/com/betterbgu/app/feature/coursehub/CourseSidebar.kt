@@ -24,9 +24,9 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -562,12 +562,13 @@ private fun ExpandedCourseSidebarContent(
                         }
                         if (!tile.badgeText.isNullOrBlank()) {
                             Surface(
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(999.dp),
                                 color = if (tile.isUrgentBadge) {
                                     MaterialTheme.colorScheme.errorContainer
                                 } else {
                                     MaterialTheme.colorScheme.primaryContainer
                                 },
+                                modifier = Modifier.widthIn(max = 96.dp),
                             ) {
                                 Text(
                                     text = tile.badgeText,
@@ -578,6 +579,9 @@ private fun ExpandedCourseSidebarContent(
                                     } else {
                                         MaterialTheme.colorScheme.onPrimaryContainer
                                     },
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                 )
                             }

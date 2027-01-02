@@ -117,6 +117,7 @@ import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.GezerIcons
 import com.betterbgu.app.ui.theme.InlineFormError
+import com.betterbgu.app.ui.theme.LocalAcademicYearFormat
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.StudyCardShape
@@ -613,6 +614,7 @@ private fun ExamsRtlTabListContent(
     onAddSingleToCalendar: (ExamCardModel) -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val yearFormat = LocalAcademicYearFormat.current
     val horizontalPadding = if (gridColumns > 1) 24.dp else 16.dp
     val activeListState = if (uiState.selectedTab == ExamsTab.UPCOMING) upcomingListState else gezerListState
 
@@ -832,7 +834,7 @@ private fun ExamsRtlTabListContent(
                         if (uiState.selectedSemesterTitle == null) {
                             item(key = "sem_hdr_${sectionIndex}_$semesterTitle") {
                                 BidiText(
-                                    text = semesterTitle,
+                                    text = GezerExamRules.formatSemesterTitle(semesterTitle, yearFormat),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
@@ -935,6 +937,7 @@ private fun SemesterFilterBar(
     selectedSemesterTitle: String?,
     onSelectSemester: (String?) -> Unit,
 ) {
+    val yearFormat = LocalAcademicYearFormat.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -944,7 +947,7 @@ private fun SemesterFilterBar(
     ) {
         for (semester in semesterTitles) {
             GezerPillChip(
-                label = GezerExamRules.formatShortSemesterChip(semester),
+                label = GezerExamRules.formatShortSemesterChip(semester, yearFormat),
                 selected = selectedSemesterTitle == semester,
                 onClick = { onSelectSemester(semester) },
             )
@@ -1298,6 +1301,8 @@ private fun SemesterSummaryHeroCard(
     summary: SemesterGradeSummary,
     compactHorizontal: Boolean,
 ) {
+    val yearFormat = LocalAcademicYearFormat.current
+    val formattedSemesterTitle = GezerExamRules.formatSemesterTitle(summary.semesterTitle, yearFormat)
     val tone90 = rememberGradeToneColors(95.0)
     val tone80 = rememberGradeToneColors(85.0)
     val toneBelow = GradeToneColors(
@@ -1324,14 +1329,14 @@ private fun SemesterSummaryHeroCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     BidiText(
-                        text = summary.semesterTitle,
+                        text = formattedSemesterTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
+                        text = GezerExamRules.formatSummarySubtitleHe(summary),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -1366,7 +1371,7 @@ private fun SemesterSummaryHeroCard(
                     }
                 }
 
-                summary.unweightedAverage?.let { avg ->
+                summary.displayAverage?.let { avg ->
                     VerticalDivider(
                         thickness = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -1374,7 +1379,7 @@ private fun SemesterSummaryHeroCard(
                     )
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
-                            text = String.format(Locale.US, "%.1f", avg),
+                            text = String.format(Locale.US, if (summary.isWeighted) "%.2f" else "%.1f", avg),
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -1399,22 +1404,22 @@ private fun SemesterSummaryHeroCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         BidiText(
-                            text = summary.semesterTitle,
+                            text = formattedSemesterTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
+                            text = GezerExamRules.formatSummarySubtitleHe(summary),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    summary.unweightedAverage?.let { avg ->
+                    summary.displayAverage?.let { avg ->
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = String.format(Locale.US, "%.1f", avg),
+                                text = String.format(Locale.US, if (summary.isWeighted) "%.2f" else "%.1f", avg),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -1553,14 +1558,25 @@ private fun CourseGradeCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                BidiText(
-                    text = model.courseName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    BidiText(
+                        text = model.courseName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    model.credits?.takeIf { it > 0.0 }?.let { cr ->
+                        Text(
+                            text = "${GezerExamRules.formatCredits(cr)} נק\"ז",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (!model.headlineGradeText.isNullOrBlank()) {
                     Column(
                         horizontalAlignment = Alignment.End,

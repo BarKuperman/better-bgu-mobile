@@ -3,6 +3,7 @@ package com.betterbgu.app.feature.settings
 import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.notifications.BackgroundSyncScheduleRules
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.core.settings.ThemeMode
 import com.betterbgu.app.core.storage.formatStorageBytes
@@ -127,6 +128,7 @@ object SettingsRules {
                 add(modeLabel)
                 add(colorLabel)
                 if (settings.amoledDark) add("AMOLED")
+                if (settings.academicYearFormat == AcademicYearFormat.GREGORIAN) add("2025")
             }.joinToString(" · ")
         }
 

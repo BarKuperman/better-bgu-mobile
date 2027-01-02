@@ -43,6 +43,7 @@ internal data class AppContainerConfig(
     val mobileWafCooldownMs: Long = MoodleMobileClient.DEFAULT_WAF_COOLDOWN_MS,
     val mobileClockMs: () -> Long = System::currentTimeMillis,
     val appUpdates: AppUpdateManager? = null,
+    val databaseHealthCheck: (suspend () -> Result<Unit>)? = null,
 )
 
 class AppContainer internal constructor(
@@ -81,8 +82,27 @@ class AppContainer internal constructor(
         MoodleHttpClient.create(cookieJar)
     }
 
-    val database: AppDatabase by lazy {
+    private val databaseLazy = lazy {
         config.database ?: AppDatabase.build(appContext)
+    }
+
+    val database: AppDatabase
+        get() = databaseLazy.value
+
+    suspend fun checkDatabaseHealth(): Result<Unit> {
+        config.databaseHealthCheck?.let { return it() }
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            com.betterbgu.app.core.error.runCatchingCancellable {
+                AppDatabase.verifyReadable(database)
+            }
+        }
+    }
+
+    internal fun closeForDatabaseReset() {
+        runCatching { applicationScope.cancel() }
+        if (databaseLazy.isInitialized()) {
+            runCatching { databaseLazy.value.close() }
+        }
     }
 
     val apiErrorLogger: RoomApiErrorLogger by lazy {
@@ -523,7 +543,7 @@ class AppContainer internal constructor(
             mobittiHttpClient.connectionPool.evictAll()
         }
         runCatching {
-            config.database?.close() ?: database.close()
+            config.database?.close() ?: if (databaseLazy.isInitialized()) databaseLazy.value.close() else Unit
         }
     }
 }

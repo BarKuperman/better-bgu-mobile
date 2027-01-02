@@ -7,6 +7,7 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.core.network.bgu4u.ParsedPage22ExamRow
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -26,6 +27,42 @@ class Bgu4uRulesTest {
         assertEquals("תשפ\"ו · א'", Bgu4uRules.formatSemesterLabelHe(2026, 1))
         assertEquals("תשפ\"ו · ב'", Bgu4uRules.formatSemesterLabelHe(2026, 2))
         assertEquals("תשפ\"ז · קיץ", Bgu4uRules.formatSemesterLabelHe(2027, 3))
+        assertEquals("2025 · א'", Bgu4uRules.formatSemesterLabelHe(2025, 1, AcademicYearFormat.GREGORIAN))
+        assertEquals("2026 · ב'", Bgu4uRules.formatSemesterLabelHe(2026, 2, AcademicYearFormat.GREGORIAN))
+        assertEquals("פטורים", Bgu4uRules.formatSemesterLabelHe(0, 0, AcademicYearFormat.GREGORIAN))
+        assertEquals("2022–2026", Bgu4uRules.formatAcademicYearRange(2022, 2026, AcademicYearFormat.GREGORIAN))
+        assertEquals("תשפ\"ב–תשפ\"ו", Bgu4uRules.formatAcademicYearRange(2022, 2026, AcademicYearFormat.HEBREW))
+    }
+
+    @Test
+    fun resolveCreditsForGezerCourse_prefersExactSemesterAndFallsBackToLatestCourseRecord() {
+        val older = sampleRecord("202.1.2011", 80, 4.0, Bgu4uGradeStatus.GRADED).copy(year = 2025, semester = 1)
+        val exact = sampleRecord("202.1.2011", 92, 4.5, Bgu4uGradeStatus.GRADED).copy(year = 2026, semester = 2)
+        val zeroCredit = sampleRecord("202.1.0001", null, 0.0, Bgu4uGradeStatus.PASS).copy(year = 2026, semester = 2)
+        val records = listOf(older, exact, zeroCredit)
+
+        // Exact semester match wins
+        assertEquals(
+            4.5,
+            Bgu4uRules.resolveCreditsForGezerCourse("20212011", "שנה\"ל תשפ''ו סמסטר ב'", records)!!,
+            0.001,
+        )
+        // Missing semester falls back to most recent record with positive credits
+        assertEquals(
+            4.5,
+            Bgu4uRules.resolveCreditsForGezerCourse("20212011", "שנה\"ל תשפ''ז סמסטר א'", records)!!,
+            0.001,
+        )
+        // Exact 0-credit match is returned as 0.0 (not null)
+        assertEquals(
+            0.0,
+            Bgu4uRules.resolveCreditsForGezerCourse("20210001", "שנה\"ל תשפ''ו סמסטר ב'", records)!!,
+            0.001,
+        )
+        // Unknown course returns null
+        assertNull(
+            Bgu4uRules.resolveCreditsForGezerCourse("99999999", "שנה\"ל תשפ''ו סמסטר ב'", records),
+        )
     }
 
     @Test

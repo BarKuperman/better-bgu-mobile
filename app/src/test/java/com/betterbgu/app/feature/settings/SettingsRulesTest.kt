@@ -1,6 +1,7 @@
 package com.betterbgu.app.feature.settings
 
 import com.betterbgu.app.core.network.CourseClassification
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import com.betterbgu.app.core.settings.AppAccentColor
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.core.settings.ThemeMode
@@ -157,5 +158,26 @@ class SettingsRulesTest {
         assertEquals(0.6f, breakdown.videoFraction, 0.001f)
         assertEquals(0.3f, breakdown.fileFraction, 0.001f)
         assertEquals(0.1f, breakdown.cacheFraction, 0.001f)
+    }
+
+    @Test
+    fun `categorySummary includes 2025 in Appearance when Gregorian academic year format is selected`() {
+        val gregorian = AppSettings(
+            themeMode = ThemeMode.LIGHT,
+            accentColor = AppAccentColor.BLUE,
+            academicYearFormat = AcademicYearFormat.GREGORIAN,
+        )
+        assertEquals(
+            "Light · Blue · 2025",
+            SettingsRules.categorySummary(
+                category = SettingsCategory.APPEARANCE,
+                settings = gregorian,
+                username = "kuperman",
+                hasGezerId = false,
+                totalOfflineBytes = 0L,
+                totalCacheBytes = 0L,
+                supportsDynamicColor = true,
+            ),
+        )
     }
 }
