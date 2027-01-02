@@ -7,6 +7,7 @@ import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.error.AppError
 import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.mobitti.MobittiRepository
 import com.betterbgu.app.core.network.CourseClassification
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,6 +40,7 @@ data class CoursesUiState(
 class CoursesViewModel(
     private val repository: MoodleRepository,
     private val settingsRepository: SettingsRepository,
+    private val mobittiRepository: MobittiRepository? = null,
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(CourseClassification.FAVOURITES)
@@ -63,8 +66,9 @@ class CoursesViewModel(
     private val unreadUpdatesFlow = combine(
         repository.observeTotalUnreadAnnouncements(),
         repository.observeUnreadWatchedForumCount(),
-    ) { annUnread, forumUnread ->
-        annUnread + forumUnread
+        mobittiRepository?.observeUnreadPrivateMessagesCount() ?: flowOf(0),
+    ) { annUnread, forumUnread, bguInboxUnread ->
+        annUnread + forumUnread + bguInboxUnread
     }
 
     private val metaFlow = combine(
@@ -232,10 +236,11 @@ class CoursesViewModel(
     class Factory(
         private val repository: MoodleRepository,
         private val settingsRepository: SettingsRepository,
+        private val mobittiRepository: MobittiRepository? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return CoursesViewModel(repository, settingsRepository) as T
+            return CoursesViewModel(repository, settingsRepository, mobittiRepository) as T
         }
     }
 }

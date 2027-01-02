@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -66,24 +67,27 @@ fun AllAnnouncementsScreen(
     onNavigateBack: () -> Unit,
     onOpenAnnouncement: (Long) -> Unit,
     onOpenForumDiscussion: (Long) -> Unit,
+    onOpenBguInboxMessage: (String) -> Unit,
     announcementDetailPane: (@Composable (Long) -> Unit)? = null,
     forumDiscussionDetailPane: (@Composable (Long) -> Unit)? = null,
+    bguInboxDetailPane: (@Composable (String) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val layoutInfo = LocalWindowLayoutInfo.current
     val snackbarHostState = remember { SnackbarHostState() }
     val useTwoPane = layoutInfo.useTwoPane &&
         AdaptiveLayoutRules.canFitTwoPanes(layoutInfo.widthDp) &&
-        (announcementDetailPane != null || forumDiscussionDetailPane != null)
+        (announcementDetailPane != null || forumDiscussionDetailPane != null || bguInboxDetailPane != null)
     var selectedAnnouncementId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedForumDiscussionId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedBguMessageId by rememberSaveable { mutableStateOf<String?>(null) }
 
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
-    val activeTabUnread = if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {
-        uiState.totalUnreadCount
-    } else {
-        uiState.unreadWatchedForumsCount
+    val activeTabUnread = when (uiState.selectedTab) {
+        NotificationsHubTab.ANNOUNCEMENTS -> uiState.totalUnreadCount
+        NotificationsHubTab.WATCHED_FORUMS -> uiState.unreadWatchedForumsCount
+        NotificationsHubTab.BGU_INBOX -> uiState.unreadBguInboxCount
     }
 
     Scaffold(
@@ -135,6 +139,12 @@ fun AllAnnouncementsScreen(
                         } else {
                             "Watched Forums"
                         }
+                        val bguInboxLabel = if (uiState.unreadBguInboxCount > 0) {
+                            val badge = if (uiState.unreadBguInboxCount > 99) "99+" else uiState.unreadBguInboxCount.toString()
+                            "BGU Inbox ($badge)"
+                        } else {
+                            "BGU Inbox"
+                        }
                         com.betterbgu.app.ui.theme.StudyTab(
                             label = annLabel,
                             selected = uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS,
@@ -144,6 +154,11 @@ fun AllAnnouncementsScreen(
                             label = forumLabel,
                             selected = uiState.selectedTab == NotificationsHubTab.WATCHED_FORUMS,
                             onClick = { viewModel.selectTab(NotificationsHubTab.WATCHED_FORUMS) },
+                        )
+                        com.betterbgu.app.ui.theme.StudyTab(
+                            label = bguInboxLabel,
+                            selected = uiState.selectedTab == NotificationsHubTab.BGU_INBOX,
+                            onClick = { viewModel.selectTab(NotificationsHubTab.BGU_INBOX) },
                         )
                     }
                 }
@@ -165,7 +180,11 @@ fun AllAnnouncementsScreen(
                         item(key = "all_ann_error") {
                             AppErrorBanner(
                                 message = uiState.errorMessage.orEmpty(),
-                                tone = if (uiState.announcements.isNotEmpty() || uiState.watchedForumItems.isNotEmpty()) {
+                                tone = if (
+                                    uiState.announcements.isNotEmpty() ||
+                                    uiState.watchedForumItems.isNotEmpty() ||
+                                    uiState.bguInboxMessages.isNotEmpty()
+                                ) {
                                     com.betterbgu.app.core.error.AppErrorTone.WARNING
                                 } else {
                                     com.betterbgu.app.core.error.AppErrorTone.ERROR
@@ -190,10 +209,10 @@ fun AllAnnouncementsScreen(
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                                 placeholder = {
                                     Text(
-                                        text = if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {
-                                            "Search announcements..."
-                                        } else {
-                                            "Search watched forums..."
+                                        text = when (uiState.selectedTab) {
+                                            NotificationsHubTab.ANNOUNCEMENTS -> "Search announcements..."
+                                            NotificationsHubTab.WATCHED_FORUMS -> "Search watched forums..."
+                                            NotificationsHubTab.BGU_INBOX -> "Search BGU Inbox..."
                                         },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -237,118 +256,201 @@ fun AllAnnouncementsScreen(
                                         },
                                     )
                                 }
+                            } else if (uiState.selectedTab == NotificationsHubTab.BGU_INBOX) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = !uiState.bguInboxUnreadOnly,
+                                        onClick = { viewModel.setBguInboxUnreadOnly(false) },
+                                        label = { Text("All messages") },
+                                    )
+                                    FilterChip(
+                                        selected = uiState.bguInboxUnreadOnly,
+                                        onClick = { viewModel.setBguInboxUnreadOnly(true) },
+                                        label = {
+                                            Text(
+                                                if (uiState.unreadBguInboxCount > 0) "Unread (${uiState.unreadBguInboxCount})" else "Unread",
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
 
-                    if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {
-                        if (!uiState.isInitialLoading && uiState.announcements.isEmpty() && !uiState.isRefreshing) {
-                            item(key = "all_ann_empty") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 32.dp, vertical = 56.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    when (uiState.selectedTab) {
+                        NotificationsHubTab.ANNOUNCEMENTS -> {
+                            if (!uiState.isInitialLoading && uiState.announcements.isEmpty() && !uiState.isRefreshing) {
+                                item(key = "all_ann_empty") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 32.dp, vertical = 56.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.NotificationsNone,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(48.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = when (uiState.selectedFilter) {
-                                                AllAnnouncementsFilter.UNREAD -> "You're all caught up!"
-                                                AllAnnouncementsFilter.STARRED -> "No announcements in starred courses"
-                                                AllAnnouncementsFilter.ALL -> "No course announcements yet"
-                                            },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = "Pull down to check all courses on BGU Moodle.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.NotificationsNone,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(48.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = when (uiState.selectedFilter) {
+                                                    AllAnnouncementsFilter.UNREAD -> "You're all caught up!"
+                                                    AllAnnouncementsFilter.STARRED -> "No announcements in starred courses"
+                                                    AllAnnouncementsFilter.ALL -> "No course announcements yet"
+                                                },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = "Pull down to check all courses on BGU Moodle.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                        } else {
-                            items(
-                                items = uiState.announcements,
-                                key = { "ann_${it.discussionId}" },
-                            ) { item ->
-                                AnnouncementCard(
-                                    announcement = item,
-                                    showCourseBadge = true,
-                                    onClick = {
-                                        if (useTwoPane && announcementDetailPane != null) {
-                                            selectedAnnouncementId = item.discussionId
-                                        } else {
-                                            onOpenAnnouncement(item.discussionId)
-                                        }
-                                    },
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    isSelected = useTwoPane && selectedAnnouncementId == item.discussionId,
-                                )
+                            } else {
+                                items(
+                                    items = uiState.announcements,
+                                    key = { "ann_${it.discussionId}" },
+                                ) { item ->
+                                    AnnouncementCard(
+                                        announcement = item,
+                                        showCourseBadge = true,
+                                        onClick = {
+                                            if (useTwoPane && announcementDetailPane != null) {
+                                                selectedAnnouncementId = item.discussionId
+                                            } else {
+                                                onOpenAnnouncement(item.discussionId)
+                                            }
+                                        },
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        isSelected = useTwoPane && selectedAnnouncementId == item.discussionId,
+                                    )
+                                }
                             }
                         }
-                    } else {
-                        if (!uiState.isInitialLoading && uiState.watchedForumItems.isEmpty() && !uiState.isRefreshing) {
-                            item(key = "watched_forums_empty") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 32.dp, vertical = 56.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+
+                        NotificationsHubTab.WATCHED_FORUMS -> {
+                            if (!uiState.isInitialLoading && uiState.watchedForumItems.isEmpty() && !uiState.isRefreshing) {
+                                item(key = "watched_forums_empty") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 32.dp, vertical = 56.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Forum,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(48.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = "No watched forums or threads yet",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                        )
-                                        Text(
-                                            text = "Tap the bell icon on any course forum or discussion thread to track new topics and replies here.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Forum,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(48.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = "No watched forums or threads yet",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                            Text(
+                                                text = "Tap the bell icon on any course forum or discussion thread to track new topics and replies here.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        }
                                     }
                                 }
+                            } else {
+                                items(
+                                    items = uiState.watchedForumItems,
+                                    key = { "watched_disc_${it.discussionId}" },
+                                ) { item ->
+                                    ForumDiscussionCard(
+                                        discussion = item,
+                                        showCourseAndForumBadges = true,
+                                        onClick = {
+                                            if (useTwoPane && forumDiscussionDetailPane != null) {
+                                                selectedForumDiscussionId = item.discussionId
+                                            } else {
+                                                onOpenForumDiscussion(item.discussionId)
+                                            }
+                                        },
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        isSelected = useTwoPane && selectedForumDiscussionId == item.discussionId,
+                                    )
+                                }
                             }
-                        } else {
-                            items(
-                                items = uiState.watchedForumItems,
-                                key = { "watched_disc_${it.discussionId}" },
-                            ) { item ->
-                                ForumDiscussionCard(
-                                    discussion = item,
-                                    showCourseAndForumBadges = true,
-                                    onClick = {
-                                        if (useTwoPane && forumDiscussionDetailPane != null) {
-                                            selectedForumDiscussionId = item.discussionId
-                                        } else {
-                                            onOpenForumDiscussion(item.discussionId)
+                        }
+
+                        NotificationsHubTab.BGU_INBOX -> {
+                            if (!uiState.isInitialLoading && uiState.bguInboxMessages.isEmpty() && !uiState.isRefreshing) {
+                                item(key = "bgu_inbox_empty") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 32.dp, vertical = 56.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.MailOutline,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(48.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = if (uiState.bguInboxUnreadOnly) {
+                                                    "You're all caught up!"
+                                                } else {
+                                                    "No private BGU messages yet"
+                                                },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                            Text(
+                                                text = "Pull down to check your personal inbox on MyBGU.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    isSelected = useTwoPane && selectedForumDiscussionId == item.discussionId,
-                                )
+                                    }
+                                }
+                            } else {
+                                items(
+                                    items = uiState.bguInboxMessages,
+                                    key = { "bgu_msg_${it.messageId}" },
+                                ) { item ->
+                                    BguInboxMessageCard(
+                                        message = item,
+                                        onClick = {
+                                            if (useTwoPane && bguInboxDetailPane != null) {
+                                                selectedBguMessageId = item.messageId
+                                            } else {
+                                                onOpenBguInboxMessage(item.messageId)
+                                            }
+                                        },
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        isSelected = useTwoPane && selectedBguMessageId == item.messageId,
+                                    )
+                                }
                             }
                         }
                     }
@@ -365,31 +467,48 @@ fun AllAnnouncementsScreen(
                     .consumeWindowInsets(innerPadding),
                 listPane = listContent,
                 detailPane = {
-                    val detailKey = uiState.selectedTab to if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {
-                        selectedAnnouncementId
-                    } else {
-                        selectedForumDiscussionId
+                    val detailKey: Pair<NotificationsHubTab, Any?> = when (uiState.selectedTab) {
+                        NotificationsHubTab.ANNOUNCEMENTS -> NotificationsHubTab.ANNOUNCEMENTS to selectedAnnouncementId
+                        NotificationsHubTab.WATCHED_FORUMS -> NotificationsHubTab.WATCHED_FORUMS to selectedForumDiscussionId
+                        NotificationsHubTab.BGU_INBOX -> NotificationsHubTab.BGU_INBOX to selectedBguMessageId
                     }
                     AnimatedDetailPane(targetKey = detailKey) { (tab, activeId) ->
-                        if (tab == NotificationsHubTab.ANNOUNCEMENTS) {
-                            if (activeId != null && announcementDetailPane != null) {
-                                announcementDetailPane(activeId)
-                            } else {
-                                DetailEmptyPlaceholder(
-                                    icon = Icons.Outlined.NotificationsNone,
-                                    title = "Select an announcement",
-                                    subtitle = "Choose an announcement from the list to read its full message and attachments.",
-                                )
+                        when (tab) {
+                            NotificationsHubTab.ANNOUNCEMENTS -> {
+                                val annId = activeId as? Long
+                                if (annId != null && announcementDetailPane != null) {
+                                    announcementDetailPane(annId)
+                                } else {
+                                    DetailEmptyPlaceholder(
+                                        icon = Icons.Outlined.NotificationsNone,
+                                        title = "Select an announcement",
+                                        subtitle = "Choose an announcement from the list to read its full message and attachments.",
+                                    )
+                                }
                             }
-                        } else {
-                            if (activeId != null && forumDiscussionDetailPane != null) {
-                                forumDiscussionDetailPane(activeId)
-                            } else {
-                                DetailEmptyPlaceholder(
-                                    icon = Icons.Outlined.Forum,
-                                    title = "Select a discussion",
-                                    subtitle = "Choose a watched forum thread from the list to read posts and replies.",
-                                )
+                            NotificationsHubTab.WATCHED_FORUMS -> {
+                                val forumId = activeId as? Long
+                                if (forumId != null && forumDiscussionDetailPane != null) {
+                                    forumDiscussionDetailPane(forumId)
+                                } else {
+                                    DetailEmptyPlaceholder(
+                                        icon = Icons.Outlined.Forum,
+                                        title = "Select a discussion",
+                                        subtitle = "Choose a watched forum thread from the list to read posts and replies.",
+                                    )
+                                }
+                            }
+                            NotificationsHubTab.BGU_INBOX -> {
+                                val msgId = activeId as? String
+                                if (msgId != null && bguInboxDetailPane != null) {
+                                    bguInboxDetailPane(msgId)
+                                } else {
+                                    DetailEmptyPlaceholder(
+                                        icon = Icons.Outlined.MailOutline,
+                                        title = "Select a message",
+                                        subtitle = "Choose a personal message from BGU Inbox to read its full content.",
+                                    )
+                                }
                             }
                         }
                     }

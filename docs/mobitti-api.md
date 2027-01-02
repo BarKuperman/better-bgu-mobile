@@ -391,11 +391,10 @@ Identified in the app binary for future expansion (not all live-verified):
 5. **Diagnostics & PII redaction:** Never log `appRequest`, `<pass>`, `token`, `studentId`, or `queryUrl` to Logcat; extend `LogRedactor` to scrub Mobitti `token=`, `appRequest=`, `<pass>...</pass>`, and `studentId` patterns from any error logs.
 6. **Coexistence with official MyBGU:** Both apps coexist cleanly — if Mobitti invalidates an older token when the other app logs in, the next request transparently refreshes via `req=203`.
 
-### 4.3 Background Sync & Local Notifications (`WorkManager`)
-- Official MyBGU pushes rely on Mobitti's private Firebase project (`mobitti-bgu`), which third-party clients cannot join.
-- Integrate periodic Mobitti polling into Better BGU Mobile's existing `WorkManager` notification pipeline (respecting `NetworkType.CONNECTED`, **Quiet Hours 00:00–06:00**, and user notification toggles in `Settings → Notifications & Alerts`):
-  - **Exam schedule / room changes:** Notify when an upcoming exam's `room.trim()` transitions from unassigned (`"טרם נקבע מקום"` / blank) to an assigned room, or when `building` / `room` / `startTime` changes.
-  - **New private announcements:** Notify for unseen `messageId` items from `getClientMessages(onlyInFeed=false)` after initial baseline seeding (never spam on first sync!).
+### 4.3 Local Read State, UI Integration & Background Policy
+- **Exams (`ExamsScreen` → Upcoming tab):** `MobittiExamMatchRules` merges Mobitti exam hours, buildings, rooms, and campuses onto Gezer `exam_records` (and shows Mobitti upcoming exams standalone even before a Gezer Israeli ID is entered, keeping the ID gate solely on the **Gezer** grades/scans tab).
+- **Private Announcements (`AllAnnouncementsScreen` → `BGU Inbox` tab):** Fetches strictly `getClientMessages(moduleId=646, onlyInFeed=false)` into Room (`mobitti_messages`), unified under the Notifications unread badge. Read state is strictly **local-only** in Room (never mutates remote Mobitti state via `markUserMessageAsRead` or `deleteUserMessage`).
+- **Background sync:** Not scheduled for Mobitti currently; sync runs on-demand when opening/refreshing `Exams` or `BGU Inbox`. If background polling is added in the future, note that official MyBGU pushes rely on Mobitti's private Firebase project (`mobitti-bgu`), so third-party apps must poll via `WorkManager` respecting Quiet Hours (`00:00–06:00`) and the `ret_code=13` pause guard.
 
 ### 4.4 Calendar Export Upgrade
 - Upgrade `CalendarExportHelper` / `IcsCalendarBuilder.buildExamEventSpec` to build **timed** `.ics` `VEVENT`s and native `CalendarContract` intents whenever Mobitti provides `startTime` (defaulting duration when `endTime == null`, e.g. 3 hours, with `LOCATION` populated from `campus` / `building` / `room` when assigned), falling back cleanly to all-day events when only a Gezer date is available — never relying on Mobitti's custom `MobittiCalendar://` scheme.
