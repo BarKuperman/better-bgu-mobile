@@ -50,6 +50,7 @@ object MobittiConstants {
     const val APP_BUILD_NUMBER = "41"
     const val UNASSIGNED_ROOM_MARKER = "טרם נקבע מקום"
     const val ERROR_SESSION_EXPIRED = "er1004"
+    val SESSION_EXPIRED_ERROR_CODES = setOf("1008", "er1008", "1022", "er1022", "er1004", "350")
     const val RET_CODE_SUCCESS = 0
     const val RET_CODE_INVALID_CREDENTIALS = 13
     const val RET_CODE_INVALID_CLUB = 212
@@ -475,6 +476,26 @@ object MobittiParsers {
         }
     }
 
+    fun checkEnvelopeStatus(body: String) {
+        parseEnvelopeAndCheckStatus(body)
+    }
+
+    fun isSessionExpiredStatus(
+        errorCode: String,
+        errorMessage: String = "",
+        developerMessage: String = "",
+    ): Boolean {
+        val code = errorCode.trim().lowercase(Locale.ROOT)
+        if (code in MobittiConstants.SESSION_EXPIRED_ERROR_CODES) return true
+        val combined = "$errorMessage $developerMessage".lowercase(Locale.ROOT)
+        return combined.contains("session expired") ||
+            combined.contains("expired session") ||
+            combined.contains("token expired") ||
+            combined.contains("invalid token") ||
+            combined.contains("not logged in") ||
+            combined.contains("פג תוקף")
+    }
+
     private fun parseEnvelopeAndCheckStatus(body: String): JsonObject {
         val trimmed = body.trim()
         if (trimmed.isEmpty()) {
@@ -487,10 +508,10 @@ object MobittiParsers {
 
         val statusObj = root["status"] as? JsonObject
         val errorCode = statusObj?.optString("errorCode").orEmpty().trim()
-        if (errorCode.isNotEmpty()) {
-            val errorMsg = statusObj?.optString("errorMessage").orEmpty().trim()
-            val devMsg = statusObj?.optString("developerErrorMessage").orEmpty().trim()
-            if (errorCode.equals(MobittiConstants.ERROR_SESSION_EXPIRED, ignoreCase = true)) {
+        val errorMsg = statusObj?.optString("errorMessage").orEmpty().trim()
+        val devMsg = statusObj?.optString("developerErrorMessage").orEmpty().trim()
+        if (errorCode.isNotEmpty() || isSessionExpiredStatus("", errorMsg, devMsg)) {
+            if (isSessionExpiredStatus(errorCode, errorMsg, devMsg)) {
                 throw MobittiAuthException(
                     message = errorMsg.ifBlank { "MyBGU session expired." },
                     isSessionExpired = true,

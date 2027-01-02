@@ -242,6 +242,70 @@ class MobittiClientTest {
     }
 
     @Test
+    fun fetchPrivateMessages_reloginsTransparentlyOnErrorCode1008SessionExpired() = runBlocking {
+        val loginCalls = AtomicInteger(0)
+        val messageCalls = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body.readUtf8()
+                return when (request.path) {
+                    "/servlet/RashimAppSrv" -> {
+                        val n = loginCalls.incrementAndGet()
+                        MockResponse().setResponseCode(200).setBody(
+                            """
+                            <?xml version="1.0" encoding="utf-8" ?>
+                            <app>
+                              <result><ret_code>0</ret_code><text></text></result>
+                              <data><id>tok-fresh-$n</id><club_id>256</club_id></data>
+                            </app>
+                            """.trimIndent(),
+                        )
+                    }
+                    "/servlet/MobittiController/1.0/mobitti/getClientMessages" -> {
+                        val callNum = messageCalls.incrementAndGet()
+                        if (callNum == 1) {
+                            MockResponse().setResponseCode(200).setBody(
+                                """{"status":{"errorCode":"1008","errorMessage":"Session Expired","developerErrorMessage":""},"data":null}""",
+                            )
+                        } else {
+                            assertTrue(body.contains("token=tok-fresh-1"))
+                            MockResponse().setResponseCode(200).setBody(
+                                """
+                                {
+                                  "status": { "errorCode": "", "errorMessage": "" },
+                                  "data": [
+                                    { "messageId": "m99", "sender": "מדור בחינות", "title": "הודעה לאחר התחברות מחדש", "time": "2027-01-02 02:50", "fields": [] }
+                                  ],
+                                  "offset": { "endOfSearch": true, "currentOffset": 1 }
+                                }
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val creds = InMemoryCredentialProvider(
+            initialCredentials = StoredCredentials("alice", "secret"),
+            initialMobittiToken = "expired-15min-token",
+        )
+        val client = MobittiClient(
+            httpClient = MobittiClient.createHttpClient(),
+            credentialProvider = creds,
+            baseUrl = server.url("/").toString(),
+        )
+
+        val messages = client.fetchAllPrivateMessages()
+        assertEquals(1, loginCalls.get())
+        assertEquals(2, messageCalls.get())
+        assertEquals(listOf("m99"), messages.map { it.messageId })
+        assertEquals("tok-fresh-1", creds.getMobittiToken())
+    }
+
+    @Test
     fun loginRetCode13_pausesMobittiAuthAndBlocksFurtherNetworkRetriesUntilCredentialsUpdated() = runBlocking {
         val loginCalls = AtomicInteger(0)
 

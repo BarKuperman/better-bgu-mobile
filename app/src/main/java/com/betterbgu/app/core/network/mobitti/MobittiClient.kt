@@ -364,16 +364,25 @@ class MobittiClient(
             endpointLabel = "mobitti$path",
         )
 
-        // Probe status early so er1004 triggers the single-flight relogin path.
-        if (responseText.contains(MobittiConstants.ERROR_SESSION_EXPIRED, ignoreCase = true)) {
-            // Confirm via parser without trusting a substring match alone.
-            runCatching {
-                MobittiParsers.parseExamsListResponse(responseText)
-            }.onFailure { err ->
-                if (err is MobittiAuthException && err.isSessionExpired) {
-                    throw err
-                }
-            }
+        // Validate JSON status envelope directly so every session-expired code/message
+        // (1008 / "Session Expired", 1022, er1004, 350) triggers single-flight relogin,
+        // and any other API error is logged to ApiErrorLogger.
+        try {
+            MobittiParsers.checkEnvelopeStatus(responseText)
+        } catch (apiErr: MobittiApiException) {
+            logError(
+                endpoint = "mobitti$path",
+                message = buildString {
+                    append(apiErr.message)
+                    if (apiErr.developerMessage.isNotBlank()) {
+                        append(" | ")
+                        append(apiErr.developerMessage)
+                    }
+                },
+                httpStatus = apiErr.httpCode.takeIf { it > 0 },
+                errorCode = apiErr.errorCode.takeIf { it.isNotBlank() },
+            )
+            throw apiErr
         }
 
         return responseText
