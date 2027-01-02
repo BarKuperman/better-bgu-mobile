@@ -208,6 +208,7 @@ Downloading a scanned exam notebook (`קובץ המחברת`) is a verified 2-st
 - **Navigation (Phase 1 — Option A):** 4-tab root shell `Courses · Deadlines · Exams · Saved`, moving `Settings` to a top-bar gear icon (keeping `SettingsScreen` as a standalone route so a future migration to a `More` / BGU hub tab is effortless).
 - **Offline Cache:** Room `exam_records` table with explicit migration (`MIGRATION_10_11`), `isInitialLoading = true` zero-flash contract, and full wipe on sign-out.
 - **Selective Calendar Export:** Extend `IcsCalendarBuilder` / `CalendarExportHelper` with RFC 5545 all-day events (`VALUE=DATE`) and a multi-select moed-type picker (`מועד א'`, `מועד ב'`, `מיוחד`, `בוחן 1`, `בוחן 2`, etc.), automatically excluding past dates, `טרם שובצה`, and `עבודה`.
+- **Per-Course Integration (`CourseHub` + `Grades & Exams`):** `CourseExamMatchRules` links Moodle courses to Gezer exam rows, Mobitti hours/rooms, and BGU4U fallback grades/distributions via 8-digit digit-containment matching, retake semester scoping, and safe normalized title fallback. `ExamSyncCoordinator` shares a single-flight 5-min Gezer/Mobitti and 15-min BGU4U staleness TTL across `ExamsScreen`, `CourseHub`, and `Grades & Exams`.
 
 ## Notification scope
 
