@@ -7,7 +7,6 @@ import com.betterbgu.app.core.bgu4u.Bgu4uRepository
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterKey
 import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.core.bgu4u.BguCampusCatalog
-import com.betterbgu.app.core.bgu4u.BguCatalogDepartmentOption
 import com.betterbgu.app.core.bgu4u.BguCatalogSearchHit
 import com.betterbgu.app.core.bgu4u.BguCourseCatalogRepository
 import com.betterbgu.app.core.bgu4u.BguCourseCatalogRules
@@ -56,8 +55,6 @@ data class WhatIfCatalogPickerState(
     val catalogCourseCount: Int = 0,
     val catalogYearRange: String? = null,
     val query: String = "",
-    val selectedDepartmentCode: String? = null,
-    val topDepartments: List<BguCatalogDepartmentOption> = emptyList(),
     val results: List<BguCatalogSearchHit> = emptyList(),
     val errorMessage: String? = null,
 )
@@ -114,7 +111,6 @@ private data class WhatIfCatalogLocalState(
     val catalog: BguCampusCatalog? = null,
     val isLoading: Boolean = false,
     val query: String = "",
-    val selectedDepartmentCode: String? = null,
     val errorMessage: String? = null,
 )
 
@@ -217,7 +213,6 @@ class WhatIfCalculatorViewModel(
             BguCourseCatalogRules.search(
                 catalog = catalog,
                 query = catState.query,
-                departmentCode = catState.selectedDepartmentCode,
                 limit = 40,
             )
         } else {
@@ -253,8 +248,6 @@ class WhatIfCalculatorViewModel(
                 catalogCourseCount = catalog?.courses?.size ?: 0,
                 catalogYearRange = yearRange,
                 query = catState.query,
-                selectedDepartmentCode = catState.selectedDepartmentCode,
-                topDepartments = catalog?.topDepartments?.take(12).orEmpty(),
                 results = searchHits,
                 errorMessage = catState.errorMessage,
             ),
@@ -277,7 +270,6 @@ class WhatIfCalculatorViewModel(
                         it.copy(
                             campus = campus,
                             catalog = null,
-                            selectedDepartmentCode = null,
                             errorMessage = null,
                         )
                     }
@@ -365,13 +357,6 @@ class WhatIfCalculatorViewModel(
 
     fun updateCatalogQuery(query: String) {
         catalogLocal.update { it.copy(query = query) }
-    }
-
-    fun selectCatalogDepartment(deptCode: String?) {
-        catalogLocal.update { cur ->
-            val next = if (cur.selectedDepartmentCode == deptCode) null else deptCode
-            cur.copy(selectedDepartmentCode = next)
-        }
     }
 
     fun dismissError() {

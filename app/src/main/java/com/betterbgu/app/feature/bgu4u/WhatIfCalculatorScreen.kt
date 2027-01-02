@@ -237,7 +237,6 @@ fun WhatIfCalculatorScreen(
                                             catalogState = uiState.catalogPicker,
                                             suggestedSemesters = uiState.suggestedSemesters,
                                             onUpdateQuery = viewModel::updateCatalogQuery,
-                                            onSelectDepartment = viewModel::selectCatalogDepartment,
                                             onConfirmAdd = viewModel::addCustomCourse,
                                             onDismiss = viewModel::dismissAddCourseSheet,
                                         )
@@ -331,7 +330,6 @@ fun WhatIfCalculatorScreen(
                 catalogState = uiState.catalogPicker,
                 suggestedSemesters = uiState.suggestedSemesters,
                 onUpdateQuery = viewModel::updateCatalogQuery,
-                onSelectDepartment = viewModel::selectCatalogDepartment,
                 onConfirmAdd = viewModel::addCustomCourse,
                 onDismiss = viewModel::dismissAddCourseSheet,
                 isFullScreenHost = true,

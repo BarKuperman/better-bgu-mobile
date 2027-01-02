@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -941,7 +940,6 @@ internal fun WhatIfAddCourseSheetContent(
     catalogState: WhatIfCatalogPickerState,
     suggestedSemesters: List<Bgu4uSemesterKey>,
     onUpdateQuery: (String) -> Unit,
-    onSelectDepartment: (String?) -> Unit,
     onConfirmAdd: (
         source: WhatIfCourseSource,
         courseCode: String,
@@ -1263,9 +1261,10 @@ internal fun WhatIfAddCourseSheetContent(
                             ) {
                                 WhatIfCalculatorRules.CREDIT_PRESETS.forEach { preset ->
                                     WhatIfChoiceChip(
-                                        label = "${formatWhatIfCredits(preset)} נק\"ז",
+                                        label = formatWhatIfCredits(preset),
                                         selected = abs(credits - preset) <= 0.01,
                                         onClick = {
+                                            addFocusManager.clearFocus()
                                             credits = preset
                                             creditsText = formatWhatIfCredits(preset)
                                         },
@@ -1287,7 +1286,14 @@ internal fun WhatIfAddCourseSheetContent(
                                                 if (parsed in 0.0..30.0) credits = parsed
                                             }
                                         },
-                                        label = { Text("נק\"ז") },
+                                        label = {
+                                            Text(
+                                                text = "נק\"ז",
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         shape = RoundedCornerShape(10.dp),
@@ -1298,7 +1304,14 @@ internal fun WhatIfAddCourseSheetContent(
                                         onValueChange = { raw ->
                                             gradeText = raw.filter { it.isDigit() }.take(3)
                                         },
-                                        label = { Text("ציון משוער (אופציונלי)") },
+                                        label = {
+                                            Text(
+                                                text = "ציון משוער",
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
                                         placeholder = { Text("ללא") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1371,7 +1384,7 @@ internal fun WhatIfAddCourseSheetContent(
                                     onValueChange = onUpdateQuery,
                                     placeholder = {
                                         Text(
-                                            text = "שם קורס או מספר (202.1.3031)...",
+                                            text = "חפש לפי שם קורס או מספר...",
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1416,23 +1429,6 @@ internal fun WhatIfAddCourseSheetContent(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                    }
-                                }
-
-                                if (catalogState.topDepartments.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        catalogState.topDepartments.forEach { dept ->
-                                            WhatIfChoiceChip(
-                                                label = dept.nameHe,
-                                                selected = catalogState.selectedDepartmentCode == dept.code,
-                                                onClick = { onSelectDepartment(dept.code) },
-                                            )
-                                        }
                                     }
                                 }
                             }
