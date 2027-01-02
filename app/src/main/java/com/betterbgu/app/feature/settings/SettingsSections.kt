@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -112,7 +113,7 @@ internal fun SettingsSectionHeader(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -120,6 +121,7 @@ internal fun SettingsSectionHeader(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
         if (!trailing.isNullOrBlank()) {
             Text(
@@ -127,6 +129,8 @@ internal fun SettingsSectionHeader(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -243,6 +247,7 @@ internal fun SettingsStatusPill(
             color = contentColor,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
         )
     }
@@ -259,7 +264,7 @@ internal fun <T> SettingsSegmentedPillRow(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = CircleShape,
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -268,18 +273,19 @@ internal fun <T> SettingsSegmentedPillRow(
                 .fillMaxWidth()
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(
                             if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                         )
                         .clickable { onSelect(value) }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -291,7 +297,8 @@ internal fun <T> SettingsSegmentedPillRow(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        maxLines = 1,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -331,6 +338,7 @@ internal fun SettingsChoicePill(
             },
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
         )
     }
@@ -463,7 +471,7 @@ internal fun AccountHeroCard(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -512,7 +520,7 @@ internal fun AppearanceSettingsSection(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -520,6 +528,7 @@ internal fun AppearanceSettingsSection(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
                     )
                     SettingsStatusPill(
                         text = buildString {
@@ -659,25 +668,30 @@ internal fun AppearanceSettingsSection(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = "Accent Color",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = if (usingDynamic) "Wallpaper (Material You)" else settings.accentColor.displayName,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    // All 7 accent swatches visible in a clean uniform grid (zero horizontal cutoff)
-                    Row(
+                    // All 7 accent swatches wrapped cleanly so full swatch names never truncate
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         AppAccentColor.entries.forEach { preset ->
                             val selected = !usingDynamic && settings.accentColor == preset
@@ -686,10 +700,10 @@ internal fun AppearanceSettingsSection(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .widthIn(min = 60.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable { viewModel.setAccentColor(preset) }
-                                    .padding(vertical = 4.dp),
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -719,7 +733,7 @@ internal fun AppearanceSettingsSection(
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -1140,10 +1154,11 @@ internal fun StudySettingsSection(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -1260,10 +1275,13 @@ internal fun StorageSettingsSection(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = "Offline Storage Used",
                             style = MaterialTheme.typography.labelMedium,

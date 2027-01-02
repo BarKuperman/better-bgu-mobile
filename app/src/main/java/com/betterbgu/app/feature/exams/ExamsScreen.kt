@@ -14,12 +14,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -552,7 +551,7 @@ fun GezerIdOnboardingContent(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .heightIn(min = 50.dp),
             ) {
                 if (isConnecting) {
                     CircularProgressIndicator(
@@ -775,12 +774,13 @@ private fun ExamsRtlTabListContent(
 
                 if (uiState.semesterTitles.isNotEmpty()) {
                     item(key = "grades_meta_row") {
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             val courseCount = uiState.gradeCourseGroups.size
                             Text(
@@ -991,6 +991,7 @@ private fun GezerPillChip(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = fgColor,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1042,19 +1043,16 @@ private fun UpcomingMonthSection(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 monthGroup.items.chunked(gridColumns).forEach { rowItems ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
                         rowItems.forEach { model ->
                             Surface(
                                 shape = StudyCardShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                             ) {
                                 UpcomingExamRow(
                                     model = model,
@@ -1120,10 +1118,10 @@ private fun UpcomingExamRow(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = tileBg,
-            modifier = Modifier.size(46.dp),
+            modifier = Modifier.sizeIn(minWidth = 46.dp, minHeight = 46.dp),
         ) {
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -1132,6 +1130,8 @@ private fun UpcomingExamRow(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = tileFg,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Text(
                     text = epochDay?.let { GezerExamRules.formatHebrewShortMonth(it) } ?: "",
@@ -1139,6 +1139,7 @@ private fun UpcomingExamRow(
                     fontWeight = FontWeight.SemiBold,
                     color = tileFg.copy(alpha = 0.85f),
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -1158,9 +1159,10 @@ private fun UpcomingExamRow(
             val details = model.scheduleDetails
             val timeLabel = com.betterbgu.app.core.exams.MobittiExamMatchRules.formatTimeRange(details)
             val locationLabel = com.betterbgu.app.core.exams.MobittiExamMatchRules.formatLocationDisplay(details)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -1180,6 +1182,7 @@ private fun UpcomingExamRow(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1236,8 +1239,6 @@ private fun UpcomingExamRow(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -1250,7 +1251,6 @@ private fun UpcomingExamRow(
                                 text = com.betterbgu.app.core.network.mobitti.MobittiConstants.UNASSIGNED_ROOM_MARKER,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             )
                         }
@@ -1314,14 +1314,14 @@ private fun SemesterSummaryHeroCard(
                         text = summary.semesterTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1379,7 +1379,7 @@ private fun SemesterSummaryHeroCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
@@ -1389,7 +1389,8 @@ private fun SemesterSummaryHeroCard(
                             text = summary.semesterTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
@@ -1453,7 +1454,7 @@ private fun GradeBandPill(
         modifier = modifier,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1462,11 +1463,15 @@ private fun GradeBandPill(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = colors.content,
+                maxLines = 1,
+                softWrap = false,
             )
             Text(
                 text = " · $bandLabel",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.content.copy(alpha = 0.9f),
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -1704,15 +1709,15 @@ private fun ExamSittingRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 BidiText(
                     text = GezerExamRules.formatMoedDisplay(exam.moed),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
                 )
                 if (exam.examDateText.isNotBlank()) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1721,15 +1726,17 @@ private fun ExamSittingRow(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
             }
 
             if (shortPublished.isNotBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
                         text = "פורסם",
@@ -1742,6 +1749,7 @@ private fun ExamSittingRow(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -1760,8 +1768,6 @@ private fun ExamSittingRow(
                     text = secondaryNote,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1967,7 +1973,10 @@ private fun ExportExamsCalendarSheet(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 TextButton(
                     onClick = { selectedMoeds = GezerExamRules.defaultSelectedMoeds(options) },
                 ) {
@@ -2005,6 +2014,7 @@ private fun ExportExamsCalendarSheet(
                             BidiText(
                                 text = "${GezerExamRules.formatMoedDisplay(option.moed)} (${option.count})",
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                     )
@@ -2017,7 +2027,7 @@ private fun ExportExamsCalendarSheet(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .heightIn(min = 48.dp),
             ) {
                 Icon(Icons.Outlined.EventAvailable, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))

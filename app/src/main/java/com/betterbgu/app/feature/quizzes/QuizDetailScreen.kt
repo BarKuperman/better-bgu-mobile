@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -288,10 +291,11 @@ fun QuizDetailScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Row(
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
@@ -302,6 +306,8 @@ fun QuizDetailScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = badgeFg,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     )
                                 }
@@ -326,16 +332,17 @@ fun QuizDetailScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
                                 }
-                                Spacer(modifier = Modifier.weight(1f))
                                 if (showCourseJump && quiz.courseId > 0L) {
                                     TextButton(onClick = { onOpenCourse(quiz.courseId) }) {
                                         Icon(Icons.Outlined.School, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Course")
+                                        Text("Course", maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -381,15 +388,15 @@ fun QuizDetailScreen(
                                 }
                             }
 
-                            // Primary Moodle action + Calendar button
-                            Row(
+                            // Primary Moodle action + Calendar button (stacked full-width so neither label truncates)
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 if (quiz.quizUrl.isNotBlank()) {
                                     Button(
                                         onClick = { openAnnouncementLink(context, quiz.quizUrl) },
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -399,20 +406,21 @@ fun QuizDetailScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = if (quiz.hasInProgressAttempt) "Continue in Moodle" else "Open Quiz in Moodle",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
                                 if (quiz.timeCloseMs > 0L) {
-                                    OutlinedButton(onClick = { viewModel.addToCalendar(context) }) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.addToCalendar(context) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Event,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Calendar")
+                                        Text("Add to Calendar")
                                     }
                                 }
                             }
@@ -692,14 +700,14 @@ private fun QuizMetaRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(96.dp),
+            modifier = Modifier.widthIn(min = 84.dp, max = 120.dp),
         )
         BidiText(
             text = value,
@@ -710,6 +718,7 @@ private fun QuizMetaRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuizAttemptRowCard(
     attempt: QuizAttemptSummary,
@@ -742,31 +751,35 @@ private fun QuizAttemptRowCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = "Attempt #${attempt.attemptNumber}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                if (isCachedOffline) {
-                    Icon(
-                        imageVector = Icons.Outlined.DownloadDone,
-                        contentDescription = "Cached offline",
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Attempt #${attempt.attemptNumber}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                     )
+                    if (isCachedOffline) {
+                        Icon(
+                            imageVector = Icons.Outlined.DownloadDone,
+                            contentDescription = "Cached offline",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 if (attempt.scaledGradeFormatted.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
-                        Text(
+                        BidiText(
                             text = attempt.scaledGradeFormatted,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -791,6 +804,8 @@ private fun QuizAttemptRowCard(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -475,18 +476,19 @@ private fun SectionStatusOrReset(
     resetLabel: String,
     onReset: () -> Unit,
 ) {
-    // Fixed 32dp container keeps the header row identical height in both states (zero layout shift).
+    // Minimum 32dp container keeps the header row identical height in both states (zero layout shift)
+    // while allowing vertical growth at large system font scales.
     Box(
-        modifier = Modifier.height(32.dp),
+        modifier = Modifier.heightIn(min = 32.dp),
         contentAlignment = Alignment.CenterEnd,
     ) {
         if (isCustomized) {
             Box(
                 modifier = Modifier
-                    .height(32.dp)
+                    .heightIn(min = 32.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button, onClick = onReset)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -850,9 +852,9 @@ private fun DetailsSectionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .heightIn(min = 36.dp)
                 .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -860,6 +862,7 @@ private fun DetailsSectionCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
             )
             headerTrailing?.invoke()
         }
@@ -1014,7 +1017,8 @@ private fun CourseLogoChoiceTile(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = contentTint,
-            maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

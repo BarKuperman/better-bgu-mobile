@@ -1,14 +1,13 @@
 package com.betterbgu.app.feature.forums
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,7 +47,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,7 +71,7 @@ import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.feature.announcements.PostContentContainer
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ForumDiscussionDetailScreen(
     viewModel: ForumDiscussionDetailViewModel,
@@ -145,7 +147,7 @@ fun ForumDiscussionDetailScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Course")
+                                Text("Course", maxLines = 1, softWrap = false)
                             }
                         }
                         val moodleUrl = discussion?.discussionUrl?.takeIf { it.isNotBlank() }
@@ -216,7 +218,7 @@ fun ForumDiscussionDetailScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Course")
+                                Text("Course", maxLines = 1, softWrap = false)
                             }
                         }
                         val moodleUrl = discussion?.discussionUrl?.takeIf { it.isNotBlank() }
@@ -330,23 +332,28 @@ fun ForumDiscussionDetailScreen(
                             fontWeight = FontWeight.Bold,
                         )
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             if (discussion.authorName.isNotBlank()) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Person,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                BidiText(
-                                    text = discussion.authorName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.Medium,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Person,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    BidiText(
+                                        text = discussion.authorName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
                             if (discussion.createdText.isNotBlank()) {
                                 Text(
@@ -410,10 +417,10 @@ fun ForumDiscussionDetailScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 HorizontalDivider()
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
@@ -458,7 +465,7 @@ fun ForumDiscussionDetailScreen(
                                 modifier = Modifier.size(15.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Reply in Moodle")
+                            Text("Reply in Moodle", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -491,6 +498,7 @@ fun ForumDiscussionDetailScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThreadedReplyCard(
     item: ThreadedForumReply,
@@ -509,25 +517,33 @@ private fun ThreadedReplyCard(
         3 -> MaterialTheme.colorScheme.secondary
         else -> MaterialTheme.colorScheme.outlineVariant
     }
+    val barColor = accentColor.copy(alpha = 0.7f)
 
-    Row(
+    // Draw the 3dp thread bar via drawBehind (avoiding IntrinsicSize.Min around HtmlTableBlock).
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = indentDp)
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (item.depth > 0) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(accentColor.copy(alpha = 0.7f)),
+            .then(
+                if (item.depth > 0) {
+                    Modifier.drawBehind {
+                        val barW = 3.dp.toPx()
+                        val padY = 4.dp.toPx()
+                        val barH = (size.height - padY * 2f).coerceAtLeast(0f)
+                        val r = 2.dp.toPx()
+                        drawRoundRect(
+                            color = barColor,
+                            topLeft = Offset(0f, padY),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(r, r),
+                        )
+                    }
+                } else {
+                    Modifier
+                },
             )
-        }
-
+            .padding(start = if (item.depth > 0) 11.dp else 0.dp),
+    ) {
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = if (item.depth == 0) {
@@ -535,7 +551,7 @@ private fun ThreadedReplyCard(
             } else {
                 MaterialTheme.colorScheme.surfaceContainer
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -556,15 +572,15 @@ private fun ThreadedReplyCard(
                             text = "Replying to ${item.replyingToAuthor}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     if (reply.authorName.isNotBlank()) {
                         BidiText(

@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,13 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.betterbgu.app.core.database.AnnouncementEntity
 import com.betterbgu.app.core.repository.AnnouncementDiffRules
 import com.betterbgu.app.ui.theme.BidiText
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AnnouncementsTabContent(
     uiState: CourseAnnouncementsUiState,
@@ -117,10 +120,10 @@ fun AnnouncementsTabContent(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         FilterChip(
                             selected = uiState.unreadOnly,
@@ -128,6 +131,8 @@ fun AnnouncementsTabContent(
                             label = {
                                 Text(
                                     if (uiState.unreadCount > 0) "Unread (${uiState.unreadCount})" else "Unread",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             },
                         )
@@ -142,7 +147,7 @@ fun AnnouncementsTabContent(
                                         modifier = Modifier.size(16.dp),
                                     )
                                 },
-                                label = { Text("Mark all read") },
+                                label = { Text("Mark all read", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                         }
                     }
@@ -372,7 +377,8 @@ internal fun CardFooterSection(
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        textAlign = TextAlign.End,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -381,7 +387,8 @@ internal fun CardFooterSection(
                         text = timestamp,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        textAlign = TextAlign.End,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -428,6 +435,7 @@ private fun FooterCountPill(
                 fontWeight = FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }

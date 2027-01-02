@@ -1344,282 +1344,299 @@ private fun LectureVideoCard(
                 onLongClick = onLongClick,
             ),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (isSelectionMode) {
-                Icon(
-                    imageVector = if (isSelected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                    contentDescription = if (isSelected) "Selected" else "Not selected",
-                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            // Thumbnail with duration, dual badge, and progress bar
-            val thumbContext = LocalContext.current
-            Box(
-                modifier = Modifier
-                    .width(124.dp)
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.align(Alignment.Center),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val thumbUrl = row.lecture.thumbnailUrl
-                if (!thumbUrl.isNullOrBlank()) {
-                    val thumbKey = "lecture_thumb_${row.lecture.id}"
-                    val request = remember(thumbUrl, thumbKey) {
-                        coil3.request.ImageRequest.Builder(thumbContext)
-                            .data(thumbUrl)
-                            .diskCacheKey(thumbKey)
-                            .memoryCacheKey(thumbKey)
-                            .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
-                            .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                if (isSelectionMode) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                        contentDescription = if (isSelected) "Selected" else "Not selected",
+                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-
-                if (row.lecture.isDualStream) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Cameraswitch,
-                                contentDescription = "Dual camera",
-                                tint = Color.White,
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Text(
-                                text = "DUAL",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                }
-
-                if (row.lecture.durationText.isNotBlank()) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.78f),
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp),
-                    ) {
-                        Text(
-                            text = row.lecture.durationText,
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-
-                if (watchFraction > 0f) {
-                    LinearProgressIndicator(
-                        progress = { if (row.isWatched) 1f else watchFraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .align(Alignment.BottomCenter),
-                    )
-                }
-            }
-
-            // Metadata column
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
                 BidiText(
                     text = row.lecture.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+            }
 
-                val metaParts = listOf(row.lecture.lecturer, row.lecture.groupName)
-                    .filter { it.isNotBlank() }
-                if (metaParts.isNotEmpty()) {
-                    BidiText(
-                        text = metaParts.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Thumbnail with duration, dual badge, and progress bar
+                val thumbContext = LocalContext.current
+                Box(
+                    modifier = Modifier
+                        .width(116.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.align(Alignment.Center),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val thumbUrl = row.lecture.thumbnailUrl
+                    if (!thumbUrl.isNullOrBlank()) {
+                        val thumbKey = "lecture_thumb_${row.lecture.id}"
+                        val request = remember(thumbUrl, thumbKey) {
+                            coil3.request.ImageRequest.Builder(thumbContext)
+                                .data(thumbUrl)
+                                .diskCacheKey(thumbKey)
+                                .memoryCacheKey(thumbKey)
+                                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = request,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    if (row.lecture.isDualStream) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Cameraswitch,
+                                    contentDescription = "Dual camera",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = "DUAL",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+
+                    if (row.lecture.durationText.isNotBlank()) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.78f),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp),
+                        ) {
+                            Text(
+                                text = row.lecture.durationText,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+
+                    if (watchFraction > 0f) {
+                        LinearProgressIndicator(
+                            progress = { if (row.isWatched) 1f else watchFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .align(Alignment.BottomCenter),
+                        )
+                    }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // Metadata column
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (row.lecture.createdDateText.isNotBlank()) {
-                        Text(
-                            text = row.lecture.createdDateText.substringBefore(" "),
-                            style = MaterialTheme.typography.labelSmall,
+                    val metaParts = listOf(row.lecture.lecturer, row.lecture.groupName)
+                        .filter { it.isNotBlank() }
+                    if (metaParts.isNotEmpty()) {
+                        BidiText(
+                            text = metaParts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (row.isWatched) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Watched",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                    if (row.isDownloaded) {
-                        Icon(
-                            imageVector = Icons.Outlined.DownloadDone,
-                            contentDescription = "Downloaded",
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
 
-                row.activeDownload?.let { active ->
-                    val statusLabel = when (active.status) {
-                        DownloadStatus.PAUSED -> "Paused"
-                        DownloadStatus.QUEUED -> "Queued"
-                        else -> "${(active.progressFraction * 100).toInt()}%"
-                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        LinearProgressIndicator(
-                            progress = { active.progressFraction },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                        )
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                } ?: row.failedDownload?.let { failed ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        BidiText(
-                            text = failed.errorMessage?.takeIf { it.isNotBlank() } ?: "Download failed",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = onRetryDownload,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        ) {
+                        if (row.lecture.createdDateText.isNotBlank()) {
                             Text(
-                                text = "Retry",
+                                text = row.lecture.createdDateText.substringBefore(" "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        if (row.isWatched) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = "Watched",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        if (row.isDownloaded) {
+                            Icon(
+                                imageVector = Icons.Outlined.DownloadDone,
+                                contentDescription = "Downloaded",
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+
+                    row.activeDownload?.let { active ->
+                        val statusLabel = when (active.status) {
+                            DownloadStatus.PAUSED -> "Paused"
+                            DownloadStatus.QUEUED -> "Queued"
+                            else -> "${(active.progressFraction * 100).toInt()}%"
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { active.progressFraction },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                            )
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    } ?: row.failedDownload?.let { failed ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            BidiText(
+                                text = failed.errorMessage?.takeIf { it.isNotBlank() } ?: "Download failed",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.error,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            TextButton(
+                                onClick = onRetryDownload,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            if (!isSelectionMode) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton(
-                        onClick = onToggleWatchlist,
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (row.isInWatchlist) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = if (row.isInWatchlist) "Remove from watchlist" else "Add to watchlist",
-                            tint = if (row.isInWatchlist) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Box {
+                if (!isSelectionMode) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(
-                            onClick = { menuExpanded = true },
+                            onClick = onToggleWatchlist,
                             modifier = Modifier.size(34.dp),
                         ) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "Lecture actions", modifier = Modifier.size(20.dp))
+                            Icon(
+                                imageVector = if (row.isInWatchlist) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = if (row.isInWatchlist) "Remove from watchlist" else "Add to watchlist",
+                                tint = if (row.isInWatchlist) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(if (row.isInWatchlist) "Remove from Watchlist" else "Add to Watchlist") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (row.isInWatchlist) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onToggleWatchlist()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (row.isWatched) "Mark unwatched" else "Mark watched") },
-                                leadingIcon = { Icon(Icons.Outlined.CheckCircle, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onToggleWatched()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (row.isDownloaded) "Download again / other stream" else "Download offline") },
-                                leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDownloadClick()
-                                },
-                            )
-                            if (row.completedPrimary != null) {
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Lecture actions", modifier = Modifier.size(20.dp))
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
                                 DropdownMenuItem(
-                                    text = { Text("Export MP4 to Movies") },
-                                    leadingIcon = { Icon(Icons.Outlined.FileUpload, contentDescription = null) },
+                                    text = { Text(if (row.isInWatchlist) "Remove from Watchlist" else "Add to Watchlist") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (row.isInWatchlist) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                            contentDescription = null,
+                                        )
+                                    },
                                     onClick = {
                                         menuExpanded = false
-                                        onExportClick()
+                                        onToggleWatchlist()
                                     },
                                 )
+                                DropdownMenuItem(
+                                    text = { Text(if (row.isWatched) "Mark unwatched" else "Mark watched") },
+                                    leadingIcon = { Icon(Icons.Outlined.CheckCircle, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onToggleWatched()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (row.isDownloaded) "Download again / other stream" else "Download offline") },
+                                    leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDownloadClick()
+                                    },
+                                )
+                                if (row.completedPrimary != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Export MP4 to Movies") },
+                                        leadingIcon = { Icon(Icons.Outlined.FileUpload, contentDescription = null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onExportClick()
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

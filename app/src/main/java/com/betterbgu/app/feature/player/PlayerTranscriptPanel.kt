@@ -232,6 +232,9 @@ internal fun PlayerTranscriptPanel(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (selectedTrack != null) {
                         Box {
@@ -259,6 +262,8 @@ internal fun PlayerTranscriptPanel(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                     color = Color.White.copy(alpha = 0.9f),
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
                             }
@@ -300,6 +305,8 @@ internal fun PlayerTranscriptPanel(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TranscriptLiveGreen,
                                 fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp),
                             )
                         } else {
@@ -321,6 +328,8 @@ internal fun PlayerTranscriptPanel(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
@@ -371,113 +380,186 @@ internal fun PlayerTranscriptPanel(
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.55f),
-                            modifier = Modifier.size(16.dp),
-                        )
+                    val matchCounter = when {
+                        transcript.searchQuery.isNotBlank() && transcript.matchingIndices.isNotEmpty() ->
+                            "${transcript.activeMatchPosition + 1} / ${transcript.matchingIndices.size}"
+                        transcript.searchQuery.isNotBlank() -> "0 matches"
+                        transcript.cues.isNotEmpty() -> "${transcript.cues.size} lines"
+                        else -> ""
+                    }
+                    val compactTwoRowSearch = panelMode == TranscriptPanelMode.COMPACT_SIDE_DRAWER &&
+                        transcript.searchQuery.isNotEmpty()
 
-                        Box(
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 4.dp),
-                            contentAlignment = Alignment.CenterStart,
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (transcript.searchQuery.isEmpty()) {
-                                Text(
-                                    text = "Search transcript...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.45f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.55f),
+                                modifier = Modifier.size(16.dp),
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (transcript.searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search transcript...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.45f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = transcript.searchQuery,
+                                    onValueChange = onSearchQueryChange,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.merge(
+                                        TextStyle(
+                                            color = Color.White,
+                                            textDirection = TextDirection.Content,
+                                        ),
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = { onStepMatch(1) },
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(searchFocusRequester)
+                                        .onFocusChanged { state -> onSearchFocusChange(state.isFocused) },
                                 )
                             }
-                            BasicTextField(
-                                value = transcript.searchQuery,
-                                onValueChange = onSearchQueryChange,
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodySmall.merge(
-                                    TextStyle(
-                                        color = Color.White,
-                                        textDirection = TextDirection.Content,
-                                    ),
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = { onStepMatch(1) },
-                                ),
+
+                            if (!compactTwoRowSearch) {
+                                if (matchCounter.isNotEmpty()) {
+                                    Text(
+                                        text = matchCounter,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+
+                                if (transcript.searchQuery.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { onStepMatch(-1) },
+                                        enabled = transcript.matchingIndices.isNotEmpty(),
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                                            contentDescription = "Previous match",
+                                            tint = Color.White.copy(
+                                                alpha = if (transcript.matchingIndices.isNotEmpty()) 0.85f else 0.3f,
+                                            ),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onStepMatch(1) },
+                                        enabled = transcript.matchingIndices.isNotEmpty(),
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                                            contentDescription = "Next match",
+                                            tint = Color.White.copy(
+                                                alpha = if (transcript.matchingIndices.isNotEmpty()) 0.85f else 0.3f,
+                                            ),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onSearchQueryChange("") },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Clear,
+                                            contentDescription = "Clear transcript search",
+                                            tint = Color.White.copy(alpha = 0.65f),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = { onSearchQueryChange("") },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Clear,
+                                        contentDescription = "Clear transcript search",
+                                        tint = Color.White.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (compactTwoRowSearch) {
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .focusRequester(searchFocusRequester)
-                                    .onFocusChanged { state -> onSearchFocusChange(state.isFocused) },
-                            )
-                        }
-
-                        val matchCounter = when {
-                            transcript.searchQuery.isNotBlank() && transcript.matchingIndices.isNotEmpty() ->
-                                "${transcript.activeMatchPosition + 1} / ${transcript.matchingIndices.size}"
-                            transcript.searchQuery.isNotBlank() -> "0 matches"
-                            transcript.cues.isNotEmpty() -> "${transcript.cues.size} lines"
-                            else -> ""
-                        }
-                        if (matchCounter.isNotEmpty()) {
-                            Text(
-                                text = matchCounter,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = Color.White.copy(alpha = 0.65f),
-                                maxLines = 1,
-                            )
-                        }
-
-                        if (transcript.searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { onStepMatch(-1) },
-                                enabled = transcript.matchingIndices.isNotEmpty(),
-                                modifier = Modifier.size(28.dp),
+                                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowUp,
-                                    contentDescription = "Previous match",
-                                    tint = Color.White.copy(
-                                        alpha = if (transcript.matchingIndices.isNotEmpty()) 0.85f else 0.3f,
-                                    ),
-                                    modifier = Modifier.size(18.dp),
+                                Text(
+                                    text = matchCounter,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
-                            }
-                            IconButton(
-                                onClick = { onStepMatch(1) },
-                                enabled = transcript.matchingIndices.isNotEmpty(),
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = "Next match",
-                                    tint = Color.White.copy(
-                                        alpha = if (transcript.matchingIndices.isNotEmpty()) 0.85f else 0.3f,
-                                    ),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { onSearchQueryChange("") },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Clear,
-                                    contentDescription = "Clear transcript search",
-                                    tint = Color.White.copy(alpha = 0.65f),
-                                    modifier = Modifier.size(16.dp),
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onStepMatch(-1) },
+                                        enabled = transcript.matchingIndices.isNotEmpty(),
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                                            contentDescription = "Previous match",
+                                            tint = Color.White.copy(
+                                                alpha = if (transcript.matchingIndices.isNotEmpty()) 0.85f else 0.3f,
+                                            ),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onStepMatch(1) },
+                                        enabled = transcript.matchingIndices.isNotEmpty(),
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                                            contentDescription = "Next match",
+                                            tint = Color.White.copy(
+                                                alpha = if (transcript.matchingIndices.isNotEmpty()) 0.85f else 0.3f,
+                                            ),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -665,6 +747,8 @@ private fun TranscriptCueRow(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isActive) MaterialTheme.colorScheme.onPrimary else primary,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                 )
             }

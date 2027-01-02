@@ -205,7 +205,11 @@ private fun MainTabIcon(
                     containerColor = MaterialTheme.colorScheme.tertiary,
                     contentColor = MaterialTheme.colorScheme.onTertiary,
                 ) {
-                    Text(if (urgentDeadlinesCount > 99) "99+" else urgentDeadlinesCount.toString())
+                    Text(
+                        text = if (urgentDeadlinesCount > 99) "99+" else urgentDeadlinesCount.toString(),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             },
         ) {
@@ -541,7 +545,14 @@ private fun AuthenticatedGraph(
                                     selected = selected,
                                     onClick = { selectedTab = tab },
                                     icon = { MainTabIcon(tab, selected, urgentDeadlinesCount) },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -566,7 +577,14 @@ private fun AuthenticatedGraph(
                                     selected = selected,
                                     onClick = { selectedTab = tab },
                                     icon = { MainTabIcon(tab, selected, urgentDeadlinesCount) },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
@@ -579,7 +597,14 @@ private fun AuthenticatedGraph(
                                         contentDescription = "Settings",
                                     )
                                 },
-                                label = { Text("Settings") },
+                                label = {
+                                    Text(
+                                        text = "Settings",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                                },
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                         }

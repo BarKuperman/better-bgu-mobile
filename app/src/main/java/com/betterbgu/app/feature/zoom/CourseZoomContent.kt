@@ -8,6 +8,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -174,10 +176,11 @@ fun CourseZoomContent(
                                     )
                                 }
 
-                                Row(
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     val summaryParts = buildList {
                                         if (uiState.totalActiveScheduled > 0) {
@@ -204,9 +207,6 @@ fun CourseZoomContent(
                                         text = metaLine,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
                                     )
 
                                     if (uiState.hiddenPastCount > 0) {
@@ -221,6 +221,7 @@ fun CourseZoomContent(
                                                         "Show past (${uiState.hiddenPastCount})"
                                                     },
                                                     maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             },
                                         )
@@ -420,6 +421,7 @@ fun CourseZoomContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ZoomMeetingCard(
     row: ZoomMeetingRowUi,
@@ -474,11 +476,11 @@ private fun ZoomMeetingCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Top badges: status + mode
-            Row(
+            // Top badges: status + mode + countdown
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -489,6 +491,8 @@ private fun ZoomMeetingCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = statusContent,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                     )
                 }
@@ -502,14 +506,10 @@ private fun ZoomMeetingCard(
                             text = row.entity.modeText,
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.weight(1f))
 
                 if (row.countdownText.isNotBlank() && row.state != ZoomMeetingState.LIVE) {
                     Text(
@@ -527,8 +527,6 @@ private fun ZoomMeetingCard(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = if (isPast) scheme.onSurfaceVariant else scheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
             )
 
             // Metadata rows: time/duration, host, meeting ID
@@ -573,8 +571,6 @@ private fun ZoomMeetingCard(
                             text = row.entity.host,
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -607,58 +603,66 @@ private fun ZoomMeetingCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (row.entity.joinUrl.isNotBlank()) {
-                    if (isPast) {
-                        OutlinedButton(
-                            onClick = onJoin,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Videocam,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Join")
-                        }
-                    } else {
-                        Button(
-                            onClick = onJoin,
-                            colors = if (row.state == ZoomMeetingState.LIVE) {
-                                ButtonDefaults.buttonColors(
-                                    containerColor = scheme.error,
-                                    contentColor = scheme.onError,
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (row.entity.joinUrl.isNotBlank()) {
+                        if (isPast) {
+                            OutlinedButton(
+                                onClick = onJoin,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Videocam,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
                                 )
-                            } else {
-                                ButtonDefaults.buttonColors()
-                            },
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Join", maxLines = 1, softWrap = false)
+                            }
+                        } else {
+                            Button(
+                                onClick = onJoin,
+                                colors = if (row.state == ZoomMeetingState.LIVE) {
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = scheme.error,
+                                        contentColor = scheme.onError,
+                                    )
+                                } else {
+                                    ButtonDefaults.buttonColors()
+                                },
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Videocam,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (row.state == ZoomMeetingState.LIVE) "Join Now" else "Join",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onCopyLink,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Videocam,
+                                imageVector = Icons.Outlined.ContentCopy,
                                 contentDescription = null,
-                                modifier = Modifier.size(17.dp),
+                                modifier = Modifier.size(15.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (row.state == ZoomMeetingState.LIVE) "Join Now" else "Join")
+                            Text("Copy", maxLines = 1, softWrap = false)
                         }
-                    }
-
-                    OutlinedButton(
-                        onClick = onCopyLink,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copy")
                     }
                 }
-
-                Spacer(modifier = Modifier.weight(1f))
 
                 if (row.entity.startTimeEpochMs > 0L) {
                     IconButton(onClick = onAddToCalendar) {
@@ -675,6 +679,7 @@ private fun ZoomMeetingCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DirectZoomLinkCard(
     link: DirectZoomLinkUi,
@@ -694,9 +699,9 @@ private fun DirectZoomLinkCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -707,6 +712,8 @@ private fun DirectZoomLinkCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onTertiaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                     )
                 }
@@ -716,9 +723,6 @@ private fun DirectZoomLinkCard(
                         text = link.sectionName,
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -728,8 +732,6 @@ private fun DirectZoomLinkCard(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
 
             if (link.descriptionPreview.isNotBlank()) {
@@ -737,16 +739,19 @@ private fun DirectZoomLinkCard(
                     text = link.descriptionPreview,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            val previewText = link.meetingIdDisplay?.let { "Meeting ID: $it · ${link.linkPreview}" }
-                ?: link.linkPreview
-            if (previewText.isNotBlank()) {
+            if (!link.meetingIdDisplay.isNullOrBlank()) {
                 Text(
-                    text = previewText,
+                    text = "Meeting ID: ${link.meetingIdDisplay}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+                )
+            }
+            if (link.linkPreview.isNotBlank()) {
+                Text(
+                    text = link.linkPreview,
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
                     maxLines = 1,
@@ -754,9 +759,9 @@ private fun DirectZoomLinkCard(
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Button(
                     onClick = onOpen,
@@ -768,7 +773,7 @@ private fun DirectZoomLinkCard(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Open Link")
+                    Text("Open Link", maxLines = 1, softWrap = false)
                 }
 
                 OutlinedButton(
@@ -781,13 +786,14 @@ private fun DirectZoomLinkCard(
                         modifier = Modifier.size(15.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Copy")
+                    Text("Copy", maxLines = 1, softWrap = false)
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ZoomEmptyState(
     hasZoomActivityModule: Boolean,
@@ -827,7 +833,10 @@ private fun ZoomEmptyState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Button(onClick = onRefresh) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,

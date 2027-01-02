@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -180,6 +183,8 @@ fun AcademicOverviewScreen(
                         text = "Deadlines",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 actions = {
@@ -261,7 +266,7 @@ fun AcademicOverviewScreen(
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -281,11 +286,15 @@ fun AcademicOverviewScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                DeadlineSectionHeader(title = dayLabel, isError = false)
+                                DeadlineSectionHeader(
+                                    title = dayLabel,
+                                    isError = false,
+                                    modifier = Modifier.weight(1f),
+                                )
                                 TextButton(onClick = viewModel::clearSelectedDate) {
-                                    Text("All dates")
+                                    Text("All dates", maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -447,13 +456,14 @@ fun AcademicOverviewScreen(
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
                                             text = "Completed & Graded (${uiState.completed.size})",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
                                         )
                                         Icon(
                                             imageVector = if (uiState.showCompleted) {
@@ -530,6 +540,7 @@ fun AcademicOverviewScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeadlineWeekStripCard(
     weekHeaderLabel: String,
@@ -542,6 +553,7 @@ private fun DeadlineWeekStripCard(
     onSelectDate: (LocalDate) -> Unit,
     onClearSelectedDate: () -> Unit,
 ) {
+    val compactDayLabel = LocalDensity.current.fontScale > 1.2f
     Surface(
         shape = StudyCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -550,7 +562,7 @@ private fun DeadlineWeekStripCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -567,9 +579,9 @@ private fun DeadlineWeekStripCard(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
                             text = weekHeaderLabel,
@@ -592,6 +604,8 @@ private fun DeadlineWeekStripCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                 )
                             }
@@ -640,7 +654,7 @@ private fun DeadlineWeekStripCard(
                         border = border,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 2.dp)
+                            .padding(horizontal = 1.5.dp)
                             .semantics { contentDescription = cellDescription },
                     ) {
                         Column(
@@ -649,8 +663,10 @@ private fun DeadlineWeekStripCard(
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(
-                                text = day.dayOfWeekShort,
+                                text = if (compactDayLabel) day.dayOfWeekShort.take(1) else day.dayOfWeekShort,
                                 style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false,
                                 color = if (day.isSelected) {
                                     MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                                 } else {
@@ -661,6 +677,8 @@ private fun DeadlineWeekStripCard(
                                 text = day.dayOfMonth.toString(),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = if (day.isSelected || day.isToday) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
                                 color = fgColor,
                             )
                             Row(
@@ -737,12 +755,13 @@ private fun DeadlineItemCard(
 private fun DeadlineSectionHeader(
     title: String,
     isError: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Text(
         text = title,
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold,
         color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+        modifier = modifier.padding(top = 4.dp, bottom = 2.dp),
     )
 }

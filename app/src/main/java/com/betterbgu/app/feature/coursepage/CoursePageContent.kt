@@ -13,12 +13,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -239,19 +242,24 @@ fun CoursePageContent(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
 
-                                Row(
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        CoursePageFilter.entries.forEach { mode ->
-                                            FilterChip(
-                                                selected = uiState.filter == mode,
-                                                onClick = { onSelectFilter(mode) },
-                                                label = { Text(mode.label, maxLines = 1) },
-                                            )
-                                        }
+                                    CoursePageFilter.entries.forEach { mode ->
+                                        FilterChip(
+                                            selected = uiState.filter == mode,
+                                            onClick = { onSelectFilter(mode) },
+                                            label = {
+                                                Text(
+                                                    text = mode.label,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                        )
                                     }
 
                                     if (uiState.sections.isNotEmpty() && uiState.searchQuery.isBlank()) {
@@ -273,6 +281,8 @@ fun CoursePageContent(
                                                 text = if (uiState.allSectionsCollapsed) "Expand all" else "Collapse all",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
@@ -662,8 +672,6 @@ private fun CoursePageModuleItem(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = visual.typeLabel,
@@ -691,6 +699,8 @@ private fun CoursePageModuleItem(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp),
                         )
                     }
@@ -867,7 +877,7 @@ private fun CoursePageEmptyState(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CoursePageFolderSheet(
     sheet: CoursePageFolderSheetUi,
@@ -903,13 +913,14 @@ private fun CoursePageFolderSheet(
                     text = sheet.folderName,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Button(onClick = onDownloadAll) {
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -933,7 +944,7 @@ private fun CoursePageFolderSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height((sheet.files.size.coerceAtMost(6) * 62).dp.coerceAtLeast(100.dp)),
+                    .heightIn(min = 100.dp, max = 380.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
@@ -964,8 +975,6 @@ private fun CoursePageFolderSheet(
                             BidiText(
                                 text = file.filename,
                                 style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             if (isBusy) {

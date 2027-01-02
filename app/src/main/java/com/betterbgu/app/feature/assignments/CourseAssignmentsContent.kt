@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,8 +46,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.network.AssignmentDisplayState
@@ -94,7 +99,7 @@ fun CourseAssignmentsContent(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = if (uiState.lastSyncedAtMs > 0L) {
@@ -104,6 +109,7 @@ fun CourseAssignmentsContent(
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
                         )
                         val total = uiState.counts[AssignmentFilter.ALL] ?: 0
                         if (total > 0) {
@@ -111,6 +117,8 @@ fun CourseAssignmentsContent(
                                 text = "$total total",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -196,6 +204,7 @@ fun CourseAssignmentsContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AssignmentCard(
     row: AssignmentRowUi,
@@ -277,6 +286,8 @@ internal fun AssignmentCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = badgeFg,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
@@ -300,99 +311,110 @@ internal fun AssignmentCard(
             }
 
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.CalendarToday,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val countdownColor = when (row.state) {
+                    AssignmentDisplayState.OVERDUE -> MaterialTheme.colorScheme.error
+                    AssignmentDisplayState.DUE_SOON -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val countdownWeight = if (row.state == AssignmentDisplayState.DUE_SOON || row.state == AssignmentDisplayState.OVERDUE) {
+                    FontWeight.SemiBold
+                } else {
+                    FontWeight.Normal
+                }
                 Text(
-                    text = row.dueText,
+                    text = buildAnnotatedString {
+                        append(row.dueText)
+                        if (entity.effectiveDueDateMs > 0L) {
+                            append(" · ")
+                            withStyle(SpanStyle(color = countdownColor, fontWeight = countdownWeight)) {
+                                append(row.countdownText)
+                            }
+                        }
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
-                if (entity.effectiveDueDateMs > 0L) {
-                    Text(
-                        text = "· ${row.countdownText}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (row.state == AssignmentDisplayState.DUE_SOON || row.state == AssignmentDisplayState.OVERDUE) {
-                            FontWeight.SemiBold
-                        } else {
-                            FontWeight.Normal
-                        },
-                        color = when (row.state) {
-                            AssignmentDisplayState.OVERDUE -> MaterialTheme.colorScheme.error
-                            AssignmentDisplayState.DUE_SOON -> MaterialTheme.colorScheme.tertiary
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (entity.gradeForDisplay.isNotBlank() && entity.gradeForDisplay != "-") {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Text(
-                            text = "Grade: ${entity.gradeForDisplay}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                if (entity.isTeamSubmission) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            val hasMetaPills = (entity.gradeForDisplay.isNotBlank() && entity.gradeForDisplay != "-") ||
+                entity.isTeamSubmission ||
+                row.extensionText != null ||
+                row.hasIntroAttachments
+            if (hasMetaPills) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (entity.gradeForDisplay.isNotBlank() && entity.gradeForDisplay != "-") {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
-                            Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(13.dp))
-                            Text("Group", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-                if (row.extensionText != null) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(13.dp))
-                            Text(
-                                text = "Extended",
+                            BidiText(
+                                text = "Grade: ${entity.gradeForDisplay}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
                     }
-                }
-                if (row.hasIntroAttachments) {
-                    Icon(
-                        imageVector = Icons.Outlined.AttachFile,
-                        contentDescription = "Has attachments",
-                        modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (entity.isTeamSubmission) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Text("Group", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    if (row.extensionText != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Text(
+                                    text = "Extended",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                    if (row.hasIntroAttachments) {
+                        Icon(
+                            imageVector = Icons.Outlined.AttachFile,
+                            contentDescription = "Has attachments",
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
