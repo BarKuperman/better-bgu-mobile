@@ -234,6 +234,12 @@ class AppContainer internal constructor(
         )
     }
 
+    val whatIfRepository: com.betterbgu.app.core.bgu4u.WhatIfRepository by lazy {
+        com.betterbgu.app.core.bgu4u.WhatIfRepository(
+            database = database,
+        )
+    }
+
     val examSyncCoordinator: com.betterbgu.app.core.exams.ExamSyncCoordinator by lazy {
         com.betterbgu.app.core.exams.ExamSyncCoordinator(
             scope = applicationScope,

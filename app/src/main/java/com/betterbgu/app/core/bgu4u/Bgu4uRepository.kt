@@ -196,6 +196,13 @@ class Bgu4uRepository(
                 previous = previousCourses,
                 incoming = courseEntities,
             )
+            val existingWhatIfOverrides = database.whatIfDao().getAllOverridesOnce()
+            val overrideReconciliation = WhatIfCalculatorRules.reconcileOverridesForPublishedGrades(
+                previousCourses = previousCourses,
+                incomingCourses = courseEntities,
+                existingOverrides = existingWhatIfOverrides,
+                nowMs = nowMs,
+            )
 
             database.withTransaction {
                 dao.clearSummaries()
@@ -204,6 +211,12 @@ class Bgu4uRepository(
                 dao.upsertAllCourses(courseEntities)
                 for ((courseCode, year, semester) in changedTerms) {
                     dao.deleteDistributionsForCourseTerm(courseCode, year, semester)
+                }
+                if (overrideReconciliation.overridesToUpsert.isNotEmpty()) {
+                    database.whatIfDao().upsertAllOverrides(overrideReconciliation.overridesToUpsert)
+                }
+                for (deleteId in overrideReconciliation.overrideIdsToDelete) {
+                    database.whatIfDao().deleteOverride(deleteId)
                 }
             }
 
@@ -644,6 +657,7 @@ class Bgu4uRepository(
             dao.clearSummaries()
             dao.clearCourses()
             dao.clearDistributions()
+            database.whatIfDao().clearOverrides()
         }
     }
 }
