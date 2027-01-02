@@ -12,15 +12,20 @@ import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.ExamGradeStatus
 import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.database.MobittiExamEntity
 import com.betterbgu.app.core.error.AppError
 import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.exams.ExamMoedOption
+import com.betterbgu.app.core.exams.ExamScheduleDetails
 import com.betterbgu.app.core.exams.GezerExamPdfManager
 import com.betterbgu.app.core.exams.GezerExamRules
 import com.betterbgu.app.core.exams.GezerRepository
+import com.betterbgu.app.core.exams.MobittiExamMatchRules
 import com.betterbgu.app.core.exams.SemesterGradeSummary
+import com.betterbgu.app.core.mobitti.MobittiRepository
 import com.betterbgu.app.core.network.gezer.GezerAuthException
+import com.betterbgu.app.core.network.mobitti.MobittiAuthException
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialProvider
 import com.betterbgu.app.ui.theme.AppSnackbarEvent
@@ -44,6 +49,7 @@ data class ExamCardModel(
     val exam: ExamRecordEntity,
     val matchedCourse: CourseEntity?,
     val isDownloadingPdf: Boolean,
+    val scheduleDetails: ExamScheduleDetails? = null,
 )
 
 data class UpcomingMonthGroup(
@@ -121,6 +127,7 @@ private data class ExamsLocalControls(
 private data class ExamsSourcesSnapshot(
     val hasGezerId: Boolean,
     val exams: List<ExamRecordEntity>,
+    val mobittiExams: List<MobittiExamEntity>,
     val moodleCourses: List<CourseEntity>,
     val bgu4uCourses: List<Bgu4uCourseRecordEntity>,
 )
@@ -128,6 +135,7 @@ private data class ExamsSourcesSnapshot(
 class ExamsViewModel(
     private val credentialStore: CredentialProvider,
     private val gezerRepository: GezerRepository,
+    private val mobittiRepository: MobittiRepository,
     private val bgu4uRepository: Bgu4uRepository,
     private val moodleRepository: MoodleRepository,
     private val pdfManager: GezerExamPdfManager,
@@ -155,12 +163,14 @@ class ExamsViewModel(
     private val sourcesFlow = combine(
         credentialStore.hasGezerIdFlow,
         gezerRepository.observeExams(),
+        mobittiRepository.observeExams(),
         moodleRepository.observeCourses(com.betterbgu.app.core.network.CourseClassification.ALL),
         bgu4uRepository.observeAllCourses(),
-    ) { hasGezerId, exams, moodleCourses, bgu4uCourses ->
+    ) { hasGezerId, exams, mobittiExams, moodleCourses, bgu4uCourses ->
         ExamsSourcesSnapshot(
             hasGezerId = hasGezerId,
             exams = exams,
+            mobittiExams = mobittiExams,
             moodleCourses = moodleCourses,
             bgu4uCourses = bgu4uCourses,
         )
@@ -173,20 +183,28 @@ class ExamsViewModel(
     ) { sources, ctrl, snackbar ->
         val hasGezerId = sources.hasGezerId
         val exams = sources.exams
+        val mobittiExams = sources.mobittiExams
         val moodleCourses = sources.moodleCourses
         val bgu4uCourses = sources.bgu4uCourses
 
-        val upcomingAllRaw = GezerExamRules.selectUpcomingScheduled(
+        val gezerUpcomingRaw = GezerExamRules.selectUpcomingScheduled(
             exams = exams,
             todayEpochDay = ctrl.todayEpochDay,
         )
-        val upcomingMoedOptions = GezerExamRules.extractMoedOptions(upcomingAllRaw)
+        val mergedUpcomingAll = MobittiExamMatchRules.mergeUpcomingExams(
+            gezerUpcoming = gezerUpcomingRaw,
+            mobittiExams = mobittiExams,
+            todayEpochDay = ctrl.todayEpochDay,
+        )
+        val upcomingMoedOptions = GezerExamRules.extractMoedOptions(mergedUpcomingAll.map { it.exam })
         val availableMoedSet = upcomingMoedOptions.map { it.moed }.toSet()
         val effectiveSelectedMoeds = ctrl.selectedUpcomingMoeds.intersect(availableMoedSet)
-        val upcomingFilteredRaw = GezerExamRules.filterUpcomingForDisplay(
-            upcomingExams = upcomingAllRaw,
-            selectedMoeds = effectiveSelectedMoeds,
-        )
+        val mergedUpcomingFiltered = if (effectiveSelectedMoeds.isEmpty()) {
+            mergedUpcomingAll
+        } else {
+            val normalizedSelected = effectiveSelectedMoeds.map { GezerExamRules.normalizeMoedLabel(it) }.toSet()
+            mergedUpcomingAll.filter { GezerExamRules.normalizeMoedLabel(it.exam.moed) in normalizedSelected }
+        }
 
         val bgu4uFallbackExamIds = Bgu4uRules.collectGezerExamIdsWithBgu4uFallback(
             exams = exams,
@@ -235,18 +253,20 @@ class ExamsViewModel(
             }
         }
 
-        val upcomingAllCards = upcomingAllRaw.map { exam ->
+        val upcomingAllCards = mergedUpcomingAll.map { item ->
             ExamCardModel(
-                exam = exam,
-                matchedCourse = resolveCourse(exam.courseNumber, exam.courseName),
-                isDownloadingPdf = exam.id in ctrl.downloadingExamIds,
+                exam = item.exam,
+                matchedCourse = resolveCourse(item.exam.courseNumber, item.exam.courseName),
+                isDownloadingPdf = item.exam.id in ctrl.downloadingExamIds,
+                scheduleDetails = item.scheduleDetails,
             )
         }
-        val upcomingFilteredCards = upcomingFilteredRaw.map { exam ->
+        val upcomingFilteredCards = mergedUpcomingFiltered.map { item ->
             ExamCardModel(
-                exam = exam,
-                matchedCourse = resolveCourse(exam.courseNumber, exam.courseName),
-                isDownloadingPdf = exam.id in ctrl.downloadingExamIds,
+                exam = item.exam,
+                matchedCourse = resolveCourse(item.exam.courseNumber, item.exam.courseName),
+                isDownloadingPdf = item.exam.id in ctrl.downloadingExamIds,
+                scheduleDetails = item.scheduleDetails,
             )
         }
         val upcomingMonthGroups = LinkedHashMap<String, MutableList<ExamCardModel>>().apply {
@@ -336,6 +356,14 @@ class ExamsViewModel(
             bgu4uFallbackFinalGradesByCourseKey = bgu4uFallbackFinalByKey,
         ).takeIf { it.gradedCourseCount > 0 }
 
+        val gezerSyncedAtMs = GezerExamRules.resolveLastSyncedAtMs(
+            hasGezerId = hasGezerId,
+            exams = exams,
+            sessionSyncedAtMs = ctrl.lastSessionSyncedAtMs,
+        )
+        val mobittiSyncedAtMs = mobittiExams.maxOfOrNull { it.lastSyncedAt } ?: 0L
+        val combinedSyncedAtMs = maxOf(gezerSyncedAtMs, mobittiSyncedAtMs, ctrl.lastSessionSyncedAtMs)
+
         ExamsUiState(
             isInitialLoading = false,
             hasGezerId = hasGezerId,
@@ -354,11 +382,7 @@ class ExamsViewModel(
             gradeCourseGroups = gradeCourseCards,
             semesterSummary = summary,
             todayEpochDay = ctrl.todayEpochDay,
-            lastSyncedAtMs = GezerExamRules.resolveLastSyncedAtMs(
-                hasGezerId = hasGezerId,
-                exams = exams,
-                sessionSyncedAtMs = ctrl.lastSessionSyncedAtMs,
-            ),
+            lastSyncedAtMs = combinedSyncedAtMs,
             bgu4uLastSyncedAtMs = bgu4uCourses.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             highlightedExamId = ctrl.highlightedExamId,
             scrollToExamId = ctrl.scrollToExamId,
@@ -375,15 +399,17 @@ class ExamsViewModel(
     fun onScreenVisible() {
         refreshClock()
         val state = uiState.value
-        if (state.isInitialLoading || !state.hasGezerId) return
+        if (state.isInitialLoading) return
         if (controls.value.isConnectingId || controls.value.isRefreshing) return
         if (!hasAutoSyncedOnEnter) {
             hasAutoSyncedOnEnter = true
             val now = System.currentTimeMillis()
             val isStale = state.lastSyncedAtMs == 0L ||
                 (now - state.lastSyncedAtMs) > STALE_THRESHOLD_MS
-            val isBgu4uStale = state.bgu4uLastSyncedAtMs == 0L ||
-                (now - state.bgu4uLastSyncedAtMs) > BGU4U_STALE_THRESHOLD_MS
+            val isBgu4uStale = state.hasGezerId && (
+                state.bgu4uLastSyncedAtMs == 0L ||
+                    (now - state.bgu4uLastSyncedAtMs) > BGU4U_STALE_THRESHOLD_MS
+                )
             if (isStale) {
                 refresh()
             } else if (isBgu4uStale) {
@@ -497,7 +523,15 @@ class ExamsViewModel(
                     needsCredentialUpdate = false,
                 )
             }
-            val result = gezerRepository.connectWithIdAndSync(candidateId = trimmed, includeHistory = true)
+            val result = coroutineScope {
+                val gezerDeferred = async {
+                    gezerRepository.connectWithIdAndSync(candidateId = trimmed, includeHistory = true)
+                }
+                val mobittiDeferred = async { mobittiRepository.syncExams() }
+                val gezerResult = gezerDeferred.await()
+                mobittiDeferred.await()
+                gezerResult
+            }
             result.fold(
                 onSuccess = { count ->
                     hasAutoSyncedOnEnter = true
@@ -531,29 +565,67 @@ class ExamsViewModel(
 
     fun refresh() {
         if (controls.value.isRefreshing || controls.value.isConnectingId) return
+        val hasGezerId = uiState.value.hasGezerId
         viewModelScope.launch {
             controls.update { it.copy(isRefreshing = true, error = null, needsCredentialUpdate = false) }
-            val result = coroutineScope {
-                val gezerDeferred = async { gezerRepository.syncExams(includeHistory = true) }
-                val bgu4uDeferred = async {
-                    // Fail softly on BGU4U so Gezer refresh still succeeds even if BGU4U is unreachable
-                    bgu4uRepository.syncTranscriptAndGrades()
-                }
-                val gezerResult = gezerDeferred.await()
-                bgu4uDeferred.await()
-                gezerResult
-            }
-            result.fold(
-                onSuccess = {
-                    hasAutoSyncedOnEnter = true
-                    controls.update {
-                        it.copy(
-                            isRefreshing = false,
-                            lastSessionSyncedAtMs = System.currentTimeMillis(),
-                        )
+            if (hasGezerId) {
+                val (gezerResult, mobittiResult) = coroutineScope {
+                    val gezerDeferred = async { gezerRepository.syncExams(includeHistory = true) }
+                    val mobittiDeferred = async { mobittiRepository.syncExams() }
+                    val bgu4uDeferred = async {
+                        // Fail softly on BGU4U so Gezer refresh still succeeds even if BGU4U is unreachable
+                        bgu4uRepository.syncTranscriptAndGrades()
                     }
-                },
-                onFailure = { err ->
+                    val g = gezerDeferred.await()
+                    val m = mobittiDeferred.await()
+                    bgu4uDeferred.await()
+                    g to m
+                }
+                if (gezerResult.isSuccess || mobittiResult.isSuccess) {
+                    hasAutoSyncedOnEnter = true
+                    val mobittiAuthError = mobittiResult.exceptionOrNull() as? MobittiAuthException
+                    val gezerFailure = gezerResult.exceptionOrNull()
+                    if (gezerFailure != null) {
+                        val mapped = AppErrorMapper.from(
+                            throwable = gezerFailure,
+                            fallback = "Could not refresh exams from BGU Gezer.",
+                            source = ErrorSource.GEZER,
+                            hasCachedData = uiState.value.lastSyncedAtMs > 0L,
+                        )
+                        controls.update {
+                            it.copy(
+                                isRefreshing = false,
+                                lastSessionSyncedAtMs = System.currentTimeMillis(),
+                                error = mapped,
+                                needsCredentialUpdate = mapped.needsCredentialUpdate ||
+                                    (gezerFailure as? GezerAuthException)?.isInvalidCredentials == true,
+                            )
+                        }
+                    } else if (mobittiAuthError?.isInvalidCredentials == true) {
+                        val mapped = AppErrorMapper.from(
+                            throwable = mobittiAuthError,
+                            fallback = "Could not sync exam rooms from MyBGU.",
+                            source = ErrorSource.MOBITTI,
+                            hasCachedData = true,
+                        )
+                        controls.update {
+                            it.copy(
+                                isRefreshing = false,
+                                lastSessionSyncedAtMs = System.currentTimeMillis(),
+                                error = mapped,
+                                needsCredentialUpdate = true,
+                            )
+                        }
+                    } else {
+                        controls.update {
+                            it.copy(
+                                isRefreshing = false,
+                                lastSessionSyncedAtMs = System.currentTimeMillis(),
+                            )
+                        }
+                    }
+                } else {
+                    val err = gezerResult.exceptionOrNull() ?: mobittiResult.exceptionOrNull()
                     val hasCached = uiState.value.lastSyncedAtMs > 0L
                     val mapped = AppErrorMapper.from(
                         throwable = err,
@@ -566,11 +638,42 @@ class ExamsViewModel(
                             isRefreshing = false,
                             error = mapped,
                             needsCredentialUpdate = mapped.needsCredentialUpdate ||
-                                (err as? GezerAuthException)?.isInvalidCredentials == true,
+                                (err as? GezerAuthException)?.isInvalidCredentials == true ||
+                                (err as? MobittiAuthException)?.isInvalidCredentials == true,
                         )
                     }
-                },
-            )
+                }
+            } else {
+                val mobittiResult = mobittiRepository.syncExams()
+                mobittiResult.fold(
+                    onSuccess = {
+                        hasAutoSyncedOnEnter = true
+                        controls.update {
+                            it.copy(
+                                isRefreshing = false,
+                                lastSessionSyncedAtMs = System.currentTimeMillis(),
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        val hasCached = uiState.value.lastSyncedAtMs > 0L
+                        val mapped = AppErrorMapper.from(
+                            throwable = err,
+                            fallback = "Could not refresh upcoming exams from MyBGU.",
+                            source = ErrorSource.MOBITTI,
+                            hasCachedData = hasCached,
+                        )
+                        controls.update {
+                            it.copy(
+                                isRefreshing = false,
+                                error = mapped,
+                                needsCredentialUpdate = mapped.needsCredentialUpdate ||
+                                    (err as? MobittiAuthException)?.isInvalidCredentials == true,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -612,8 +715,12 @@ class ExamsViewModel(
         }
     }
 
-    fun addSingleExamToCalendar(activityContext: Context, exam: ExamRecordEntity) {
-        CalendarExportHelper.openInsertExamEventIntent(activityContext, exam)
+    fun addSingleExamToCalendar(
+        activityContext: Context,
+        exam: ExamRecordEntity,
+        scheduleDetails: ExamScheduleDetails? = null,
+    ) {
+        CalendarExportHelper.openInsertExamEventIntent(activityContext, exam, scheduleDetails)
             .onFailure { error ->
                 snackbarEvent.value = AppSnackbarEvent(
                     message = AppErrorMapper.message(
@@ -626,17 +733,22 @@ class ExamsViewModel(
     }
 
     fun exportSelectedExamsToCalendar(activityContext: Context, selectedMoeds: Set<String>) {
-        val upcomingExams = uiState.value.upcomingExams.map { it.exam }
-        val filtered = GezerExamRules.filterUpcomingBySelectedMoeds(
-            upcomingExams = upcomingExams,
-            selectedMoeds = selectedMoeds,
-        )
+        val upcomingModels = uiState.value.upcomingExams
+        val normalizedSelected = selectedMoeds.map { GezerExamRules.normalizeMoedLabel(it) }.toSet()
+        val filtered = if (normalizedSelected.isEmpty()) {
+            emptyList()
+        } else {
+            upcomingModels.filter { GezerExamRules.normalizeMoedLabel(it.exam.moed) in normalizedSelected }
+        }
         if (filtered.isEmpty()) {
             snackbarEvent.value = AppSnackbarEvent(message = "Select at least one exam type to export.")
             return
         }
         viewModelScope.launch {
-            CalendarExportHelper.exportAndShareExamsIcs(activityContext, filtered)
+            CalendarExportHelper.exportAndShareScheduledExamsIcs(
+                activityContext = activityContext,
+                exams = filtered.map { it.exam to it.scheduleDetails },
+            )
                 .onSuccess { count ->
                     snackbarEvent.value = AppSnackbarEvent(
                         message = if (count == 1) "Exported 1 exam to calendar" else "Exported $count exams to calendar",
@@ -657,6 +769,7 @@ class ExamsViewModel(
     class Factory(
         private val credentialStore: CredentialProvider,
         private val gezerRepository: GezerRepository,
+        private val mobittiRepository: MobittiRepository,
         private val bgu4uRepository: Bgu4uRepository,
         private val moodleRepository: MoodleRepository,
         private val pdfManager: GezerExamPdfManager,
@@ -668,6 +781,7 @@ class ExamsViewModel(
             return ExamsViewModel(
                 credentialStore = credentialStore,
                 gezerRepository = gezerRepository,
+                mobittiRepository = mobittiRepository,
                 bgu4uRepository = bgu4uRepository,
                 moodleRepository = moodleRepository,
                 pdfManager = pdfManager,

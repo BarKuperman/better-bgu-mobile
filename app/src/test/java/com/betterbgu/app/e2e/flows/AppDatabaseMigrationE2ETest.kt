@@ -11,6 +11,8 @@ import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.Bgu4uGradeDistributionEntity
 import com.betterbgu.app.core.database.Bgu4uTranscriptSummaryEntity
 import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.database.MobittiExamEntity
+import com.betterbgu.app.core.database.MobittiMessageEntity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -101,6 +103,7 @@ class AppDatabaseMigrationE2ETest {
                 AppDatabase.MIGRATION_10_11,
                 AppDatabase.MIGRATION_11_12,
                 AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14,
             )
             .allowMainThreadQueries()
             .build()
@@ -211,6 +214,51 @@ class AppDatabaseMigrationE2ETest {
                 )
                 assertEquals(1, roomDb.bgu4uDao().getAllCoursesOnce().size)
                 assertNotNull(roomDb.bgu4uDao().getDistribution("202.1.2041_2027_1_FINAL_ALL"))
+
+                // Verify v14 Mobitti exams & private messages tables
+                roomDb.mobittiDao().upsertAllExams(
+                    listOf(
+                        MobittiExamEntity(
+                            id = "mobitti_exam_1",
+                            externalId = "1",
+                            courseName = "מערכות הפעלה",
+                            term = "א'",
+                            examType = "1",
+                            dateText = "05/02/2027",
+                            examDateEpochDay = 20854L,
+                            startTime = "09:00",
+                            endTime = null,
+                            room = "חדר 201",
+                            roomRaw = "חדר 201",
+                            building = "בנין 34",
+                            campus = "מרכז",
+                            lastUpdatedText = "01/02/2027 10:15",
+                            registeredToExam = true,
+                            lastSyncedAt = 1763200000000L,
+                        ),
+                    ),
+                )
+                roomDb.mobittiDao().upsertAllMessages(
+                    listOf(
+                        MobittiMessageEntity(
+                            messageId = "msg_1",
+                            sender = "מדור בחינות",
+                            title = "שיבוץ חדרים",
+                            timeText = "2027-01-01 10:00",
+                            sentAtEpochMs = 1767254400000L,
+                            fieldsJson = "[]",
+                            bodyHtml = "<p>פורסמו חדרי הבחינה</p>",
+                            bodyPreview = "פורסמו חדרי הבחינה",
+                            isMobittiMessage = true,
+                            isAcademicMessage = true,
+                            isPinned = false,
+                            isRead = false,
+                            lastSyncedAt = 1763200000000L,
+                        ),
+                    ),
+                )
+                assertEquals(1, roomDb.mobittiDao().getAllExamsOnce().size)
+                assertEquals(1, roomDb.mobittiDao().getAllMessagesOnce().size)
             }
         } finally {
             roomDb.close()

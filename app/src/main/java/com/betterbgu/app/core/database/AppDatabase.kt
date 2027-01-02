@@ -32,8 +32,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Bgu4uTranscriptSummaryEntity::class,
         Bgu4uCourseRecordEntity::class,
         Bgu4uGradeDistributionEntity::class,
+        MobittiExamEntity::class,
+        MobittiMessageEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -55,6 +57,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun zoomMeetingDao(): ZoomMeetingDao
     abstract fun examDao(): ExamDao
     abstract fun bgu4uDao(): Bgu4uDao
+    abstract fun mobittiDao(): MobittiDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -613,6 +616,58 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `mobitti_exams` (
+                        `id` TEXT NOT NULL,
+                        `externalId` TEXT NOT NULL,
+                        `courseName` TEXT NOT NULL,
+                        `term` TEXT NOT NULL,
+                        `examType` TEXT NOT NULL,
+                        `dateText` TEXT NOT NULL,
+                        `examDateEpochDay` INTEGER,
+                        `startTime` TEXT,
+                        `endTime` TEXT,
+                        `room` TEXT,
+                        `roomRaw` TEXT NOT NULL,
+                        `building` TEXT,
+                        `campus` TEXT,
+                        `lastUpdatedText` TEXT NOT NULL,
+                        `registeredToExam` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_mobitti_exams_examDateEpochDay` ON `mobitti_exams` (`examDateEpochDay`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `mobitti_messages` (
+                        `messageId` TEXT NOT NULL,
+                        `sender` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `timeText` TEXT NOT NULL,
+                        `sentAtEpochMs` INTEGER NOT NULL,
+                        `fieldsJson` TEXT NOT NULL,
+                        `bodyHtml` TEXT NOT NULL,
+                        `bodyPreview` TEXT NOT NULL,
+                        `isMobittiMessage` INTEGER NOT NULL,
+                        `isAcademicMessage` INTEGER NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        `isRead` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`messageId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_mobitti_messages_sentAtEpochMs` ON `mobitti_messages` (`sentAtEpochMs`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_mobitti_messages_isRead` ON `mobitti_messages` (`isRead`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -632,6 +687,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
+                    MIGRATION_13_14,
                 )
                 .build()
         }

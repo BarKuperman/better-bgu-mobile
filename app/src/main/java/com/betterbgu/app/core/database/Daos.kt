@@ -974,5 +974,62 @@ interface Bgu4uDao {
     suspend fun clearDistributions()
 }
 
+@Dao
+interface MobittiDao {
+    @Query(
+        """
+        SELECT * FROM mobitti_exams
+        ORDER BY CASE WHEN examDateEpochDay IS NULL THEN 1 ELSE 0 END ASC,
+                 examDateEpochDay ASC,
+                 CASE WHEN startTime IS NULL THEN 1 ELSE 0 END ASC,
+                 startTime ASC,
+                 courseName ASC
+        """,
+    )
+    fun observeAllExams(): Flow<List<MobittiExamEntity>>
+
+    @Query("SELECT * FROM mobitti_exams")
+    suspend fun getAllExamsOnce(): List<MobittiExamEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllExams(exams: List<MobittiExamEntity>)
+
+    @Query("DELETE FROM mobitti_exams")
+    suspend fun clearExams()
+
+    @Query(
+        """
+        SELECT * FROM mobitti_messages
+        ORDER BY isPinned DESC, sentAtEpochMs DESC, messageId DESC
+        """,
+    )
+    fun observeAllMessages(): Flow<List<MobittiMessageEntity>>
+
+    @Query("SELECT * FROM mobitti_messages WHERE messageId = :messageId LIMIT 1")
+    fun observeMessageById(messageId: String): Flow<MobittiMessageEntity?>
+
+    @Query("SELECT COUNT(*) FROM mobitti_messages WHERE isRead = 0")
+    fun observeUnreadMessagesCount(): Flow<Int>
+
+    @Query("SELECT * FROM mobitti_messages")
+    suspend fun getAllMessagesOnce(): List<MobittiMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllMessages(messages: List<MobittiMessageEntity>)
+
+    @Query("UPDATE mobitti_messages SET isRead = 1 WHERE messageId = :messageId")
+    suspend fun markMessageRead(messageId: String)
+
+    @Query("UPDATE mobitti_messages SET isRead = 1 WHERE isRead = 0")
+    suspend fun markAllMessagesRead()
+
+    @Query("DELETE FROM mobitti_messages WHERE messageId NOT IN (:keepIds)")
+    suspend fun deleteMissingMessages(keepIds: List<String>)
+
+    @Query("DELETE FROM mobitti_messages")
+    suspend fun clearMessages()
+}
+
+
 
 

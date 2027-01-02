@@ -659,5 +659,54 @@ data class Bgu4uGradeDistributionEntity(
     val fetchedAt: Long,
 )
 
+@Entity(
+    tableName = "mobitti_exams",
+    indices = [
+        Index(value = ["examDateEpochDay"]),
+    ],
+)
+data class MobittiExamEntity(
+    @PrimaryKey val id: String,
+    val externalId: String,
+    val courseName: String,
+    val term: String,
+    val examType: String,
+    val dateText: String,
+    val examDateEpochDay: Long?,
+    val startTime: String?,
+    val endTime: String?,
+    val room: String?,
+    val roomRaw: String,
+    val building: String?,
+    val campus: String?,
+    val lastUpdatedText: String,
+    val registeredToExam: Boolean,
+    val lastSyncedAt: Long,
+)
+
+@Entity(
+    tableName = "mobitti_messages",
+    indices = [
+        Index(value = ["sentAtEpochMs"]),
+        Index(value = ["isRead"]),
+    ],
+)
+data class MobittiMessageEntity(
+    @PrimaryKey val messageId: String,
+    val sender: String,
+    val title: String,
+    val timeText: String,
+    val sentAtEpochMs: Long,
+    val fieldsJson: String,
+    val bodyHtml: String,
+    val bodyPreview: String,
+    val isMobittiMessage: Boolean,
+    val isAcademicMessage: Boolean,
+    val isPinned: Boolean,
+    val isRead: Boolean = false,
+    val lastSyncedAt: Long,
+)
+
+
 
 

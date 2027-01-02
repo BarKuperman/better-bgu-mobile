@@ -8,6 +8,7 @@ import com.betterbgu.app.core.network.LogRedactor
 import com.betterbgu.app.core.network.MoodleRestException
 import com.betterbgu.app.core.network.bgu4u.Bgu4uAuthException
 import com.betterbgu.app.core.network.gezer.GezerAuthException
+import com.betterbgu.app.core.network.mobitti.MobittiAuthException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import java.io.InterruptedIOException
@@ -171,6 +172,33 @@ object AppErrorMapper {
                     tone = AppErrorTone.ERROR,
                     isRetryable = true,
                     needsCredentialUpdate = true,
+                )
+            }
+        }
+
+        chain.firstNotNullOfOrNull { it as? MobittiAuthException }?.let { err ->
+            val cleaned = sanitizeUserMessage(err.message)
+            return when {
+                err.isInvalidCredentials || err.isAuthPaused -> AppError(
+                    kind = AppErrorKind.INVALID_CREDENTIALS,
+                    message = if (isSafeUserMessage(cleaned)) {
+                        cleaned
+                    } else {
+                        "MyBGU rejected your BGU credentials. Please sign in again to refresh them."
+                    },
+                    tone = AppErrorTone.ERROR,
+                    isRetryable = false,
+                    needsCredentialUpdate = true,
+                )
+                else -> AppError(
+                    kind = AppErrorKind.AUTH_EXPIRED,
+                    message = if (isSafeUserMessage(cleaned)) {
+                        cleaned
+                    } else {
+                        "MyBGU session expired. Please try again."
+                    },
+                    tone = AppErrorTone.ERROR,
+                    isRetryable = true,
                 )
             }
         }
@@ -521,6 +549,7 @@ object AppErrorMapper {
 
     private fun serviceLabel(source: ErrorSource): String = when (source) {
         ErrorSource.GEZER -> "BGU Gezer"
+        ErrorSource.MOBITTI -> "MyBGU"
         ErrorSource.MOODLE,
         ErrorSource.PLAYER,
         ErrorSource.DOWNLOAD,

@@ -143,6 +143,7 @@ private object Routes {
     const val QUIZ_DETAIL = "quiz/{quizId}?courseId={courseId}&showCourseJump={showCourseJump}"
     const val QUIZ_ATTEMPT_QUESTIONS = "quiz/{quizId}/attempt/{attemptId}?isReview={isReview}"
     const val ANNOUNCEMENT_DETAIL = "announcement/{discussionId}?showCourseJump={showCourseJump}"
+    const val BGU_INBOX_DETAIL = "bgu_inbox/{messageId}"
     const val FORUM_DISCUSSIONS = "forum/{forumId}"
     const val FORUM_DISCUSSION_DETAIL = "forum_discussion/{discussionId}?showCourseJump={showCourseJump}"
 
@@ -174,6 +175,9 @@ private object Routes {
 
     fun announcementDetail(discussionId: Long, showCourseJump: Boolean): String =
         "announcement/$discussionId?showCourseJump=$showCourseJump"
+
+    fun bguInboxDetail(messageId: String): String =
+        "bgu_inbox/${android.net.Uri.encode(messageId)}"
 
     fun forumDiscussions(forumId: Long): String = "forum/$forumId"
 
@@ -609,6 +613,7 @@ private fun AuthenticatedGraph(
                                         factory = CoursesViewModel.Factory(
                                             repository = appContainer.repository,
                                             settingsRepository = appContainer.settingsRepository,
+                                            mobittiRepository = appContainer.mobittiRepository,
                                         ),
                                     )
                                     if (selectedTab == MainTab.COURSES) {
@@ -787,6 +792,7 @@ private fun AuthenticatedGraph(
                 factory = ExamsViewModel.Factory(
                     credentialStore = appContainer.credentialStore,
                     gezerRepository = appContainer.gezerRepository,
+                    mobittiRepository = appContainer.mobittiRepository,
                     bgu4uRepository = appContainer.bgu4uRepository,
                     moodleRepository = appContainer.repository,
                     pdfManager = appContainer.gezerExamPdfManager,
@@ -987,15 +993,16 @@ private fun AuthenticatedGraph(
                 ),
             ) { backStackEntry ->
                 val tabArg = backStackEntry.arguments?.getInt("tab") ?: 0
-                val initialTab = if (tabArg == 1) {
-                    com.betterbgu.app.feature.announcements.NotificationsHubTab.WATCHED_FORUMS
-                } else {
-                    com.betterbgu.app.feature.announcements.NotificationsHubTab.ANNOUNCEMENTS
+                val initialTab = when (tabArg) {
+                    1 -> com.betterbgu.app.feature.announcements.NotificationsHubTab.WATCHED_FORUMS
+                    2 -> com.betterbgu.app.feature.announcements.NotificationsHubTab.BGU_INBOX
+                    else -> com.betterbgu.app.feature.announcements.NotificationsHubTab.ANNOUNCEMENTS
                 }
                 val allVm: AllAnnouncementsViewModel = viewModel(
                     key = "all_notifications_$tabArg",
                     factory = AllAnnouncementsViewModel.Factory(
                         repository = appContainer.repository,
+                        mobittiRepository = appContainer.mobittiRepository,
                         initialTab = initialTab,
                     ),
                 )
@@ -1025,6 +1032,9 @@ private fun AuthenticatedGraph(
                             ),
                         )
                     },
+                    onOpenBguInboxMessage = { messageId ->
+                        navController.navigate(Routes.bguInboxDetail(messageId))
+                    },
                     announcementDetailPane = { discussionId ->
                         EmbeddedAnnouncementDetail(
                             discussionId = discussionId,
@@ -1043,6 +1053,29 @@ private fun AuthenticatedGraph(
                             },
                         )
                     },
+                    bguInboxDetailPane = { messageId ->
+                        com.betterbgu.app.feature.announcements.BguInboxMessageDetailScreen(
+                            messageId = messageId,
+                            mobittiRepository = appContainer.mobittiRepository,
+                            onNavigateBack = {},
+                            isEmbedded = true,
+                        )
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.BGU_INBOX_DETAIL,
+                arguments = listOf(
+                    navArgument("messageId") { type = NavType.StringType },
+                ),
+            ) { backStackEntry ->
+                val messageId = backStackEntry.arguments?.getString("messageId") ?: return@composable
+                com.betterbgu.app.feature.announcements.BguInboxMessageDetailScreen(
+                    messageId = messageId,
+                    mobittiRepository = appContainer.mobittiRepository,
+                    onNavigateBack = { navController.popBackStack() },
+                    isEmbedded = false,
                 )
             }
 

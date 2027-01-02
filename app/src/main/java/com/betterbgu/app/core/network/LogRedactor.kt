@@ -7,10 +7,13 @@ package com.betterbgu.app.core.network
  */
 object LogRedactor {
     private val querySecretRegex = Regex(
-        """(?i)(\b(?:wstoken|token|privatetoken|password|pass|sesskey|logintoken|id|expars|username|userid|idnumber|email|fullname|p_key|session|cs|p_instance|p_page_submission_id|pSalt|pPageItemsProtected|P101_X1|P101_X2|P101_X3)\s*=\s*)([^&\s"',;}\]/]+)""",
+        """(?i)(\b(?:wstoken|token|privatetoken|password|pass|sesskey|logintoken|id|expars|username|userid|idnumber|email|fullname|p_key|session|cs|p_instance|p_page_submission_id|pSalt|pPageItemsProtected|P101_X1|P101_X2|P101_X3|appRequest|deviceId|device_id|login_name|studentId)\s*=\s*)([^&\s"',;}\]/]+)""",
     )
     private val jsonStringSecretRegex = Regex(
-        """(?i)("(?:wstoken|token|privatetoken|password|pass|sesskey|logintoken|id|expars|username|fullname|firstname|lastname|userfullname|email|idnumber|userpictureurl|p_key|salt|protected|ck)"\s*:\s*")((?:\\.|[^"\\])+)(")""",
+        """(?i)("(?:wstoken|token|privatetoken|password|pass|sesskey|logintoken|id|expars|username|fullname|firstname|lastname|userfullname|email|idnumber|userpictureurl|p_key|salt|protected|ck|studentId|payToken|queryUrl|imageBase64|deviceId|device_id)"\s*:\s*")((?:\\.|[^"\\])+)(")""",
+    )
+    private val xmlSecretTagRegex = Regex(
+        """(?i)(<(?:pass|login_name|payToken|device_id|id)>)([^<]*)(</(?:pass|login_name|payToken|device_id|id)>)""",
     )
     private val apexItemSecretRegex = Regex(
         """(?i)("n"\s*:\s*"P101_X[123]"\s*,\s*"v"\s*:\s*")((?:\\.|[^"\\])*)(")""",
@@ -36,6 +39,7 @@ object LogRedactor {
         val scrubbed = input
             .replace(querySecretRegex, "$1[REDACTED]")
             .replace(jsonStringSecretRegex, "$1[REDACTED]$3")
+            .replace(xmlSecretTagRegex, "$1[REDACTED]$3")
             .replace(apexItemSecretRegex, "$1[REDACTED]$3")
             .replace(jsonNumericPiiRegex, "$1\"[REDACTED]\"")
             .replace(cookieSecretRegex, "$1[REDACTED]")

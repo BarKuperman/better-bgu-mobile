@@ -36,6 +36,7 @@ internal data class AppContainerConfig(
     val gezerBaseUrl: String = com.betterbgu.app.core.network.gezer.GezerClient.DEFAULT_BASE_URL,
     val bgu4uPortalBaseUrl: String = com.betterbgu.app.core.network.bgu4u.Bgu4uClient.DEFAULT_PORTAL_BASE_URL,
     val bgu4uReportsBaseUrl: String = com.betterbgu.app.core.network.bgu4u.Bgu4uClient.DEFAULT_REPORTS_BASE_URL,
+    val mobittiBaseUrl: String = com.betterbgu.app.core.network.mobitti.MobittiConstants.DEFAULT_BASE_URL,
     val pdfTextExtractor: com.betterbgu.app.core.network.bgu4u.PdfTextExtractor? = null,
     val bguCourseCatalogRemoteClient: com.betterbgu.app.core.bgu4u.BguCourseCatalogRemoteClient? = null,
     val mobileMinSpacingMs: Long = MoodleMobileClient.DEFAULT_MIN_REQUEST_SPACING_MS,
@@ -98,6 +99,7 @@ class AppContainer internal constructor(
                 mobileClient.clearCachedToken()
                 gezerClient.clearSession()
                 bgu4uClient.clearSession()
+                mobittiClient.clearCachedToken()
             },
             onAccountSwitchCleanup = { signOutCoordinator.clearLocalAccountData().getOrThrow() },
         )
@@ -181,6 +183,26 @@ class AppContainer internal constructor(
             portalBaseUrl = config.bgu4uPortalBaseUrl,
             reportsBaseUrl = config.bgu4uReportsBaseUrl,
             errorSink = apiErrorLogger,
+        )
+    }
+
+    val mobittiHttpClient: OkHttpClient by lazy {
+        com.betterbgu.app.core.network.mobitti.MobittiClient.createHttpClient()
+    }
+
+    val mobittiClient: com.betterbgu.app.core.network.mobitti.MobittiClient by lazy {
+        com.betterbgu.app.core.network.mobitti.MobittiClient(
+            httpClient = mobittiHttpClient,
+            credentialProvider = credentialStore,
+            baseUrl = config.mobittiBaseUrl,
+            errorSink = apiErrorLogger,
+        )
+    }
+
+    val mobittiRepository: com.betterbgu.app.core.mobitti.MobittiRepository by lazy {
+        com.betterbgu.app.core.mobitti.MobittiRepository(
+            database = database,
+            mobittiClient = mobittiClient,
         )
     }
 
@@ -418,6 +440,7 @@ class AppContainer internal constructor(
                         imageHttpClient.dispatcher.cancelAll()
                         gezerHttpClient.dispatcher.cancelAll()
                         bgu4uHttpClient.dispatcher.cancelAll()
+                        mobittiHttpClient.dispatcher.cancelAll()
                     }
                     announcementNotificationScheduler.cancelAndAwait()
                     assignmentReminderScheduler.cancelAndAwait()
@@ -450,6 +473,7 @@ class AppContainer internal constructor(
                     mobileClient.clearCachedToken()
                     gezerClient.clearSession()
                     bgu4uClient.clearSession()
+                    mobittiClient.clearSession()
                     authManager.logout()
                     authSessionController.onSignedOut()
                 }
@@ -473,6 +497,11 @@ class AppContainer internal constructor(
             bgu4uHttpClient.dispatcher.cancelAll()
             bgu4uHttpClient.dispatcher.executorService.shutdownNow()
             bgu4uHttpClient.connectionPool.evictAll()
+        }
+        runCatching {
+            mobittiHttpClient.dispatcher.cancelAll()
+            mobittiHttpClient.dispatcher.executorService.shutdownNow()
+            mobittiHttpClient.connectionPool.evictAll()
         }
         runCatching {
             config.database?.close() ?: database.close()

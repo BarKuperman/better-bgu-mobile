@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -16,6 +17,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -42,9 +44,20 @@ interface CredentialProvider {
     suspend fun saveGezerId(idNumber: String) {}
     suspend fun getGezerId(): String? = null
     suspend fun clearGezerId() {}
+    suspend fun saveMobittiToken(token: String) {}
+    suspend fun getMobittiToken(): String? = null
+    suspend fun clearMobittiToken() {}
+    suspend fun getOrCreateMobittiDeviceId(): String = DEFAULT_TEST_MOBITTI_DEVICE_ID
+    suspend fun clearMobittiDeviceId() {}
+    suspend fun setMobittiAuthPaused(paused: Boolean) {}
+    suspend fun isMobittiAuthPaused(): Boolean = false
     suspend fun getLastAuthenticatedUsername(): String? = getUsername()
     suspend fun clearCredentialsForReauth() { clear() }
     suspend fun clear()
+
+    companion object {
+        const val DEFAULT_TEST_MOBITTI_DEVICE_ID = "0123456789abcdef"
+    }
 }
 
 private val Context.credentialsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -74,6 +87,10 @@ class CredentialStore(
             prefs[KEY_IV] = ivB64
             prefs[KEY_USERNAME_HINT] = username
             prefs[KEY_LAST_AUTHENTICATED_USERNAME] = username
+            // Fresh credentials unpause Mobitti and invalidate any stale token from a prior password.
+            prefs.remove(KEY_MOBITTI_TOKEN_CIPHERTEXT)
+            prefs.remove(KEY_MOBITTI_TOKEN_IV)
+            prefs[KEY_MOBITTI_AUTH_PAUSED] = false
         }
     }
 
@@ -167,6 +184,71 @@ class CredentialStore(
         }
     }
 
+    override suspend fun saveMobittiToken(token: String) {
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) return
+        val (ciphertextB64, ivB64) = encryptString(trimmed)
+        context.credentialsDataStore.edit { prefs ->
+            prefs[KEY_MOBITTI_TOKEN_CIPHERTEXT] = ciphertextB64
+            prefs[KEY_MOBITTI_TOKEN_IV] = ivB64
+        }
+    }
+
+    override suspend fun getMobittiToken(): String? {
+        val prefs = context.credentialsDataStore.data.first()
+        val ciphertextB64 = prefs[KEY_MOBITTI_TOKEN_CIPHERTEXT] ?: return null
+        val ivB64 = prefs[KEY_MOBITTI_TOKEN_IV] ?: return null
+        return runCatching {
+            decryptString(ciphertextB64, ivB64).takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    override suspend fun clearMobittiToken() {
+        context.credentialsDataStore.edit { prefs ->
+            prefs.remove(KEY_MOBITTI_TOKEN_CIPHERTEXT)
+            prefs.remove(KEY_MOBITTI_TOKEN_IV)
+        }
+    }
+
+    override suspend fun getOrCreateMobittiDeviceId(): String {
+        val prefs = context.credentialsDataStore.data.first()
+        val ciphertextB64 = prefs[KEY_MOBITTI_DEVICE_ID_CIPHERTEXT]
+        val ivB64 = prefs[KEY_MOBITTI_DEVICE_ID_IV]
+        if (ciphertextB64 != null && ivB64 != null) {
+            val existing = runCatching {
+                decryptString(ciphertextB64, ivB64).takeIf { it.length == 16 }
+            }.getOrNull()
+            if (existing != null) return existing
+        }
+        val bytes = ByteArray(8)
+        SecureRandom().nextBytes(bytes)
+        val generated = bytes.joinToString("") { "%02x".format(it) }
+        val (encB64, encIvB64) = encryptString(generated)
+        context.credentialsDataStore.edit { editPrefs ->
+            editPrefs[KEY_MOBITTI_DEVICE_ID_CIPHERTEXT] = encB64
+            editPrefs[KEY_MOBITTI_DEVICE_ID_IV] = encIvB64
+        }
+        return generated
+    }
+
+    override suspend fun clearMobittiDeviceId() {
+        context.credentialsDataStore.edit { prefs ->
+            prefs.remove(KEY_MOBITTI_DEVICE_ID_CIPHERTEXT)
+            prefs.remove(KEY_MOBITTI_DEVICE_ID_IV)
+        }
+    }
+
+    override suspend fun setMobittiAuthPaused(paused: Boolean) {
+        context.credentialsDataStore.edit { prefs ->
+            prefs[KEY_MOBITTI_AUTH_PAUSED] = paused
+        }
+    }
+
+    override suspend fun isMobittiAuthPaused(): Boolean {
+        val prefs = context.credentialsDataStore.data.first()
+        return prefs[KEY_MOBITTI_AUTH_PAUSED] ?: false
+    }
+
     override suspend fun clearCredentialsForReauth() {
         context.credentialsDataStore.edit { prefs ->
             val ownerUsername = prefs[KEY_LAST_AUTHENTICATED_USERNAME] ?: prefs[KEY_USERNAME_HINT]
@@ -176,6 +258,9 @@ class CredentialStore(
             prefs.remove(KEY_TOKEN_CIPHERTEXT)
             prefs.remove(KEY_TOKEN_IV)
             prefs.remove(KEY_MOODLE_USER_ID)
+            prefs.remove(KEY_MOBITTI_TOKEN_CIPHERTEXT)
+            prefs.remove(KEY_MOBITTI_TOKEN_IV)
+            prefs.remove(KEY_MOBITTI_AUTH_PAUSED)
             if (!ownerUsername.isNullOrBlank()) {
                 prefs[KEY_LAST_AUTHENTICATED_USERNAME] = ownerUsername
             }
@@ -241,5 +326,10 @@ class CredentialStore(
         private val KEY_LAST_AUTHENTICATED_USERNAME = stringPreferencesKey("last_authenticated_username")
         private val KEY_GEZER_ID_CIPHERTEXT = stringPreferencesKey("enc_gezer_id")
         private val KEY_GEZER_ID_IV = stringPreferencesKey("enc_gezer_id_iv")
+        private val KEY_MOBITTI_TOKEN_CIPHERTEXT = stringPreferencesKey("enc_mobitti_token")
+        private val KEY_MOBITTI_TOKEN_IV = stringPreferencesKey("enc_mobitti_token_iv")
+        private val KEY_MOBITTI_DEVICE_ID_CIPHERTEXT = stringPreferencesKey("enc_mobitti_device_id")
+        private val KEY_MOBITTI_DEVICE_ID_IV = stringPreferencesKey("enc_mobitti_device_id_iv")
+        private val KEY_MOBITTI_AUTH_PAUSED = booleanPreferencesKey("mobitti_auth_paused")
     }
 }

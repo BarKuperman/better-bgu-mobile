@@ -24,6 +24,7 @@ enum class AppErrorTone {
 enum class ErrorSource {
     MOODLE,
     GEZER,
+    MOBITTI,
     PLAYER,
     DOWNLOAD,
     FILE,
