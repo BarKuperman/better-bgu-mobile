@@ -18,10 +18,19 @@ data class SemesterGradeSummary(
     val semesterTitle: String,
     val gradedCourseCount: Int,
     val unweightedAverage: Double?,
+    val weightedAverage: Double? = null,
+    val weightedCredits: Double = 0.0,
+    val weightedCourseCount: Int = 0,
+    val creditsMatchedCourseCount: Int = 0,
     val count90Plus: Int = 0,
     val count80To89: Int = 0,
     val countBelow80: Int = 0,
-)
+) {
+    val displayAverage: Double? get() = weightedAverage ?: unweightedAverage
+    val isWeighted: Boolean get() = weightedAverage != null
+    val isPartiallyWeighted: Boolean
+        get() = weightedAverage != null && creditsMatchedCourseCount < gradedCourseCount
+}
 
 data class CourseExamGroup(
     val groupKey: String,
@@ -253,35 +262,58 @@ object GezerExamRules {
     }
 
     /**
-     * Computes an unweighted average and score-band distribution (`90+`, `80-89`, `<80`)
-     * of graded final courses in [semesterExams].
+     * Computes unweighted and (when BGU4U credits are available) credit-weighted averages plus
+     * score-band distribution (`90+`, `80-89`, `<80`) of graded final courses in [semesterExams].
      */
     fun computeSemesterSummary(
         semesterTitle: String,
         semesterExams: List<ExamRecordEntity>,
         bgu4uFallbackFinalGradesByCourseKey: Map<String, Double> = emptyMap(),
+        creditsByCourseKey: Map<String, Double> = emptyMap(),
     ): SemesterGradeSummary {
         val byCourse = semesterExams
             .filter { !isMidtermMoed(it.moed) && it.finalGradeValue != null }
             .groupBy { "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}" }
 
-        val courseFinalGrades = mutableListOf<Double>()
-        for (rows in byCourse.values) {
+        val courseFinalGrades = LinkedHashMap<String, Double>()
+        for ((courseKey, rows) in byCourse) {
             val latest = rows.maxWithOrNull(
                 compareBy<ExamRecordEntity> { it.examDateEpochDay ?: Long.MIN_VALUE }
                     .thenBy { it.publishedAtEpochMs }
                     .thenBy { moedSortRank(it.moed) },
             )
-            latest?.finalGradeValue?.let { courseFinalGrades.add(it) }
+            latest?.finalGradeValue?.let { courseFinalGrades[courseKey] = it }
         }
         for ((courseKey, fallbackGrade) in bgu4uFallbackFinalGradesByCourseKey) {
-            if (courseKey !in byCourse) {
-                courseFinalGrades.add(fallbackGrade)
+            if (courseKey !in courseFinalGrades) {
+                courseFinalGrades[courseKey] = fallbackGrade
             }
         }
 
-        val average = if (courseFinalGrades.isNotEmpty()) {
-            courseFinalGrades.average()
+        val grades = courseFinalGrades.values
+        val unweightedAverage = if (grades.isNotEmpty()) {
+            grades.average()
+        } else {
+            null
+        }
+
+        var weightedSum = 0.0
+        var weightedCredits = 0.0
+        var weightedCourseCount = 0
+        var creditsMatchedCourseCount = 0
+        for ((courseKey, grade) in courseFinalGrades) {
+            val credits = creditsByCourseKey[courseKey]
+            if (credits != null && credits >= 0.0) {
+                creditsMatchedCourseCount++
+                if (credits > 0.0) {
+                    weightedSum += grade * credits
+                    weightedCredits += credits
+                    weightedCourseCount++
+                }
+            }
+        }
+        val weightedAverage = if (weightedCredits > 0.0) {
+            weightedSum / weightedCredits
         } else {
             null
         }
@@ -289,11 +321,34 @@ object GezerExamRules {
         return SemesterGradeSummary(
             semesterTitle = semesterTitle,
             gradedCourseCount = courseFinalGrades.size,
-            unweightedAverage = average,
-            count90Plus = courseFinalGrades.count { it >= 90.0 },
-            count80To89 = courseFinalGrades.count { it >= 80.0 && it < 90.0 },
-            countBelow80 = courseFinalGrades.count { it < 80.0 },
+            unweightedAverage = unweightedAverage,
+            weightedAverage = weightedAverage,
+            weightedCredits = weightedCredits,
+            weightedCourseCount = weightedCourseCount,
+            creditsMatchedCourseCount = creditsMatchedCourseCount,
+            count90Plus = grades.count { it >= 90.0 },
+            count80To89 = grades.count { it >= 80.0 && it < 90.0 },
+            countBelow80 = grades.count { it < 80.0 },
         )
+    }
+
+    fun formatCredits(value: Double): String {
+        return if (value % 1.0 == 0.0) {
+            value.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", value)
+        }
+    }
+
+    fun formatSummarySubtitleHe(summary: SemesterGradeSummary): String {
+        return when {
+            summary.isWeighted && !summary.isPartiallyWeighted ->
+                "${summary.gradedCourseCount} קורסים עם ציון · ${formatCredits(summary.weightedCredits)} נק\"ז · ממוצע משוקלל"
+            summary.isWeighted ->
+                "${summary.gradedCourseCount} קורסים · ממוצע משוקלל (${summary.creditsMatchedCourseCount}/${summary.gradedCourseCount} עם נק\"ז · ${formatCredits(summary.weightedCredits)} נק\"ז)"
+            else ->
+                "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל"
+        }
     }
 
     /**

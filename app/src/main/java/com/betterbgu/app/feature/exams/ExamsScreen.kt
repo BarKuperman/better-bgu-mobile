@@ -1331,7 +1331,7 @@ private fun SemesterSummaryHeroCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
+                        text = GezerExamRules.formatSummarySubtitleHe(summary),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -1366,7 +1366,7 @@ private fun SemesterSummaryHeroCard(
                     }
                 }
 
-                summary.unweightedAverage?.let { avg ->
+                summary.displayAverage?.let { avg ->
                     VerticalDivider(
                         thickness = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -1374,7 +1374,7 @@ private fun SemesterSummaryHeroCard(
                     )
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
-                            text = String.format(Locale.US, "%.1f", avg),
+                            text = String.format(Locale.US, if (summary.isWeighted) "%.2f" else "%.1f", avg),
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -1406,15 +1406,15 @@ private fun SemesterSummaryHeroCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${summary.gradedCourseCount} קורסים עם ציון · ממוצע לא משוקלל",
+                            text = GezerExamRules.formatSummarySubtitleHe(summary),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    summary.unweightedAverage?.let { avg ->
+                    summary.displayAverage?.let { avg ->
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = String.format(Locale.US, "%.1f", avg),
+                                text = String.format(Locale.US, if (summary.isWeighted) "%.2f" else "%.1f", avg),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -1553,14 +1553,25 @@ private fun CourseGradeCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                BidiText(
-                    text = model.courseName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    BidiText(
+                        text = model.courseName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    model.credits?.takeIf { it > 0.0 }?.let { cr ->
+                        Text(
+                            text = "${GezerExamRules.formatCredits(cr)} נק\"ז",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (!model.headlineGradeText.isNullOrBlank()) {
                     Column(
                         horizontalAlignment = Alignment.End,

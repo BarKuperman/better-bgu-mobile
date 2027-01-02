@@ -283,6 +283,28 @@ object Bgu4uRules {
     }
 
     /**
+     * Resolves course credits (`נק"ז`) for a Gezer course from BGU4U transcript records.
+     * Prefers an exact `(courseNumber8, year, semester)` match, falling back to the most recent
+     * BGU4U record with matching `courseNumber8` and positive credits when the semester is not
+     * yet present on the transcript.
+     */
+    fun resolveCreditsForGezerCourse(
+        courseNumber: String,
+        semesterTitle: String,
+        bgu4uCourses: List<Bgu4uCourseRecordEntity>,
+    ): Double? {
+        matchBgu4uRecordForGezerCourse(courseNumber, semesterTitle, bgu4uCourses)?.let { matched ->
+            return matched.credits.takeIf { it >= 0.0 }
+        }
+        val digits = toCourseNumber8(courseNumber)
+        if (digits.length != 8) return null
+        return bgu4uCourses
+            .filter { it.courseNumber8 == digits && it.credits > 0.0 }
+            .maxWithOrNull(compareBy<Bgu4uCourseRecordEntity> { it.year }.thenBy { it.semester })
+            ?.credits
+    }
+
+    /**
      * Resolves a course-level fallback grade from BGU4U when Gezer has no grade yet.
      */
     fun resolveBgu4uCourseFallbackGrade(

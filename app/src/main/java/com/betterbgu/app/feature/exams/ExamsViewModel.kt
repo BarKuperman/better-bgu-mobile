@@ -74,6 +74,7 @@ data class CourseGradeCardModel(
     val headlineGradeText: String?,
     val headlineGradeValue: Double?,
     val isHeadlineFromBgu4u: Boolean = false,
+    val credits: Double? = null,
     val distributionTarget: GezerCourseDistributionTarget? = null,
     val sittings: List<ExamSittingModel>,
 ) {
@@ -308,6 +309,11 @@ class ExamsViewModel(
                 sittings = group.sittings,
                 matchedBgu4u = matchedBgu4u,
             )
+            val credits = Bgu4uRules.resolveCreditsForGezerCourse(
+                courseNumber = group.courseNumber,
+                semesterTitle = group.semesterTitle,
+                bgu4uCourses = bgu4uCourses,
+            )
             CourseGradeCardModel(
                 groupKey = group.groupKey,
                 semesterOrder = group.semesterOrder,
@@ -318,6 +324,7 @@ class ExamsViewModel(
                 headlineGradeText = headlineText,
                 headlineGradeValue = headlineValue,
                 isHeadlineFromBgu4u = bgu4uFallback != null,
+                credits = credits,
                 distributionTarget = distributionTarget,
                 sittings = group.sittings.map { sitting ->
                     ExamSittingModel(
@@ -337,12 +344,12 @@ class ExamsViewModel(
         } else {
             exams
         }
+        val summarySourceByCourse = summarySource.groupBy {
+            "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}"
+        }
         val bgu4uFallbackFinalByKey = buildMap<String, Double> {
-            val byCourse = summarySource.groupBy {
-                "${it.semesterTitle}|${it.courseNumber.ifBlank { it.courseName }}"
-            }
-            for ((courseKey, rows) in byCourse) {
-                if (rows.any { it.finalGradeValue != null }) continue
+            for ((courseKey, rows) in summarySourceByCourse) {
+                if (rows.any { !GezerExamRules.isMidtermMoed(it.moed) && it.finalGradeValue != null }) continue
                 val first = rows.first()
                 val matchedBgu4u = Bgu4uRules.matchBgu4uRecordForGezerCourse(
                     courseNumber = first.courseNumber,
@@ -355,10 +362,24 @@ class ExamsViewModel(
                 }
             }
         }
+        val creditsByCourseKey = buildMap<String, Double> {
+            for ((courseKey, rows) in summarySourceByCourse) {
+                val first = rows.first()
+                val credits = Bgu4uRules.resolveCreditsForGezerCourse(
+                    courseNumber = first.courseNumber,
+                    semesterTitle = first.semesterTitle,
+                    bgu4uCourses = bgu4uCourses,
+                )
+                if (credits != null) {
+                    put(courseKey, credits)
+                }
+            }
+        }
         val summary = GezerExamRules.computeSemesterSummary(
             semesterTitle = effectiveSemester ?: "כל הסמסטרים",
             semesterExams = summarySource,
             bgu4uFallbackFinalGradesByCourseKey = bgu4uFallbackFinalByKey,
+            creditsByCourseKey = creditsByCourseKey,
         ).takeIf { it.gradedCourseCount > 0 }
 
         val gezerSyncedAtMs = GezerExamRules.resolveLastSyncedAtMs(

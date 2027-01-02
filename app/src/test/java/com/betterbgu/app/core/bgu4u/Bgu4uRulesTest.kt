@@ -29,6 +29,37 @@ class Bgu4uRulesTest {
     }
 
     @Test
+    fun resolveCreditsForGezerCourse_prefersExactSemesterAndFallsBackToLatestCourseRecord() {
+        val older = sampleRecord("202.1.2011", 80, 4.0, Bgu4uGradeStatus.GRADED).copy(year = 2025, semester = 1)
+        val exact = sampleRecord("202.1.2011", 92, 4.5, Bgu4uGradeStatus.GRADED).copy(year = 2026, semester = 2)
+        val zeroCredit = sampleRecord("202.1.0001", null, 0.0, Bgu4uGradeStatus.PASS).copy(year = 2026, semester = 2)
+        val records = listOf(older, exact, zeroCredit)
+
+        // Exact semester match wins
+        assertEquals(
+            4.5,
+            Bgu4uRules.resolveCreditsForGezerCourse("20212011", "שנה\"ל תשפ''ו סמסטר ב'", records)!!,
+            0.001,
+        )
+        // Missing semester falls back to most recent record with positive credits
+        assertEquals(
+            4.5,
+            Bgu4uRules.resolveCreditsForGezerCourse("20212011", "שנה\"ל תשפ''ז סמסטר א'", records)!!,
+            0.001,
+        )
+        // Exact 0-credit match is returned as 0.0 (not null)
+        assertEquals(
+            0.0,
+            Bgu4uRules.resolveCreditsForGezerCourse("20210001", "שנה\"ל תשפ''ו סמסטר ב'", records)!!,
+            0.001,
+        )
+        // Unknown course returns null
+        assertNull(
+            Bgu4uRules.resolveCreditsForGezerCourse("99999999", "שנה\"ל תשפ''ו סמסטר ב'", records),
+        )
+    }
+
+    @Test
     fun computeSemesterSummary_calculatesCreditWeightedAverage() {
         val courses = listOf(
             sampleRecord("101.1.2031", 90, 5.0, Bgu4uGradeStatus.GRADED),
