@@ -68,7 +68,7 @@ Read these reference docs before making non-trivial UI or Moodle protocol change
 - `core/update/` — `AppUpdateManager` coordinates foreground checks, downloads and retries. `GitHubReleaseClient` fetches releases and assets, `AppUpdateRules` evaluates versions, `ApkInstaller` verifies and opens APKs, and `ReleaseNotes` parses basic Markdown.
 - `feature/updates/UpdateUi.kt` — The Courses consent prompt and update card, Storage & Diagnostics controls, and release details sheet share one manager from `AppContainer`.
 - `feature/` — Self-contained Compose screens & ViewModels (`auth`, `courses`, `coursehub` incl. `CourseDetailsScreen`, `coursepage`, `videos`, `files`, `assignments`, `quizzes`, `grades`, `announcements`, `forums`, `zoom`, `exams`, `bgu4u`, `more`, `overview`, `saved`, `watchlist`, `downloads`, `player`, `settings`).
-- `ui/navigation/AppNavHost.kt` — Single `NavHost` (root shell: Courses, Deadlines, Saved, More + dedicated routes for Exams, Grades, Historical Distributions, and Settings), routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
+- `ui/navigation/AppNavHost.kt` — Single `NavHost` (root shell: Courses, Calendar, Saved, More + dedicated routes for Exams, Grades, Historical Distributions, and Settings), routes, deep links (`DeepLinkRequest`), and embedded 2-pane detail wrappers.
 - `ui/theme/` — `Theme.kt`, `Color.kt`, `CourseAccentColors.kt`, `CourseIcons.kt`, `GezerIcons.kt`, `StudyComponents.kt`, `BidiText.kt`, `AdaptiveLayout.kt`, `AdaptiveTwoPane.kt`, `AppMotion.kt`, `AppRefreshBox.kt`, `AppSnackbarHost.kt`, `TimeFormatting.kt`.
 
 ---
@@ -129,6 +129,9 @@ BGU Moodle sits behind Akamai Edge WAF (`errors.edgesuite.net`), which returns H
 - **Adaptive layouts & Course Workspace:**
   - `CourseVideosScreen` hosts all 9 `CourseSection` tabs (including Zoom) in-place (`Crossfade`) with **lazily scoped** per-section ViewModels so `CourseSidebar` stays stationary and unused sections don't allocate/sync eagerly.
   - Preserve orientation-aware back navigation via `CourseHubRules.resolveCourseSectionBackAction(useWorkspace, hasCourseHubBelow)` (no sidebar → Back goes to `CourseHub`; sidebar visible → Back exits to `Courses`).
+- **UI copy & terminology:**
+  - **Never display the name `"Mobitti"` anywhere visible in the app** (UI labels, subtitles, tooltips, sheets, notifications, snackbars, or error messages). Internal code identifiers, package/file names, and developer docs may still use `Mobitti`, but all user-facing copy must omit it (use plain terms like `"Time"`, `"Location"`, `"BGU Inbox"`, or `"Exams"`).
+  - Always label the user's government ID simply as **`ID`** (never `"BGU ID"`).
 - **Settings architecture (`docs/design.md` §9):**
   - `SettingsScreen` uses an adaptive **Category Hub → sub-pages** on Phone/Medium and a **2-pane `ListDetailPane`** (`SettingsRules.supportsTwoPane`) on Expanded tablets (`≥ 840dp`), with **M3 Expressive segmented row stacks** (`ExpressiveRowCard`, `20dp` outer / `6dp` inner corners, `3dp` gaps — never raw default `ListItem` inside cards) and **color-only pills** (no checkmarks).
   - Place new preferences inside one of the 5 existing `SettingsCategory` groups (`Account & Security`, `Appearance`, `Notifications & Alerts`, `Courses & Playback`, `Storage & Diagnostics`), keep `SettingsRules.categorySummary` updated, derive the version footer from `BuildConfig.VERSION_NAME`, and always label the user's government ID simply as **`ID`** (never `"BGU ID"`).

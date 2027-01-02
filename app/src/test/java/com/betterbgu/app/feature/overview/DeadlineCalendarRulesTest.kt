@@ -1,6 +1,9 @@
 package com.betterbgu.app.feature.overview
 
 import com.betterbgu.app.core.database.AssignmentEntity
+import com.betterbgu.app.core.database.ExamGradeStatus
+import com.betterbgu.app.core.database.ExamNotebookStatus
+import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.database.QuizEntity
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.QuizDisplayState
@@ -12,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZonedDateTime
 
 class DeadlineCalendarRulesTest {
@@ -243,5 +247,215 @@ class DeadlineCalendarRulesTest {
         val beforeMidnight = israelMs(2026, 12, 14, 23, 59)
         // 60 seconds until 00:00:00 + 1 second buffer = 61_000 ms
         assertEquals(61_000L, DeadlineCalendarRules.nextMidnightDelayMs(beforeMidnight))
+    }
+
+    private fun examItem(
+        id: String,
+        date: LocalDate,
+        moed: String = "א'",
+        startTime: String? = "09:00",
+        isPast: Boolean = false,
+        accentHex: String? = "#2563EB",
+    ): DeadlineItemUi.ExamItem {
+        val moedKind = DeadlineCalendarRules.classifyExamMoedKind(moed)
+        return DeadlineItemUi.ExamItem(
+            CalendarExamRowUi(
+                exam = ExamRecordEntity(
+                    id = id,
+                    semesterOrder = 0,
+                    semesterTitle = "תשפ\"ז סמסטר א'",
+                    courseNumber = "20211031",
+                    courseName = "מבני נתונים",
+                    groupNumber = "1",
+                    examPeriod = "תום לימודים",
+                    moed = moed,
+                    examDateText = "04.02.2027",
+                    examDateEpochDay = date.toEpochDay(),
+                    notebookStatus = ExamNotebookStatus.UPCOMING,
+                    notebookStatusText = "",
+                    scanInputName = null,
+                    scanInputValue = null,
+                    examGradeText = null,
+                    examGradeValue = null,
+                    finalGradeText = null,
+                    finalGradeValue = null,
+                    gradeStatus = ExamGradeStatus.PENDING,
+                    gradeStatusText = "",
+                    publishedAtText = "",
+                    publishedAtEpochMs = 0L,
+                    localPdfPath = null,
+                    rowOrder = 0,
+                    lastSyncedAt = 1L,
+                ),
+                scheduleDetails = null,
+                matchedCourse = null,
+                moedKind = moedKind,
+                moedDisplay = "מועד $moed",
+                examDate = date,
+                sortTimeEpochMs = DeadlineCalendarRules.examSortEpochMs(date, startTime),
+                timeDisplay = startTime,
+                locationDisplay = null,
+                isLocationUnassigned = false,
+                campusDisplay = null,
+                countdownText = "In 2d",
+                gapLabel = null,
+                gradeDisplay = null,
+                gradeValue = null,
+                isPast = isPast,
+                isScheduleOnly = false,
+                courseAccentColorHex = accentHex,
+                courseIdForAccent = 1L,
+            ),
+        )
+    }
+
+    @Test
+    fun classifyExamMoedKindDistinguishesPrimarySecondaryAndMidterms() {
+        assertEquals(CalendarExamMoedKind.MOED_A, DeadlineCalendarRules.classifyExamMoedKind("א'"))
+        assertEquals(CalendarExamMoedKind.MOED_A, DeadlineCalendarRules.classifyExamMoedKind("מועד א'"))
+        assertEquals(CalendarExamMoedKind.MOED_B_OR_SPECIAL, DeadlineCalendarRules.classifyExamMoedKind("ב'"))
+        assertEquals(CalendarExamMoedKind.MOED_B_OR_SPECIAL, DeadlineCalendarRules.classifyExamMoedKind("מיוחד"))
+        assertEquals(CalendarExamMoedKind.MIDTERM, DeadlineCalendarRules.classifyExamMoedKind("בוחן 1"))
+    }
+
+    @Test
+    fun buildMonthGridCreatesSunToSatRowsWithSolidAndDashedExamMarkers() {
+        val feb2027 = YearMonth.of(2027, 2)
+        val today = LocalDate.of(2027, 2, 2)
+        val examA = examItem("ex_a", LocalDate.of(2027, 2, 4), moed = "א'")
+        val examB = examItem("ex_b", LocalDate.of(2027, 2, 22), moed = "ב'")
+        val taskOnFeb4 = assignItem(7L, dueDateMs = israelMs(2027, 2, 4, 23, 55))
+
+        val grid = DeadlineCalendarRules.buildMonthGrid(
+            yearMonth = feb2027,
+            today = today,
+            selectedDate = LocalDate.of(2027, 2, 4),
+            openItems = listOf(examA, examB, taskOnFeb4),
+            completedItems = emptyList(),
+            urgentKeys = emptySet(),
+        )
+
+        // Feb 2027 starts on Monday (1 leading Sunday Jan 31) and ends on Sunday Feb 28 (6 trailing days) -> 35 cells
+        assertEquals(35, grid.size)
+        assertEquals(LocalDate.of(2027, 1, 31), grid.first().date)
+        assertFalse(grid.first().isInCurrentMonth)
+        assertEquals(LocalDate.of(2027, 3, 6), grid.last().date)
+        assertFalse(grid.last().isInCurrentMonth)
+
+        val feb4Cell = grid.first { it.date == LocalDate.of(2027, 2, 4) }
+        assertTrue(feb4Cell.isSelected)
+        assertEquals(1, feb4Cell.openCount)
+        assertEquals(1, feb4Cell.examMarkers.size)
+        assertFalse(feb4Cell.examMarkers[0].isDashed)
+
+        val feb22Cell = grid.first { it.date == LocalDate.of(2027, 2, 22) }
+        assertEquals(1, feb22Cell.examMarkers.size)
+        assertTrue(feb22Cell.examMarkers[0].isDashed)
+    }
+
+    @Test
+    fun computePrimaryExamGapLabelsAndNextExamDateWorkChronologically() {
+        val gaps = DeadlineCalendarRules.computePrimaryExamGapLabels(
+            listOf(
+                "e2" to LocalDate.of(2027, 2, 8),
+                "e1" to LocalDate.of(2027, 2, 4),
+                "e3" to LocalDate.of(2027, 2, 8),
+                "e4" to LocalDate.of(2027, 2, 9),
+            ),
+        )
+        assertEquals("First exam", gaps["e1"])
+        assertEquals("+4d gap", gaps["e2"])
+        assertEquals("Same day", gaps["e3"])
+        assertEquals("+1d gap", gaps["e4"])
+
+        val next = DeadlineCalendarRules.findNextUpcomingExamDate(
+            openItems = listOf(
+                examItem("past", LocalDate.of(2027, 2, 1)),
+                examItem("later", LocalDate.of(2027, 2, 11)),
+                examItem("soonest", LocalDate.of(2027, 2, 4)),
+            ),
+            today = LocalDate.of(2027, 2, 2),
+        )
+        assertEquals(LocalDate.of(2027, 2, 4), next)
+    }
+
+    @Test
+    fun resolveSelectionForDayChangeAutoSelectsFirstItemOfNewlySelectedDay() {
+        val feb4 = LocalDate.of(2027, 2, 4)
+        val feb8 = LocalDate.of(2027, 2, 8)
+        val feb10 = LocalDate.of(2027, 2, 10)
+        val examOnFeb4 = examItem("ex_4", feb4, startTime = "09:00")
+        val assignOnFeb4 = assignItem(10L, dueDateMs = israelMs(2027, 2, 4, 23, 55))
+        val doneOnFeb8 = assignItem(11L, dueDateMs = israelMs(2027, 2, 8, 18, 0), state = AssignmentDisplayState.SUBMITTED)
+
+        val feb4Agenda = DeadlineCalendarRules.groupAgenda(
+            overdue = emptyList(),
+            dueSoon = listOf(assignOnFeb4),
+            upcoming = listOf(examOnFeb4),
+            completed = listOf(doneOnFeb8),
+            today = LocalDate.of(2027, 2, 2),
+            selectedDate = feb4,
+        )
+        // Switching to Feb 4 auto-selects the morning exam first (before 23:55 assignment)
+        assertEquals(
+            "exam_ex_4",
+            DeadlineCalendarRules.resolveSelectionForDayChange(
+                previousSelectedDate = null,
+                selectedDate = feb4,
+                agenda = feb4Agenda,
+                currentSelectedKey = "assign_999",
+                visibleKeys = setOf("exam_ex_4", "assign_10"),
+            ),
+        )
+        // Staying on Feb 4 keeps manual user selection of the second item
+        assertEquals(
+            "assign_10",
+            DeadlineCalendarRules.resolveSelectionForDayChange(
+                previousSelectedDate = feb4,
+                selectedDate = feb4,
+                agenda = feb4Agenda,
+                currentSelectedKey = "assign_10",
+                visibleKeys = setOf("exam_ex_4", "assign_10"),
+            ),
+        )
+
+        // Switching to Feb 8 (only completed item) selects that completed item
+        val feb8Agenda = DeadlineCalendarRules.groupAgenda(
+            overdue = emptyList(),
+            dueSoon = emptyList(),
+            upcoming = emptyList(),
+            completed = listOf(doneOnFeb8),
+            today = LocalDate.of(2027, 2, 2),
+            selectedDate = feb8,
+        )
+        assertEquals(
+            "assign_11",
+            DeadlineCalendarRules.resolveSelectionForDayChange(
+                previousSelectedDate = feb4,
+                selectedDate = feb8,
+                agenda = feb8Agenda,
+                currentSelectedKey = "assign_10",
+                visibleKeys = setOf("assign_11"),
+            ),
+        )
+
+        // Switching to empty Feb 10 clears detail selection
+        val emptyAgenda = DeadlineCalendarRules.groupAgenda(
+            overdue = emptyList(),
+            dueSoon = emptyList(),
+            upcoming = emptyList(),
+            completed = emptyList(),
+            today = LocalDate.of(2027, 2, 2),
+            selectedDate = feb10,
+        )
+        assertNull(
+            DeadlineCalendarRules.resolveSelectionForDayChange(
+                previousSelectedDate = feb8,
+                selectedDate = feb10,
+                agenda = emptyAgenda,
+                currentSelectedKey = "assign_11",
+                visibleKeys = emptySet(),
+            ),
+        )
     }
 }

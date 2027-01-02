@@ -379,6 +379,96 @@ object IcsCalendarBuilder {
         nowMs = nowMs,
     )
 
+    /**
+     * Builds a combined RFC 5545 iCalendar document containing assignments, quizzes, and scheduled exams.
+     */
+    fun buildCombinedIcsContent(
+        assignments: List<AssignmentEntity> = emptyList(),
+        quizzes: List<QuizEntity> = emptyList(),
+        exams: List<Pair<com.betterbgu.app.core.database.ExamRecordEntity, com.betterbgu.app.core.exams.ExamScheduleDetails?>> = emptyList(),
+        reminderHoursBefore: Int = 24,
+        generatedAtMs: Long = System.currentTimeMillis(),
+    ): String {
+        val deadlineSpecs = (assignments.mapNotNull { buildEventSpec(it) } + quizzes.mapNotNull { buildQuizEventSpec(it) })
+            .sortedBy { it.endMs }
+        val examSpecs = exams.mapNotNull { (exam, details) -> buildExamEventSpec(exam, details) }
+            .sortedBy { it.startTimeEpochMs ?: it.startDate.atStartOfDay(ISRAEL_ZONE).toInstant().toEpochMilli() }
+
+        val dateFormatter = java.time.format.DateTimeFormatter.BASIC_ISO_DATE
+        val dtStamp = formatUtcTimestamp(generatedAtMs)
+        val primaryAlarmHours = reminderHoursBefore.coerceIn(1, 168)
+
+        val lines = mutableListOf(
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Better BGU//Academic Calendar//EN",
+            "CALSCALE:GREGORIAN",
+            "METHOD:PUBLISH",
+            "X-WR-CALNAME:Better BGU Calendar",
+            "X-WR-TIMEZONE:Asia/Jerusalem",
+        )
+
+        for (spec in deadlineSpecs) {
+            lines += "BEGIN:VEVENT"
+            lines += "UID:${spec.uid}"
+            lines += "DTSTAMP:$dtStamp"
+            lines += "DTSTART:${formatUtcTimestamp(spec.startMs)}"
+            lines += "DTEND:${formatUtcTimestamp(spec.endMs)}"
+            lines += "SUMMARY:${escapeIcsText(spec.title)}"
+            lines += "DESCRIPTION:${escapeIcsText(spec.description)}"
+            if (spec.url.isNotBlank()) {
+                lines += "URL:${spec.url}"
+            }
+            lines += "BEGIN:VALARM"
+            lines += "ACTION:DISPLAY"
+            lines += "DESCRIPTION:${escapeIcsText("Deadline in ${primaryAlarmHours}h: ${spec.title}")}"
+            lines += "TRIGGER:-PT${primaryAlarmHours}H"
+            lines += "END:VALARM"
+            if (primaryAlarmHours > 1) {
+                lines += "BEGIN:VALARM"
+                lines += "ACTION:DISPLAY"
+                lines += "DESCRIPTION:${escapeIcsText("Deadline in 1h: ${spec.title}")}"
+                lines += "TRIGGER:-PT1H"
+                lines += "END:VALARM"
+            }
+            lines += "END:VEVENT"
+        }
+
+        for (spec in examSpecs) {
+            lines += "BEGIN:VEVENT"
+            lines += "UID:${spec.uid}"
+            lines += "DTSTAMP:$dtStamp"
+            if (spec.isTimed) {
+                lines += "DTSTART:${formatUtcTimestamp(spec.startTimeEpochMs!!)}"
+                lines += "DTEND:${formatUtcTimestamp(spec.endTimeEpochMs!!)}"
+            } else {
+                lines += "DTSTART;VALUE=DATE:${spec.startDate.format(dateFormatter)}"
+                lines += "DTEND;VALUE=DATE:${spec.endDateExclusive.format(dateFormatter)}"
+            }
+            lines += "SUMMARY:${escapeIcsText(spec.title)}"
+            lines += "DESCRIPTION:${escapeIcsText(spec.description)}"
+            if (spec.location.isNotBlank()) {
+                lines += "LOCATION:${escapeIcsText(spec.location)}"
+            }
+            lines += "BEGIN:VALARM"
+            lines += "ACTION:DISPLAY"
+            lines += "DESCRIPTION:${escapeIcsText("Exam tomorrow: ${spec.title}")}"
+            lines += "TRIGGER:-P1D"
+            lines += "END:VALARM"
+            if (spec.isTimed) {
+                lines += "BEGIN:VALARM"
+                lines += "ACTION:DISPLAY"
+                lines += "DESCRIPTION:${escapeIcsText("Exam in 2 hours: ${spec.title}")}"
+                lines += "TRIGGER:-PT2H"
+                lines += "END:VALARM"
+            }
+            lines += "END:VEVENT"
+        }
+
+        lines += "END:VCALENDAR"
+        return lines.joinToString("\r\n") { foldIcsLine(it) } + "\r\n"
+    }
+
     fun buildScheduledExamsIcsContent(
         exams: List<Pair<com.betterbgu.app.core.database.ExamRecordEntity, com.betterbgu.app.core.exams.ExamScheduleDetails?>>,
         nowMs: Long = System.currentTimeMillis(),
@@ -455,6 +545,7 @@ object CalendarExportHelper {
     const val EXPORT_CACHE_SUBDIR = "calendar_exports"
     private const val EXPORT_FILENAME = "better_bgu_deadlines.ics"
     private const val EXAMS_EXPORT_FILENAME = "better_bgu_exams.ics"
+    private const val COMBINED_EXPORT_FILENAME = "better_bgu_calendar.ics"
 
     fun openInsertEventIntent(
         activityContext: Context,
@@ -675,6 +766,73 @@ object CalendarExportHelper {
                 }
                 activityContext.startActivity(
                     Intent.createChooser(shareIntent, "Share deadlines (.ics)").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }
+        }
+
+        totalCount
+    }
+
+    suspend fun exportAndShareCombinedIcs(
+        activityContext: Context,
+        assignments: List<AssignmentEntity>,
+        quizzes: List<QuizEntity>,
+        exams: List<Pair<com.betterbgu.app.core.database.ExamRecordEntity, com.betterbgu.app.core.exams.ExamScheduleDetails?>>,
+        reminderHoursBefore: Int = 24,
+    ): Result<Int> = runCatching {
+        val nowMs = System.currentTimeMillis()
+        val exportableAssignments = IcsCalendarBuilder.selectExportableUpcoming(
+            assignments = assignments,
+            nowMs = nowMs,
+        )
+        val exportableQuizzes = IcsCalendarBuilder.selectExportableUpcomingQuizzes(
+            quizzes = quizzes,
+            nowMs = nowMs,
+        )
+        val validExams = exams.filter { (exam, _) -> exam.examDateEpochDay != null }
+        val totalCount = exportableAssignments.size + exportableQuizzes.size + validExams.size
+        if (totalCount == 0) {
+            return@runCatching 0
+        }
+
+        val icsText = IcsCalendarBuilder.buildCombinedIcsContent(
+            assignments = exportableAssignments,
+            quizzes = exportableQuizzes,
+            exams = validExams,
+            reminderHoursBefore = reminderHoursBefore,
+        )
+
+        val icsFile = withContext(Dispatchers.IO) {
+            val dir = File(activityContext.cacheDir, EXPORT_CACHE_SUBDIR).apply { mkdirs() }
+            File(dir, COMBINED_EXPORT_FILENAME).apply {
+                writeText(icsText, Charsets.UTF_8)
+            }
+        }
+
+        withContext(Dispatchers.Main) {
+            val uri = FileProvider.getUriForFile(
+                activityContext,
+                "${activityContext.packageName}.fileprovider",
+                icsFile,
+            )
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "text/calendar")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                activityContext.startActivity(Intent.createChooser(viewIntent, "Import calendar events"))
+            } catch (_: ActivityNotFoundException) {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/calendar"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Better BGU Calendar")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activityContext.startActivity(
+                    Intent.createChooser(shareIntent, "Share calendar (.ics)").apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     },
                 )

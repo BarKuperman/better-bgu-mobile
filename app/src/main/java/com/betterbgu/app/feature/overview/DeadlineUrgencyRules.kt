@@ -60,6 +60,7 @@ object DeadlineUrgencyRules {
             !item.row.entity.isMuted &&
                 (item.row.state == QuizDisplayState.IN_PROGRESS ||
                     item.row.state == QuizDisplayState.DUE_SOON)
+        is DeadlineItemUi.ExamItem -> false
     }
 
     fun countUrgentDeadlines(

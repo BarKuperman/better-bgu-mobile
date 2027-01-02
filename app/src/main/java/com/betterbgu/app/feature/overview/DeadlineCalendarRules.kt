@@ -1,12 +1,33 @@
 package com.betterbgu.app.feature.overview
 
+import com.betterbgu.app.core.exams.GezerExamRules
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+
+enum class CalendarViewMode {
+    MONTH,
+    WEEK,
+}
+
+enum class CalendarExamMoedKind {
+    MOED_A,
+    MOED_B_OR_SPECIAL,
+    MIDTERM,
+}
+
+data class CalendarExamMarker(
+    val courseAccentColorHex: String?,
+    val courseId: Long?,
+    val isDashed: Boolean,
+)
 
 data class CalendarDayCell(
     val date: LocalDate,
@@ -14,9 +35,11 @@ data class CalendarDayCell(
     val dayOfMonth: Int,
     val isToday: Boolean,
     val isSelected: Boolean,
+    val isInCurrentMonth: Boolean = true,
     val openCount: Int,
     val hasUrgent: Boolean,
     val completedCount: Int,
+    val examMarkers: List<CalendarExamMarker> = emptyList(),
 )
 
 data class DeadlineDayGroup(
@@ -34,8 +57,9 @@ data class DeadlineAgendaSections(
 )
 
 /**
- * Pure-JVM calendar grouping, week strip, midnight refresh, and selection reconciliation rules
- * for the Deadlines screen. All date boundaries are evaluated in Israel time (`Asia/Jerusalem`).
+ * Pure-JVM calendar grouping, Month/Week grid generation, exam spacing, midnight refresh,
+ * and tablet selection reconciliation rules for the unified Calendar screen.
+ * All date boundaries are evaluated in Israel time (`Asia/Jerusalem`).
  */
 object DeadlineCalendarRules {
 
@@ -46,6 +70,7 @@ object DeadlineCalendarRules {
     private val crossYearDayFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
     private val monthOnlyFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
     private val monthYearFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
+    private val fullMonthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
 
     fun todayFor(nowMs: Long, zoneId: ZoneId = ISRAEL_ZONE): LocalDate =
         Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
@@ -55,11 +80,86 @@ object DeadlineCalendarRules {
         return Instant.ofEpochMilli(epochMs).atZone(zoneId).toLocalDate()
     }
 
+    fun itemDateFor(item: DeadlineItemUi, zoneId: ZoneId = ISRAEL_ZONE): LocalDate? = when (item) {
+        is DeadlineItemUi.ExamItem -> item.row.examDate
+        else -> localDateFor(item.effectiveDueMs, zoneId)
+    }
+
+    fun classifyExamMoedKind(moed: String): CalendarExamMoedKind {
+        val normalized = GezerExamRules.normalizeMoedLabel(moed)
+        return when {
+            GezerExamRules.isMidtermMoed(normalized) -> CalendarExamMoedKind.MIDTERM
+            normalized == "א'" || normalized == "מועד א'" || normalized.isEmpty() -> CalendarExamMoedKind.MOED_A
+            normalized == "ב'" || normalized == "מועד ב'" ||
+                normalized == "מיוחד" || normalized == "מועד מיוחד" ||
+                normalized == "ג'" || normalized == "מועד ג'" ||
+                normalized == "ד'" || normalized == "מועד ד'" -> CalendarExamMoedKind.MOED_B_OR_SPECIAL
+            else -> CalendarExamMoedKind.MOED_A
+        }
+    }
+
+    /**
+     * Converts an exam's calendar date and optional `HH:mm` start time into an epoch millisecond
+     * sort key in [zoneId]. Timed exams sort at their actual start time; date-only exams sort
+     * at 08:00 local time so they appear cleanly before late-evening assignment deadlines.
+     */
+    fun examSortEpochMs(
+        examDate: LocalDate,
+        startTimeText: String?,
+        zoneId: ZoneId = ISRAEL_ZONE,
+    ): Long {
+        val parsedTime = parseLocalTimeOrNull(startTimeText) ?: LocalTime.of(8, 0)
+        return LocalDateTime.of(examDate, parsedTime).atZone(zoneId).toInstant().toEpochMilli()
+    }
+
+    private fun parseLocalTimeOrNull(raw: String?): LocalTime? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val parts = trimmed.split(':')
+        if (parts.size < 2) return null
+        val hour = parts[0].toIntOrNull() ?: return null
+        val minute = parts[1].toIntOrNull() ?: return null
+        return runCatching { LocalTime.of(hour, minute) }.getOrNull()
+    }
+
+    /**
+     * Computes concise spacing labels (`"First exam"`, `"Same day"`, `"+3d gap"`) across
+     * chronologically sorted upcoming primary (non-Moed-B) exams.
+     */
+    fun computePrimaryExamGapLabels(
+        upcomingPrimaryExams: List<Pair<String, LocalDate>>,
+    ): Map<String, String> {
+        if (upcomingPrimaryExams.isEmpty()) return emptyMap()
+        val sorted = upcomingPrimaryExams.sortedWith(
+            compareBy<Pair<String, LocalDate>> { it.second }.thenBy { it.first },
+        )
+        val result = HashMap<String, String>(sorted.size)
+        var prevDate: LocalDate? = null
+        for ((id, date) in sorted) {
+            val label = if (prevDate == null) {
+                "First exam"
+            } else {
+                val gapDays = date.toEpochDay() - prevDate.toEpochDay()
+                when {
+                    gapDays <= 0L -> "Same day"
+                    gapDays == 1L -> "+1d gap"
+                    else -> "+${gapDays}d gap"
+                }
+            }
+            result[id] = label
+            prevDate = date
+        }
+        return result
+    }
+
     /**
      * BGU academic weeks run Sunday through Saturday.
      */
     fun weekStartFor(date: LocalDate): LocalDate =
         date.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+
+    fun formatMonthHeader(yearMonth: YearMonth): String =
+        yearMonth.format(fullMonthYearFormatter)
 
     fun formatWeekHeader(weekStart: LocalDate): String {
         val weekEnd = weekStart.plusDays(6)
@@ -95,28 +195,127 @@ object DeadlineCalendarRules {
         urgentKeys: Set<String>,
         zoneId: ZoneId = ISRAEL_ZONE,
     ): List<CalendarDayCell> {
-        val openByDate = openItems
-            .mapNotNull { item -> localDateFor(item.effectiveDueMs, zoneId)?.let { it to item } }
-            .groupBy({ it.first }, { it.second })
-        val completedByDate = completedItems
-            .mapNotNull { item -> localDateFor(item.effectiveDueMs, zoneId)?.let { it to item } }
-            .groupBy({ it.first }, { it.second })
+        val dates = (0L..6L).map { offset -> weekStart.plusDays(offset) }
+        return buildCellsForDates(
+            dates = dates,
+            currentMonth = null,
+            today = today,
+            selectedDate = selectedDate,
+            openItems = openItems,
+            completedItems = completedItems,
+            urgentKeys = urgentKeys,
+            zoneId = zoneId,
+        )
+    }
 
-        return (0L..6L).map { offset ->
-            val date = weekStart.plusDays(offset)
-            val dayOpen = openByDate[date].orEmpty()
-            val dayCompleted = completedByDate[date].orEmpty()
+    /**
+     * Builds a full Sun–Sat month grid (28, 35, or 42 cells) for [yearMonth].
+     */
+    fun buildMonthGrid(
+        yearMonth: YearMonth,
+        today: LocalDate,
+        selectedDate: LocalDate?,
+        openItems: List<DeadlineItemUi>,
+        completedItems: List<DeadlineItemUi>,
+        urgentKeys: Set<String>,
+        zoneId: ZoneId = ISRAEL_ZONE,
+    ): List<CalendarDayCell> {
+        val firstOfMonth = yearMonth.atDay(1)
+        val gridStart = weekStartFor(firstOfMonth)
+        val lastOfMonth = yearMonth.atEndOfMonth()
+        val gridEnd = lastOfMonth.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+        val totalDays = (gridEnd.toEpochDay() - gridStart.toEpochDay() + 1L).toInt()
+        val dates = (0 until totalDays).map { offset -> gridStart.plusDays(offset.toLong()) }
+        return buildCellsForDates(
+            dates = dates,
+            currentMonth = yearMonth,
+            today = today,
+            selectedDate = selectedDate,
+            openItems = openItems,
+            completedItems = completedItems,
+            urgentKeys = urgentKeys,
+            zoneId = zoneId,
+        )
+    }
+
+    private fun buildCellsForDates(
+        dates: List<LocalDate>,
+        currentMonth: YearMonth?,
+        today: LocalDate,
+        selectedDate: LocalDate?,
+        openItems: List<DeadlineItemUi>,
+        completedItems: List<DeadlineItemUi>,
+        urgentKeys: Set<String>,
+        zoneId: ZoneId,
+    ): List<CalendarDayCell> {
+        val openDeadlinesByDate = HashMap<LocalDate, MutableList<DeadlineItemUi>>()
+        val examsByDate = HashMap<LocalDate, MutableList<DeadlineItemUi.ExamItem>>()
+
+        for (item in openItems) {
+            val date = itemDateFor(item, zoneId) ?: continue
+            if (item is DeadlineItemUi.ExamItem) {
+                examsByDate.getOrPut(date) { ArrayList() }.add(item)
+            } else {
+                openDeadlinesByDate.getOrPut(date) { ArrayList() }.add(item)
+            }
+        }
+
+        val completedDeadlinesByDate = HashMap<LocalDate, MutableList<DeadlineItemUi>>()
+        for (item in completedItems) {
+            val date = itemDateFor(item, zoneId) ?: continue
+            if (item is DeadlineItemUi.ExamItem) {
+                examsByDate.getOrPut(date) { ArrayList() }.add(item)
+            } else {
+                completedDeadlinesByDate.getOrPut(date) { ArrayList() }.add(item)
+            }
+        }
+
+        return dates.map { date ->
+            val dayOpenDeadlines = openDeadlinesByDate[date].orEmpty()
+            val dayCompletedDeadlines = completedDeadlinesByDate[date].orEmpty()
+            val dayExams = examsByDate[date].orEmpty()
+                .sortedWith(
+                    compareBy<DeadlineItemUi.ExamItem> {
+                        if (it.row.moedKind == CalendarExamMoedKind.MOED_B_OR_SPECIAL) 1 else 0
+                    }.thenBy { it.effectiveDueMs }
+                        .thenBy { it.stableKey },
+                )
+            val markers = dayExams.map { ex ->
+                CalendarExamMarker(
+                    courseAccentColorHex = ex.row.courseAccentColorHex,
+                    courseId = ex.row.courseIdForAccent,
+                    isDashed = ex.row.moedKind == CalendarExamMoedKind.MOED_B_OR_SPECIAL,
+                )
+            }
             CalendarDayCell(
                 date = date,
                 dayOfWeekShort = date.format(dayOfWeekFormatter),
                 dayOfMonth = date.dayOfMonth,
                 isToday = date == today,
                 isSelected = date == selectedDate,
-                openCount = dayOpen.size,
-                hasUrgent = dayOpen.any { it.stableKey in urgentKeys },
-                completedCount = dayCompleted.size,
+                isInCurrentMonth = currentMonth == null || YearMonth.from(date) == currentMonth,
+                openCount = dayOpenDeadlines.size,
+                hasUrgent = dayOpenDeadlines.any { it.stableKey in urgentKeys },
+                completedCount = dayCompletedDeadlines.size,
+                examMarkers = markers,
             )
         }
+    }
+
+    /**
+     * Finds the earliest upcoming exam on or after [today], used for the "Next exam" quick-jump pill
+     * when the viewed month/week has no upcoming exams yet.
+     */
+    fun findNextUpcomingExamDate(
+        openItems: List<DeadlineItemUi>,
+        today: LocalDate,
+    ): LocalDate? {
+        return openItems
+            .asSequence()
+            .filterIsInstance<DeadlineItemUi.ExamItem>()
+            .map { it.row.examDate }
+            .filter { !it.isBefore(today) }
+            .minOrNull()
     }
 
     fun groupAgenda(
@@ -126,6 +325,7 @@ object DeadlineCalendarRules {
         completed: List<DeadlineItemUi>,
         today: LocalDate,
         selectedDate: LocalDate?,
+        extraDayItems: List<DeadlineItemUi> = emptyList(),
         zoneId: ZoneId = ISRAEL_ZONE,
     ): DeadlineAgendaSections {
         val deterministicTimeOrder = compareBy<DeadlineItemUi> { it.effectiveDueMs }
@@ -134,10 +334,11 @@ object DeadlineCalendarRules {
         if (selectedDate != null) {
             val allOpen = overdue + dueSoon + upcoming
             val dayOpen = allOpen
-                .filter { localDateFor(it.effectiveDueMs, zoneId) == selectedDate }
+                .filter { itemDateFor(it, zoneId) == selectedDate }
                 .sortedWith(deterministicTimeOrder)
-            val dayCompleted = completed
-                .filter { localDateFor(it.effectiveDueMs, zoneId) == selectedDate }
+            val completedPool = (completed + extraDayItems).distinctBy { it.stableKey }
+            val dayCompleted = completedPool
+                .filter { itemDateFor(it, zoneId) == selectedDate }
                 .sortedWith(deterministicTimeOrder)
             return DeadlineAgendaSections(
                 selectedDayOpen = dayOpen,
@@ -146,10 +347,10 @@ object DeadlineCalendarRules {
         }
 
         val openNonOverdue = dueSoon + upcoming
-        val (dated, undated) = openNonOverdue.partition { it.effectiveDueMs > 0L }
+        val (dated, undated) = openNonOverdue.partition { itemDateFor(it, zoneId) != null }
 
         val groupedDays = dated
-            .groupBy { requireNotNull(localDateFor(it.effectiveDueMs, zoneId)) }
+            .groupBy { requireNotNull(itemDateFor(it, zoneId)) }
             .toSortedMap()
             .map { (date, items) ->
                 DeadlineDayGroup(
@@ -184,6 +385,32 @@ object DeadlineCalendarRules {
         if (selectedKey == null) return null
         if (isInitialLoading) return selectedKey
         return if (selectedKey in visibleKeys) selectedKey else null
+    }
+
+    /**
+     * Resolves the tablet detail pane selection when the selected calendar day changes.
+     * Whenever the user picks a day (`selectedDate != null` and changed), automatically switches
+     * the detail pane to the first item of that day (open first, then completed, or `null` if
+     * the day is empty). Otherwise falls back to [reconcileSelection].
+     */
+    fun resolveSelectionForDayChange(
+        previousSelectedDate: LocalDate?,
+        selectedDate: LocalDate?,
+        agenda: DeadlineAgendaSections,
+        currentSelectedKey: String?,
+        visibleKeys: Set<String>,
+        isInitialLoading: Boolean = false,
+    ): String? {
+        if (isInitialLoading) return currentSelectedKey
+        if (selectedDate != null && selectedDate != previousSelectedDate) {
+            return agenda.selectedDayOpen.firstOrNull()?.stableKey
+                ?: agenda.selectedDayCompleted.firstOrNull()?.stableKey
+        }
+        return reconcileSelection(
+            selectedKey = currentSelectedKey,
+            visibleKeys = visibleKeys,
+            isInitialLoading = false,
+        )
     }
 
     /**
