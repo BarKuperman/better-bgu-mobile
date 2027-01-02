@@ -2,41 +2,58 @@ import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
 import java.io.InputStream
+import java.io.StringReader
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Properties
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import org.gradle.api.artifacts.Configuration
+import org.gradle.api.DefaultTask
 import org.gradle.api.attributes.Attribute
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Classpath
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.compile.JavaCompile
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.androidx.room)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
 
+abstract class UtcEpochDayValueSource : ValueSource<Int, ValueSourceParameters.None> {
+    override fun obtain(): Int = LocalDate.now(ZoneOffset.UTC).toEpochDay().toInt()
+}
+
 val localProperties = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.isFile) {
-        file.inputStream().use { load(it) }
+    val content = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
+    if (content != null) {
+        StringReader(content).use { load(it) }
     }
 }
 
 fun resolveBuildConfigValue(key: String): String? =
-    System.getenv(key)?.takeIf { it.isNotBlank() }
-        ?: (project.findProperty(key) as? String)?.takeIf { it.isNotBlank() }
+    providers.environmentVariable(key).orNull?.takeIf { it.isNotBlank() }
+        ?: providers.gradleProperty(key).orNull?.takeIf { it.isNotBlank() }
         ?: localProperties.getProperty(key)?.takeIf { it.isNotBlank() }
 
 // Shared UTC epoch-day default so local builds and GitHub Actions produce compatible
 // versionCodes that update in-place without forcing reinstalls or busting the build cache.
-val defaultVersionCode = LocalDate.now(ZoneOffset.UTC).toEpochDay().toInt()
+val defaultVersionCode = providers.of(UtcEpochDayValueSource::class) {}.get()
 
 android {
     namespace = "com.betterbgu.app"
@@ -47,7 +64,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = resolveBuildConfigValue("versionCode")?.toIntOrNull() ?: defaultVersionCode
-        versionName = (project.findProperty("versionName") as? String) ?: "1.0.0-alpha.2"
+        versionName = providers.gradleProperty("versionName").orNull ?: "1.0.0-alpha.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -110,9 +127,17 @@ android {
         jvmTarget = "17"
     }
 
+    androidResources {
+        localeFilters += listOf("en", "iw", "he")
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = false
+        renderScript = false
+        resValues = false
+        shaders = false
     }
 
     packaging {
@@ -121,38 +146,47 @@ android {
         }
     }
 
+    val configuredTestParallelForks = providers.gradleProperty("testMaxParallelForks").orNull?.toIntOrNull()
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.maxHeapSize = "2048m"
+            val defaultForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
+            val forks = (configuredTestParallelForks ?: defaultForks).coerceAtLeast(1)
+            it.maxParallelForks = forks
+            it.maxHeapSize = if (forks > 1) "1536m" else "2048m"
+            it.inputs.dir(layout.projectDirectory.dir("schemas"))
+                .withPropertyName("roomSchemasDir")
+                .withPathSensitivity(PathSensitivity.RELATIVE)
         }
     }
 }
 
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
+room {
+    schemaDirectory("$projectDir/schemas")
 }
 
 // Keep all 11,398 Material extended icons available for IDE autocomplete and compilation
 // (debugCompileOnly), but package only the icon classes actually used by our debug sources
 // into the debug APK via debugRuntimeOnly (saves ~11 MB without enabling R8 on debug).
-val filteredDebugIconsJar = layout.buildDirectory.file("generated/used-material-icons/used-material-icons-debug.jar")
-val verifyDebugIconsReport = layout.buildDirectory.file("generated/used-material-icons/verify-debug.txt")
+@CacheableTask
+abstract class FilterDebugMaterialIconsTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceFiles: ConfigurableFileCollection
 
-val filterDebugMaterialIcons = tasks.register("filterDebugMaterialIcons") {
-    val sourceDirs = files(
-        layout.projectDirectory.dir("src/main/java"),
-        layout.projectDirectory.dir("src/main/kotlin"),
-        layout.projectDirectory.dir("src/debug/java"),
-        layout.projectDirectory.dir("src/debug/kotlin")
-    )
-    inputs.files(sourceDirs).withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.file(filteredDebugIconsJar)
+    @get:InputFiles
+    @get:Classpath
+    abstract val compileClasspathClasses: ConfigurableFileCollection
 
-    doLast {
-        val extendedIconsJar = resolveAndroidLibraryClassesJar(
-            configurations.getByName("debugCompileClasspath"),
+    @get:OutputFile
+    abstract val outputJar: RegularFileProperty
+
+    @TaskAction
+    fun filterIcons() {
+        val extendedIconsJar = findLibraryClassesJar(
+            compileClasspathClasses.files,
             "material-icons-extended"
         ) ?: error(
             "Could not find material-icons-extended JAR on debugCompileClasspath. " +
@@ -171,45 +205,42 @@ val filterDebugMaterialIcons = tasks.register("filterDebugMaterialIcons") {
         val referencedIcons = LinkedHashSet<String>()
         val wildcardFilesByStyle = HashMap<String, MutableList<String>>()
 
-        for (dir in sourceDirs.files) {
-            if (!dir.exists()) continue
-            for (sourceFile in dir.walkTopDown()) {
-                if (!sourceFile.isFile || (sourceFile.extension != "kt" && sourceFile.extension != "java")) {
-                    continue
-                }
-                val content = sourceFile.readText(Charsets.UTF_8)
-                if (!content.contains("androidx.compose.material.icons") && !content.contains("Icons.")) {
-                    continue
-                }
+        for (sourceFile in sourceFiles.files) {
+            if (!sourceFile.isFile || (sourceFile.extension != "kt" && sourceFile.extension != "java")) {
+                continue
+            }
+            val content = sourceFile.readText(Charsets.UTF_8)
+            if (!content.contains("androidx.compose.material.icons") && !content.contains("Icons.")) {
+                continue
+            }
 
-                for (match in iconMemberRegex.findAll(content)) {
-                    val isAutoMirrored = match.groupValues[1].isNotEmpty()
-                    val styleDir = when (val rawStyle = match.groupValues[2]) {
-                        "Default", "Filled" -> "filled"
-                        "Outlined" -> "outlined"
-                        "Rounded" -> "rounded"
-                        "Sharp" -> "sharp"
-                        "TwoTone" -> "twotone"
-                        else -> rawStyle.lowercase()
-                    }
-                    val stylePath = if (isAutoMirrored) "automirrored/$styleDir" else styleDir
-                    val iconName = match.groupValues[3]
-                    referencedIcons.add("$iconsPrefix$stylePath/${iconName}Kt")
+            for (match in iconMemberRegex.findAll(content)) {
+                val isAutoMirrored = match.groupValues[1].isNotEmpty()
+                val styleDir = when (val rawStyle = match.groupValues[2]) {
+                    "Default", "Filled" -> "filled"
+                    "Outlined" -> "outlined"
+                    "Rounded" -> "rounded"
+                    "Sharp" -> "sharp"
+                    "TwoTone" -> "twotone"
+                    else -> rawStyle.lowercase()
                 }
+                val stylePath = if (isAutoMirrored) "automirrored/$styleDir" else styleDir
+                val iconName = match.groupValues[3]
+                referencedIcons.add("$iconsPrefix$stylePath/${iconName}Kt")
+            }
 
-                for (match in iconImportRegex.findAll(content)) {
-                    val stylePath = match.groupValues[1].replace('.', '/')
-                    val imported = match.groupValues[2].trim('`')
-                    if (imported == "*") {
-                        wildcardFilesByStyle.getOrPut(stylePath) { ArrayList() }.add(content)
-                    } else {
-                        referencedIcons.add("$iconsPrefix$stylePath/${imported}Kt")
-                    }
+            for (match in iconImportRegex.findAll(content)) {
+                val stylePath = match.groupValues[1].replace('.', '/')
+                val imported = match.groupValues[2].trim('`')
+                if (imported == "*") {
+                    wildcardFilesByStyle.getOrPut(stylePath) { ArrayList() }.add(content)
+                } else {
+                    referencedIcons.add("$iconsPrefix$stylePath/${imported}Kt")
                 }
             }
         }
 
-        val outFile = filteredDebugIconsJar.get().asFile
+        val outFile = outputJar.get().asFile
         outFile.parentFile.mkdirs()
 
         ZipFile(extendedIconsJar).use { sourceZip ->
@@ -249,7 +280,7 @@ val filterDebugMaterialIcons = tasks.register("filterDebugMaterialIcons") {
                 val nested = LinkedHashSet<String>()
                 for (entry in entriesByClassName[current].orEmpty()) {
                     sourceZip.getInputStream(entry).buffered().use { input ->
-                        extractMaterialIconBytecodeRefs(input, nested)
+                        extractMaterialIconRefs(input, nested)
                     }
                 }
                 for (dep in nested) {
@@ -290,37 +321,95 @@ val filterDebugMaterialIcons = tasks.register("filterDebugMaterialIcons") {
             )
         }
     }
+
+    companion object {
+        internal fun findLibraryClassesJar(files: Iterable<File>, nameFragment: String): File? =
+            files.firstOrNull { file ->
+                file.isFile &&
+                    file.extension.equals("jar", ignoreCase = true) &&
+                    file.absolutePath.contains(nameFragment, ignoreCase = true)
+            }
+
+        internal fun extractMaterialIconRefs(input: InputStream, out: MutableSet<String>) {
+            val data = DataInputStream(input)
+            val magic = try {
+                data.readInt()
+            } catch (_: EOFException) {
+                return
+            }
+            if (magic != 0xCAFEBABE.toInt()) return
+            data.skipBytes(4) // minor + major class version
+            val cpCount = data.readUnsignedShort()
+            var index = 1
+            while (index < cpCount) {
+                val tag = data.readUnsignedByte()
+                when (tag) {
+                    1 -> { // CONSTANT_Utf8
+                        val raw = data.readUTF()
+                        val normalized = if (raw.startsWith("L") && raw.endsWith(";")) {
+                            raw.substring(1, raw.length - 1)
+                        } else {
+                            raw
+                        }
+                        if (normalized.startsWith("androidx/compose/material/icons/") && normalized.endsWith("Kt")) {
+                            out.add(normalized)
+                        }
+                    }
+                    3, 4, 9, 10, 11, 12, 17, 18 -> data.skipBytes(4)
+                    5, 6 -> {
+                        data.skipBytes(8)
+                        index++ // Long and Double occupy two constant pool slots
+                    }
+                    7, 8, 16, 19, 20 -> data.skipBytes(2)
+                    15 -> data.skipBytes(3)
+                    else -> return
+                }
+                index++
+            }
+        }
+    }
 }
 
 // Bytecode safety net: after debug compilation finishes, verify that every Material icon
 // referenced by compiled app classes exists in material-icons-core or the filtered debug JAR.
-val verifyDebugMaterialIcons = tasks.register("verifyDebugMaterialIcons") {
-    dependsOn(filterDebugMaterialIcons)
-    inputs.file(filteredDebugIconsJar).withPathSensitivity(PathSensitivity.NONE)
-    outputs.file(verifyDebugIconsReport)
+// Intentionally kept non-@CacheableTask so fresh worktrees always verify the packaged JAR against
+// compiled bytecode (still participates in local UP-TO-DATE checks).
+abstract class VerifyDebugMaterialIconsTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val filteredIconsJar: RegularFileProperty
 
-    doLast {
-        val kotlinOutDir = tasks.named<KotlinCompile>("compileDebugKotlin").get().destinationDirectory.get().asFile
-        val javaOutDir = tasks.named<JavaCompile>("compileDebugJavaWithJavac").get().destinationDirectory.get().asFile
+    @get:InputFiles
+    @get:Classpath
+    abstract val compileClasspathClasses: ConfigurableFileCollection
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val compiledClassesDirs: ConfigurableFileCollection
+
+    @get:OutputFile
+    abstract val reportFile: RegularFileProperty
+
+    @TaskAction
+    fun verifyIcons() {
         val referencedIcons = LinkedHashSet<String>()
-        for (dir in listOf(kotlinOutDir, javaOutDir)) {
+        for (dir in compiledClassesDirs.files) {
             if (!dir.exists()) continue
             for (classFile in dir.walkTopDown()) {
                 if (classFile.isFile && classFile.extension == "class") {
                     classFile.inputStream().buffered().use { input ->
-                        extractMaterialIconBytecodeRefs(input, referencedIcons)
+                        FilterDebugMaterialIconsTask.extractMaterialIconRefs(input, referencedIcons)
                     }
                 }
             }
         }
 
         val availableClasses = HashSet<String>()
-        val coreJar = resolveAndroidLibraryClassesJar(
-            configurations.getByName("debugCompileClasspath"),
+        val coreJar = FilterDebugMaterialIconsTask.findLibraryClassesJar(
+            compileClasspathClasses.files,
             "material-icons-core"
         )
-        for (jarFile in listOfNotNull(coreJar, filteredDebugIconsJar.get().asFile)) {
+        for (jarFile in listOfNotNull(coreJar, filteredIconsJar.get().asFile)) {
             if (!jarFile.isFile) continue
             ZipFile(jarFile).use { zip ->
                 val entries = zip.entries()
@@ -338,17 +427,35 @@ val verifyDebugMaterialIcons = tasks.register("verifyDebugMaterialIcons") {
             error(
                 "Missing ${missing.size} Material icon class(es) from debug APK packaging:\n" +
                     missing.joinToString("\n") { "  - $it" } +
-                    "\nUpdate filterDebugMaterialIcons in app/build.gradle.kts to recognize their usage."
+                    "\nUpdate FilterDebugMaterialIconsTask in app/build.gradle.kts to recognize their usage."
             )
         }
 
-        val reportFile = verifyDebugIconsReport.get().asFile
-        reportFile.parentFile.mkdirs()
-        reportFile.writeText(
+        val outReport = reportFile.get().asFile
+        outReport.parentFile.mkdirs()
+        outReport.writeText(
             "Verified ${referencedIcons.size} Material icon references in debug bytecode (0 missing).\n",
             Charsets.UTF_8
         )
     }
+}
+
+val filteredDebugIconsJar = layout.buildDirectory.file("generated/used-material-icons/used-material-icons-debug.jar")
+val verifyDebugIconsReport = layout.buildDirectory.file("generated/used-material-icons/verify-debug.txt")
+
+val filterDebugMaterialIcons = tasks.register<FilterDebugMaterialIconsTask>("filterDebugMaterialIcons") {
+    sourceFiles.from(
+        fileTree(layout.projectDirectory.dir("src/main/java")) { include("**/*.kt", "**/*.java") },
+        fileTree(layout.projectDirectory.dir("src/main/kotlin")) { include("**/*.kt", "**/*.java") },
+        fileTree(layout.projectDirectory.dir("src/debug/java")) { include("**/*.kt", "**/*.java") },
+        fileTree(layout.projectDirectory.dir("src/debug/kotlin")) { include("**/*.kt", "**/*.java") },
+    )
+    outputJar.set(filteredDebugIconsJar)
+}
+
+val verifyDebugMaterialIcons = tasks.register<VerifyDebugMaterialIconsTask>("verifyDebugMaterialIcons") {
+    filteredIconsJar.set(filterDebugMaterialIcons.flatMap { it.outputJar })
+    reportFile.set(verifyDebugIconsReport)
 }
 
 afterEvaluate {
@@ -361,15 +468,14 @@ afterEvaluate {
         }.files
     }
     filterDebugMaterialIcons.configure {
-        inputs.files(debugCompileClasses).withPathSensitivity(PathSensitivity.NONE)
+        compileClasspathClasses.from(debugCompileClasses)
     }
     verifyDebugMaterialIcons.configure {
-        dependsOn("compileDebugKotlin", "compileDebugJavaWithJavac")
-        inputs.files(debugCompileClasses).withPathSensitivity(PathSensitivity.NONE)
-        inputs.files(tasks.named<KotlinCompile>("compileDebugKotlin").flatMap { it.destinationDirectory })
-            .withPathSensitivity(PathSensitivity.RELATIVE)
-        inputs.files(tasks.named<JavaCompile>("compileDebugJavaWithJavac").flatMap { it.destinationDirectory })
-            .withPathSensitivity(PathSensitivity.RELATIVE)
+        compileClasspathClasses.from(debugCompileClasses)
+        compiledClassesDirs.from(
+            tasks.named<KotlinCompile>("compileDebugKotlin").flatMap { it.destinationDirectory },
+            tasks.named<JavaCompile>("compileDebugJavaWithJavac").flatMap { it.destinationDirectory },
+        )
     }
     tasks.named("assembleDebug").configure {
         dependsOn(verifyDebugMaterialIcons)
@@ -387,7 +493,7 @@ dependencies {
     implementation(libs.androidx.compose.material3.windowsize)
     implementation(libs.androidx.compose.material.icons.core)
     debugCompileOnly(libs.androidx.compose.material.icons.extended)
-    debugRuntimeOnly(files(filteredDebugIconsJar) { builtBy(filterDebugMaterialIcons) })
+    debugRuntimeOnly(files(filterDebugMaterialIcons.flatMap { it.outputJar }))
     releaseImplementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -430,55 +536,4 @@ dependencies {
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.androidx.test.ext.junit.ktx)
     testImplementation(libs.androidx.work.testing)
-}
-
-fun resolveAndroidLibraryClassesJar(configuration: Configuration, nameFragment: String): File? {
-    val classesView = configuration.incoming.artifactView {
-        attributes {
-            attribute(Attribute.of("artifactType", String::class.java), "android-classes-jar")
-        }
-    }.files
-    return classesView.files.firstOrNull { file ->
-        file.isFile &&
-            file.extension.equals("jar", ignoreCase = true) &&
-            file.absolutePath.contains(nameFragment, ignoreCase = true)
-    }
-}
-
-fun extractMaterialIconBytecodeRefs(input: InputStream, out: MutableSet<String>) {
-    val data = DataInputStream(input)
-    val magic = try {
-        data.readInt()
-    } catch (_: EOFException) {
-        return
-    }
-    if (magic != 0xCAFEBABE.toInt()) return
-    data.skipBytes(4) // minor + major class version
-    val cpCount = data.readUnsignedShort()
-    var index = 1
-    while (index < cpCount) {
-        val tag = data.readUnsignedByte()
-        when (tag) {
-            1 -> { // CONSTANT_Utf8
-                val raw = data.readUTF()
-                val normalized = if (raw.startsWith("L") && raw.endsWith(";")) {
-                    raw.substring(1, raw.length - 1)
-                } else {
-                    raw
-                }
-                if (normalized.startsWith("androidx/compose/material/icons/") && normalized.endsWith("Kt")) {
-                    out.add(normalized)
-                }
-            }
-            3, 4, 9, 10, 11, 12, 17, 18 -> data.skipBytes(4)
-            5, 6 -> {
-                data.skipBytes(8)
-                index++ // Long and Double occupy two constant pool slots
-            }
-            7, 8, 16, 19, 20 -> data.skipBytes(2)
-            15 -> data.skipBytes(3)
-            else -> return
-        }
-        index++
-    }
 }

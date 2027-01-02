@@ -66,6 +66,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           ./gradlew testDebugUnitTest assembleRelease \
+            --no-configuration-cache \
             -PversionName="${{ inputs.tag }}"
 
       - name: Run unit tests and assemble Debug APK
