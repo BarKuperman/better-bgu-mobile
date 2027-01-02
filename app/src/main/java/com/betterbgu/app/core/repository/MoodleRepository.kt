@@ -2226,6 +2226,8 @@ class MoodleRepository(
             database.bgu4uDao().clearDistributions()
             database.mobittiDao().clearExams()
             database.mobittiDao().clearMessages()
+            database.whatIfDao().clearOverrides()
+            database.whatIfDao().clearCustomCourses()
         }
     }
 
