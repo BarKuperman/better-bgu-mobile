@@ -32,12 +32,13 @@ In release builds, open **Settings → Storage & Diagnostics → App updates** t
 
 ## Features
 
-- **Courses:** Course pages, files, assignments, read-only quizzes, unified grades & exams (linked with Gezer/MyBGU exam schedules, rooms, scans, and distributions), announcements, forums, and Zoom links.
+- **Courses:** Course pages, files, assignments, read-only quizzes, unified grades & exams (linked with Gezer/MyBGU exam schedules, rooms, scans, and distributions), syllabus, announcements, forums, and Zoom links.
 - **Lecture Recordings:** Stream and download recorded lectures with `0.5x-3x` playback speed, captions, searchable transcripts, audio boost, picture-in-picture, dual-stream viewing, and watch progress.
 - **Offline Downloads:** Save lecture recordings and course files for offline study, export to device folders, and manage storage per course.
-- **Deadlines & Notifications:** Unified deadline agenda with `.ics` calendar export and background alerts for announcements, watched forums, grades, and due dates.
+- **Calendar & Notifications:** Unified Calendar tab combining deadlines and exams, `.ics` calendar export, and background alerts for announcements, watched forums, grades, and due dates.
 - **BGU Gezer (Exams):** Upcoming exam dates with calendar export, semester exam grades (with BGU4U fallback when Gezer has no grade yet), grade distribution access, and scanned exam notebook PDFs.
 - **BGU4U (Grades & Distributions):** Official grades, GPA, credits, transcript PDFs, grade distribution charts with multi-year comparison, and historical course distribution search (Beer-Sheva & Eilat).
+- **What-If Grade Calculator:** Simulate GPA changes by overriding existing grades, adding courses from the BGU catalog or manually, and breaking down course grades by weighted percentage components.
 - **Design:** Material 3 theming with AMOLED dark mode and full tablet support.
 
 ## Privacy & Verification
