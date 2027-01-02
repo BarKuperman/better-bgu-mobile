@@ -22,7 +22,7 @@ enum class CourseSection(
     FILES("files", "Files", Icons.Outlined.Folder),
     ASSIGNMENTS("assignments", "Assignments", Icons.AutoMirrored.Outlined.Assignment),
     QUIZZES("quizzes", "Quizzes", Icons.Outlined.Quiz),
-    GRADES("grades", "Grades", Icons.Outlined.Grade),
+    GRADES("grades", "Grades & Exams", Icons.Outlined.Grade),
     ANNOUNCEMENTS("announcements", "Announcements", Icons.Outlined.Campaign),
     FORUMS("forums", "Forums", Icons.Outlined.Forum),
     ZOOM("zoom", "Zoom", Icons.Outlined.Videocam);

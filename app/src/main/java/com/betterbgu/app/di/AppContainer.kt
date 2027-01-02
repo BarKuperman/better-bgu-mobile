@@ -147,6 +147,7 @@ class AppContainer internal constructor(
             pdfManager = gezerExamPdfManager,
             credentialProvider = credentialStore,
             onIdCleared = {
+                examSyncCoordinator.resetSessionState()
                 bgu4uRepository.clearAllLocalData()
                 settingsRepository.clearBgu4uUserPreferences()
             },
@@ -230,6 +231,17 @@ class AppContainer internal constructor(
             settingsRepository = settingsRepository,
             remoteClient = config.bguCourseCatalogRemoteClient
                 ?: com.betterbgu.app.core.bgu4u.BguCourseCatalogRemoteClient(),
+        )
+    }
+
+    val examSyncCoordinator: com.betterbgu.app.core.exams.ExamSyncCoordinator by lazy {
+        com.betterbgu.app.core.exams.ExamSyncCoordinator(
+            scope = applicationScope,
+            credentialProvider = credentialStore,
+            gezerRepository = gezerRepository,
+            mobittiRepository = mobittiRepository,
+            bgu4uRepository = bgu4uRepository,
+            clockMs = config.mobileClockMs,
         )
     }
 
@@ -470,6 +482,7 @@ class AppContainer internal constructor(
                 }
 
                 override suspend fun clearAuthState() {
+                    examSyncCoordinator.resetSessionState()
                     mobileClient.clearCachedToken()
                     gezerClient.clearSession()
                     bgu4uClient.clearSession()

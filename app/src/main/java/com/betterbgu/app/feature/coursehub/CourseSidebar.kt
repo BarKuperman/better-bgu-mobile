@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowRight
@@ -420,6 +421,72 @@ private fun ExpandedCourseSidebarContent(
                             fontWeight = FontWeight.Medium,
                             color = if (isUrgent) {
                                 MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Compact Next exam banner
+        hubState.nextExam?.let { nextExam ->
+            val subtitle = buildList {
+                add(nextExam.moedLabel)
+                if (nextExam.dateText.isNotBlank()) add(nextExam.dateText)
+                nextExam.timeRange?.let(::add)
+            }.joinToString(" · ")
+            Surface(
+                onClick = { onSelectSection(CourseSection.GRADES) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (nextExam.isSoon) {
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Event,
+                        contentDescription = null,
+                        tint = if (nextExam.isSoon) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (nextExam.countdownText.isNotBlank()) {
+                                "Next exam · ${nextExam.countdownText}"
+                            } else {
+                                "Next exam"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (nextExam.isSoon) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        BidiText(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (nextExam.isSoon) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
