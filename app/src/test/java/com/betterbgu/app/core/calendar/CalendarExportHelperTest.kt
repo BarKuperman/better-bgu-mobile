@@ -277,4 +277,56 @@ class CalendarExportHelperTest {
         assertTrue(ics.contains("TRIGGER:-P1D\r\n"))
         assertEquals(1, Regex("BEGIN:VEVENT").findAll(ics).count())
     }
+
+    @Test
+    fun buildCombinedIcsContentIncludesBothDeadlinesAndTimedExams() {
+        val exam = com.betterbgu.app.core.database.ExamRecordEntity(
+            id = "sem|20211031|1|final|א'|05.02.2027",
+            semesterOrder = 0,
+            semesterTitle = "תשפ''ז סמסטר א'",
+            courseNumber = "20211031",
+            courseName = "מבני נתונים",
+            groupNumber = "1",
+            examPeriod = "תום לימודים",
+            moed = "א'",
+            examDateText = "05.02.2027",
+            examDateEpochDay = java.time.LocalDate.of(2027, 2, 5).toEpochDay(),
+            notebookStatus = com.betterbgu.app.core.database.ExamNotebookStatus.UPCOMING,
+            notebookStatusText = "",
+            scanInputName = null,
+            scanInputValue = null,
+            examGradeText = null,
+            examGradeValue = null,
+            finalGradeText = null,
+            finalGradeValue = null,
+            gradeStatus = com.betterbgu.app.core.database.ExamGradeStatus.PENDING,
+            gradeStatusText = "",
+            publishedAtText = "",
+            publishedAtEpochMs = 0L,
+            localPdfPath = null,
+            rowOrder = 0,
+            lastSyncedAt = 1L,
+        )
+        val details = com.betterbgu.app.core.exams.ExamScheduleDetails(
+            startTime = "09:00",
+            endTime = "12:00",
+            building = "בניין 34",
+            room = "אולם 101",
+            campus = "באר שבע",
+            roomRaw = "34/101",
+            lastUpdatedText = "",
+        )
+        val ics = IcsCalendarBuilder.buildCombinedIcsContent(
+            assignments = listOf(sampleAssignment(id = 12L)),
+            quizzes = emptyList(),
+            exams = listOf(exam to details),
+            reminderHoursBefore = 24,
+        )
+        assertEquals(2, Regex("BEGIN:VEVENT").findAll(ics).count())
+        assertTrue(ics.contains("UID:betterbgu-assign-12@moodle.bgu.ac.il\r\n"))
+        assertTrue(ics.contains("X-WR-CALNAME:Better BGU Calendar\r\n"))
+        assertTrue(ics.contains("TRIGGER:-PT2H\r\n"))
+        val unfolded = ics.replace("\r\n ", "")
+        assertTrue(unfolded.contains("LOCATION:בניין 34\\, אולם 101\\, באר שבע"))
+    }
 }

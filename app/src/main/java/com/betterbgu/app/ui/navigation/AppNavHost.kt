@@ -23,12 +23,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
@@ -187,7 +187,7 @@ private object Routes {
 
 private fun MainTab.icon(selected: Boolean): ImageVector = when (this) {
     MainTab.COURSES -> if (selected) Icons.Filled.School else Icons.Outlined.School
-    MainTab.DEADLINES -> if (selected) Icons.AutoMirrored.Filled.EventNote else Icons.AutoMirrored.Outlined.EventNote
+    MainTab.CALENDAR -> if (selected) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth
     MainTab.SAVED -> if (selected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
     MainTab.MORE -> if (selected) Icons.Filled.GridView else Icons.Outlined.GridView
 }
@@ -198,7 +198,7 @@ private fun MainTabIcon(
     selected: Boolean,
     urgentDeadlinesCount: Int,
 ) {
-    if (tab == MainTab.DEADLINES && urgentDeadlinesCount > 0) {
+    if (tab == MainTab.CALENDAR && urgentDeadlinesCount > 0) {
         BadgedBox(
             badge = {
                 Badge(
@@ -672,12 +672,15 @@ private fun AuthenticatedGraph(
                                     )
                                 }
 
-                                MainTab.DEADLINES -> {
+                                MainTab.CALENDAR -> {
                                     val overviewVm: AcademicOverviewViewModel = viewModel(
                                         factory = AcademicOverviewViewModel.Factory(
                                             repository = appContainer.repository,
                                             settingsRepository = appContainer.settingsRepository,
                                             reminderScheduler = appContainer.assignmentReminderScheduler,
+                                            gezerRepository = appContainer.gezerRepository,
+                                            mobittiRepository = appContainer.mobittiRepository,
+                                            examSyncCoordinator = appContainer.examSyncCoordinator,
                                         ),
                                     )
                                     AcademicOverviewScreen(
@@ -697,6 +700,19 @@ private fun AuthenticatedGraph(
                                                     showCourseJump = true,
                                                 ),
                                             )
+                                        },
+                                        onOpenCourseGrades = { courseId ->
+                                            navController.navigate(
+                                                Routes.courseSection(courseId, CourseSection.GRADES),
+                                            )
+                                        },
+                                        onOpenExamsScreen = { semesterTitle, examId ->
+                                            navController.navigate(
+                                                Routes.exams(
+                                                    highlightSemester = semesterTitle,
+                                                    highlightExamId = examId,
+                                                ),
+                                            ) { launchSingleTop = true }
                                         },
                                         assignmentDetailPane = { assignId ->
                                             EmbeddedAssignmentDetail(
