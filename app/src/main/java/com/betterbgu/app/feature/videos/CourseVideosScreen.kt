@@ -133,6 +133,7 @@ fun CourseVideosScreen(
     assignmentsViewModelProvider: @Composable () -> com.betterbgu.app.feature.assignments.CourseAssignmentsViewModel,
     quizzesViewModelProvider: @Composable () -> com.betterbgu.app.feature.quizzes.CourseQuizzesViewModel,
     gradesViewModelProvider: @Composable () -> com.betterbgu.app.feature.grades.CourseGradesViewModel,
+    bgu4uViewModelProvider: @Composable () -> com.betterbgu.app.feature.bgu4u.Bgu4uViewModel,
     announcementsViewModelProvider: @Composable () -> com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
     forumsViewModelProvider: @Composable () -> com.betterbgu.app.feature.forums.CourseForumsViewModel,
     zoomViewModelProvider: @Composable () -> com.betterbgu.app.feature.zoom.CourseZoomViewModel,
@@ -146,6 +147,9 @@ fun CourseVideosScreen(
     onOpenAnnouncement: (Long) -> Unit,
     onOpenForum: (Long) -> Unit,
     onOpenForumDiscussion: (Long) -> Unit,
+    onOpenExams: () -> Unit = {},
+    onOpenGezerExam: (semesterTitle: String, examId: String) -> Unit = { _, _ -> },
+    onOpenSettings: () -> Unit = {},
     assignmentDetailPane: (@Composable (Long) -> Unit)? = null,
     quizDetailPane: (@Composable (Long) -> Unit)? = null,
     announcementDetailPane: (@Composable (Long) -> Unit)? = null,
@@ -225,6 +229,12 @@ fun CourseVideosScreen(
             if (!canShowTwoPane) {
                 manualSidebarCollapsed = null
             }
+        }
+    }
+
+    LaunchedEffect(courseId, useWorkspace) {
+        if (useWorkspace) {
+            hubViewModel.refreshExamsIfStale()
         }
     }
 
@@ -838,13 +848,16 @@ fun CourseVideosScreen(
 
                     CourseSection.GRADES -> {
                         val gradesVm = gradesViewModelProvider()
+                        val bgu4uVm = bgu4uViewModelProvider()
                         val gradesState by gradesVm.uiState.collectAsStateWithLifecycle()
+                        val bgu4uState by bgu4uVm.uiState.collectAsStateWithLifecycle()
                         val gradesMoodleUrl = "${MoodleHttpClient.BASE_URL}/grade/report/user/index.php?id=$courseId"
 
                         LaunchedEffect(courseId) {
                             gradesVm.refreshIfStale()
                         }
                         AppSnackbarEffect(gradesState.snackbarMessage, gradesVm::consumeSnackbar, snackbarHostState)
+                        AppSnackbarEffect(bgu4uState.snackbarEvent, bgu4uVm::consumeSnackbar, snackbarHostState)
 
                         Scaffold(
                             contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
@@ -859,7 +872,7 @@ fun CourseVideosScreen(
                                     onOpenInMoodle = { openInMoodleCustomTab(context, gradesMoodleUrl) },
                                     actions = {
                                         IconButton(onClick = gradesVm::refresh) {
-                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh grades")
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh grades and exams")
                                         }
                                     },
                                 )
@@ -867,9 +880,47 @@ fun CourseVideosScreen(
                         ) { innerPadding ->
                             com.betterbgu.app.feature.grades.CourseGradesContent(
                                 viewModel = gradesVm,
+                                onOpenDistribution = { examsSection ->
+                                    val target = examsSection.distributionTarget ?: return@CourseGradesContent
+                                    bgu4uVm.openDistributionFromGezerCourse(
+                                        target = target,
+                                        displayTitle = examsSection.course?.fullname
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: courseName,
+                                        matchedCourse = examsSection.course,
+                                        sittings = examsSection.allMatchedGezerSittings,
+                                    )
+                                },
+                                onConnectGezer = onOpenExams,
+                                onOpenSettings = onOpenSettings,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(innerPadding),
+                            )
+                        }
+
+                        bgu4uState.distributionSheet?.let { distSheet ->
+                            com.betterbgu.app.feature.bgu4u.GradeDistributionSheet(
+                                state = distSheet,
+                                onDismiss = bgu4uVm::dismissDistribution,
+                                onSelectCohort = bgu4uVm::selectDistributionCohort,
+                                onSelectGradeType = bgu4uVm::selectDistributionGradeType,
+                                onSelectTerm = bgu4uVm::selectDistributionTerm,
+                                onStepTerm = bgu4uVm::stepDistributionTerm,
+                                onToggleMultiYearComparison = bgu4uVm::toggleMultiYearComparison,
+                                onSelectMultiYearCohort = bgu4uVm::selectMultiYearCohort,
+                                onSelectMultiYearSeason = bgu4uVm::selectMultiYearSeason,
+                                onSelectMultiYearMetric = bgu4uVm::selectMultiYearMetric,
+                                onLoadMoreMultiYearTerms = bgu4uVm::loadMoreMultiYearTerms,
+                                onRefresh = bgu4uVm::refreshDistribution,
+                                onRetry = bgu4uVm::retryDistribution,
+                                onOpenOfficialPdf = { bgu4uVm.openRegistrarDistributionPdf(context) },
+                                onShareImage = { bgu4uVm.shareDistributionImage(context) },
+                                onShareOfficialPdf = { bgu4uVm.shareRegistrarDistributionPdf(context) },
+                                onOpenGezerExam = { semesterTitle, examId ->
+                                    bgu4uVm.dismissDistribution()
+                                    onOpenGezerExam(semesterTitle, examId)
+                                },
                             )
                         }
                     }

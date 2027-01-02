@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
@@ -39,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import com.betterbgu.app.ui.theme.AppErrorBanner
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -128,6 +130,9 @@ fun CourseHubScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(courseId) {
+        viewModel.refreshExamsIfStale()
+    }
     AppSnackbarEffect(uiState.snackbarMessage, viewModel::consumeSnackbar, snackbarHostState)
 
     val course = uiState.course
@@ -226,6 +231,16 @@ fun CourseHubScreen(
                                 NextAssignmentCard(
                                     nextDue = nextDue,
                                     onClick = { onOpenAssignment(nextDue.assignId) },
+                                )
+                            }
+                        }
+
+                        // Dedicated Next exam shortcut card (Gezer + Mobitti time/room)
+                        uiState.nextExam?.let { nextExam ->
+                            item(key = "next_exam") {
+                                NextExamCard(
+                                    nextExam = nextExam,
+                                    onClick = { onOpenSection(CourseSection.GRADES) },
                                 )
                             }
                         }
@@ -415,6 +430,91 @@ private fun NextAssignmentCard(
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = "Open assignment",
+                tint = contentColor.copy(alpha = 0.8f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NextExamCard(
+    nextExam: NextExamBannerUi,
+    onClick: () -> Unit,
+) {
+    val containerColor = if (nextExam.isSoon) {
+        MaterialTheme.colorScheme.tertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val contentColor = if (nextExam.isSoon) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val accentTint = if (nextExam.isSoon) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
+    val titleParts = buildList {
+        add(nextExam.moedLabel)
+        if (nextExam.dateText.isNotBlank()) add(nextExam.dateText)
+        nextExam.timeRange?.let(::add)
+    }.joinToString(" · ")
+
+    val detailParts = buildList {
+        if (nextExam.countdownText.isNotBlank()) add(nextExam.countdownText)
+        nextExam.locationText?.let(::add)
+    }.joinToString(" · ")
+
+    Surface(
+        onClick = onClick,
+        shape = StudyCardShape,
+        color = containerColor,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Event,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = accentTint,
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Next exam",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accentTint,
+                )
+                BidiText(
+                    text = titleParts,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (detailParts.isNotBlank()) {
+                    BidiText(
+                        text = detailParts,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = "Open grades and exams",
                 tint = contentColor.copy(alpha = 0.8f),
             )
         }

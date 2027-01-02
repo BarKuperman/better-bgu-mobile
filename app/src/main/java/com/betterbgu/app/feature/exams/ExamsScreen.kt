@@ -129,13 +129,13 @@ import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
 
-private data class GradeToneColors(
+internal data class GradeToneColors(
     val container: Color,
     val content: Color,
 )
 
 @Composable
-private fun rememberGradeToneColors(score: Double?): GradeToneColors {
+internal fun rememberGradeToneColors(score: Double?): GradeToneColors {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.5f
     return when {
@@ -1074,11 +1074,12 @@ private fun UpcomingMonthSection(
 }
 
 @Composable
-private fun UpcomingExamRow(
+internal fun UpcomingExamRow(
     model: ExamCardModel,
     todayEpochDay: Long,
     onOpenCourse: (Long) -> Unit,
     onAddSingleToCalendar: () -> Unit,
+    showCourseTitle: Boolean = true,
 ) {
     val exam = model.exam
     val matchedCourse = model.matchedCourse
@@ -1104,7 +1105,7 @@ private fun UpcomingExamRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (matchedCourse != null) {
+                if (showCourseTitle && matchedCourse != null) {
                     Modifier.clickable { onOpenCourse(matchedCourse.id) }
                 } else {
                     Modifier
@@ -1144,18 +1145,20 @@ private fun UpcomingExamRow(
             }
         }
 
-        // Course title + Moed chip + Hebrew countdown + Mobitti time & room badges
+        // Course title (or Moed headline when inside a course) + countdown + Mobitti time & room badges
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            BidiText(
-                text = exam.courseName.ifBlank { exam.courseNumber },
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (showCourseTitle) {
+                BidiText(
+                    text = exam.courseName.ifBlank { exam.courseNumber },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val details = model.scheduleDetails
             val timeLabel = com.betterbgu.app.core.exams.MobittiExamMatchRules.formatTimeRange(details)
             val locationLabel = com.betterbgu.app.core.exams.MobittiExamMatchRules.formatLocationDisplay(details)
@@ -1170,7 +1173,7 @@ private fun UpcomingExamRow(
                 ) {
                     BidiText(
                         text = GezerExamRules.formatMoedDisplay(exam.moed),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = if (showCourseTitle) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = accent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -1184,6 +1187,16 @@ private fun UpcomingExamRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (!showCourseTitle && exam.examDateText.isNotBlank()) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = exam.examDateText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             if (timeLabel != null || locationLabel != null || details?.isExplicitlyUnassigned == true) {
@@ -1642,7 +1655,7 @@ private fun CourseGradeCard(
 }
 
 @Composable
-private fun Bgu4uSourcePill() {
+internal fun Bgu4uSourcePill() {
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1659,7 +1672,7 @@ private fun Bgu4uSourcePill() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ExamSittingRow(
+internal fun ExamSittingRow(
     model: ExamSittingModel,
     isHighlighted: Boolean,
     isCourseHeadlineFromBgu4u: Boolean,

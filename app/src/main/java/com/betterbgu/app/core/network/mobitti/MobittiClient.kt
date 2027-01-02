@@ -10,8 +10,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -148,13 +152,46 @@ class MobittiClient(
                 deviceId = deviceId,
                 failedToken = initialToken,
             )
-            postController(
-                path = path,
-                token = refreshedToken,
-                clubId = cachedClubId,
-                deviceId = deviceId,
-                extraParams = extraParams,
-            )
+            try {
+                postController(
+                    path = path,
+                    token = refreshedToken,
+                    clubId = cachedClubId,
+                    deviceId = deviceId,
+                    extraParams = extraParams,
+                )
+            } catch (retryErr: MobittiAuthException) {
+                if (retryErr.isSessionExpired) {
+                    // Never leave a rejected token cached across manual Retry taps.
+                    invalidateTokenIfMatching(refreshedToken)
+                    logError(
+                        endpoint = "mobitti$path",
+                        message = buildString {
+                            append("Session still expired after relogin")
+                            if (retryErr.developerMessage.isNotBlank()) {
+                                append(": ")
+                                append(retryErr.developerMessage)
+                            } else if (retryErr.message.isNotBlank()) {
+                                append(": ")
+                                append(retryErr.message)
+                            }
+                        },
+                        errorCode = retryErr.errorCode.ifBlank { MobittiConstants.ERROR_SESSION_EXPIRED },
+                    )
+                }
+                throw retryErr
+            }
+        }
+    }
+
+    private suspend fun invalidateTokenIfMatching(badToken: String) {
+        authMutex.withLock {
+            if (cachedToken == badToken) {
+                cachedToken = null
+            }
+            if (credentialProvider.getMobittiToken() == badToken) {
+                credentialProvider.clearMobittiToken()
+            }
         }
     }
 
@@ -199,6 +236,8 @@ class MobittiClient(
                 credentialProvider.clearMobittiToken()
             }
 
+            // Match the official app's RashimAppSrv req=203 flag: false on initial login,
+            // true when silently relogging in after an expired token.
             loginLocked(
                 deviceId = deviceId,
                 usingStoredCredentials = failedToken != null,
@@ -223,15 +262,14 @@ class MobittiClient(
             usingStoredCredentials = usingStoredCredentials,
         )
 
-        val formBody = FormBody.Builder(Charsets.UTF_8)
-            .add("appRequest", xml)
-            .build()
+        val formBody = buildUtf8FormBody(
+            listOf("appRequest" to xml),
+        )
 
         val request = Request.Builder()
             .url("$normalizedBaseUrl/servlet/RashimAppSrv")
-            .header("Origin", MOBITTI_ORIGIN)
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("User-Agent", DESKTOP_CHROME_USER_AGENT)
+            .header("User-Agent", RASHIM_USER_AGENT)
+            .header("Accept", "*/*")
             .post(formBody)
             .build()
 
@@ -274,9 +312,15 @@ class MobittiClient(
             MobittiConstants.RET_CODE_EXPIRED_TOKEN -> {
                 cachedToken = null
                 credentialProvider.clearMobittiToken()
+                logError(
+                    endpoint = "mobitti/RashimAppSrv(req=203)",
+                    message = "ret_code=350 (${login.errorText})",
+                    errorCode = login.retCode.toString(),
+                )
                 throw MobittiAuthException(
                     message = login.errorText.ifBlank { "MyBGU session expired." },
                     isSessionExpired = true,
+                    errorCode = login.retCode.toString(),
                 )
             }
             else -> {
@@ -297,12 +341,13 @@ class MobittiClient(
         deviceId: String,
         extraParams: Map<String, String>,
     ): String {
-        val formBuilder = FormBody.Builder(Charsets.UTF_8)
-            .add("clubId", clubId.toString())
-            .add("token", token)
-            .add("deviceId", deviceId)
-        for ((key, value) in extraParams) {
-            formBuilder.add(key, value)
+        val params = buildList {
+            add("clubId" to clubId.toString())
+            add("token" to token)
+            add("deviceId" to deviceId)
+            for ((key, value) in extraParams) {
+                add(key to value)
+            }
         }
 
         val request = Request.Builder()
@@ -310,7 +355,8 @@ class MobittiClient(
             .header("Origin", MOBITTI_ORIGIN)
             .header("X-Requested-With", "XMLHttpRequest")
             .header("User-Agent", DESKTOP_CHROME_USER_AGENT)
-            .post(formBuilder.build())
+            .header("Accept", "*/*")
+            .post(buildUtf8FormBody(params))
             .build()
 
         val responseText = executeRequest(
@@ -318,19 +364,38 @@ class MobittiClient(
             endpointLabel = "mobitti$path",
         )
 
-        // Probe status early so er1004 triggers the single-flight relogin path.
-        if (responseText.contains(MobittiConstants.ERROR_SESSION_EXPIRED, ignoreCase = true)) {
-            // Confirm via parser without trusting a substring match alone.
-            runCatching {
-                MobittiParsers.parseExamsListResponse(responseText)
-            }.onFailure { err ->
-                if (err is MobittiAuthException && err.isSessionExpired) {
-                    throw err
-                }
-            }
+        // Validate JSON status envelope directly so every session-expired code/message
+        // (1008 / "Session Expired", 1022, er1004, 350) triggers single-flight relogin,
+        // and any other API error is logged to ApiErrorLogger.
+        try {
+            MobittiParsers.checkEnvelopeStatus(responseText)
+        } catch (apiErr: MobittiApiException) {
+            logError(
+                endpoint = "mobitti$path",
+                message = buildString {
+                    append(apiErr.message)
+                    if (apiErr.developerMessage.isNotBlank()) {
+                        append(" | ")
+                        append(apiErr.developerMessage)
+                    }
+                },
+                httpStatus = apiErr.httpCode.takeIf { it > 0 },
+                errorCode = apiErr.errorCode.takeIf { it.isNotBlank() },
+            )
+            throw apiErr
         }
 
         return responseText
+    }
+
+    private fun buildUtf8FormBody(params: List<Pair<String, String>>): RequestBody {
+        val builder = FormBody.Builder(Charsets.UTF_8)
+        for ((key, value) in params) {
+            builder.add(key, value)
+        }
+        val encoded = Buffer()
+        builder.build().writeTo(encoded)
+        return encoded.readByteArray().toRequestBody(FORM_UTF8_MEDIA_TYPE)
     }
 
     private suspend fun executeRequest(
@@ -381,8 +446,10 @@ class MobittiClient(
         const val DEFAULT_PAGE_SIZE = 20
         const val DEFAULT_MAX_PAGES = 10
         private const val MOBITTI_ORIGIN = "https://www.mobitti.com"
+        private const val RASHIM_USER_AGENT = "Dart/3.8 (dart:io)"
         private const val DESKTOP_CHROME_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        private val FORM_UTF8_MEDIA_TYPE = "application/x-www-form-urlencoded; charset=UTF-8".toMediaType()
         private const val AUTH_PAUSED_MESSAGE =
             "MyBGU rejected your BGU username or password. Update your credentials to resume syncing exam rooms and private messages."
 
