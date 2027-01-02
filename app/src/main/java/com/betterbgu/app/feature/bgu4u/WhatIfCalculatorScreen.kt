@@ -1,5 +1,6 @@
 package com.betterbgu.app.feature.bgu4u
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,8 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,8 +69,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betterbgu.app.core.bgu4u.Bgu4uSemesterKey
 import com.betterbgu.app.core.bgu4u.WhatIfCourseItem
@@ -134,6 +131,11 @@ fun WhatIfCalculatorScreen(
         }
     }
 
+    BackHandler(enabled = !useTwoPane && uiState.isAddSheetOpen) {
+        viewModel.dismissAddCourseSheet()
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         contentWindowInsets = appScaffoldContentWindowInsets(),
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
@@ -325,36 +327,17 @@ fun WhatIfCalculatorScreen(
         }
 
         if (uiState.isAddSheetOpen) {
-            Dialog(
-                onDismissRequest = viewModel::dismissAddCourseSheet,
-                properties = DialogProperties(
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false,
-                ),
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.background,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .systemBarsPadding()
-                        .imePadding(),
-                ) {
-                    ReadableWidthContainer(
-                        maxWidth = 680.dp,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        WhatIfAddCourseSheetContent(
-                            catalogState = uiState.catalogPicker,
-                            suggestedSemesters = uiState.suggestedSemesters,
-                            onUpdateQuery = viewModel::updateCatalogQuery,
-                            onSelectDepartment = viewModel::selectCatalogDepartment,
-                            onConfirmAdd = viewModel::addCustomCourse,
-                            onDismiss = viewModel::dismissAddCourseSheet,
-                        )
-                    }
-                }
-            }
+            WhatIfAddCourseSheetContent(
+                catalogState = uiState.catalogPicker,
+                suggestedSemesters = uiState.suggestedSemesters,
+                onUpdateQuery = viewModel::updateCatalogQuery,
+                onSelectDepartment = viewModel::selectCatalogDepartment,
+                onConfirmAdd = viewModel::addCustomCourse,
+                onDismiss = viewModel::dismissAddCourseSheet,
+                isFullScreenHost = true,
+            )
         }
+    }
     }
 }
 

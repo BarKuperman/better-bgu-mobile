@@ -3,6 +3,7 @@ package com.betterbgu.app.feature.bgu4u
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,13 +13,20 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -36,17 +44,20 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +75,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +95,9 @@ import com.betterbgu.app.core.bgu4u.WhatIfCourseItem
 import com.betterbgu.app.core.bgu4u.WhatIfCourseSource
 import com.betterbgu.app.core.bgu4u.WhatIfGradeComponent
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.StudyCardShape
+import com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
@@ -137,11 +152,15 @@ internal fun WhatIfCourseEditorContent(
         mutableStateOf(course.title)
     }
     var showCustomTermPicker by remember(course.id) { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { focusManager.clearFocus() })
+                }
                 .verticalScroll(rememberScrollState())
                 .imePadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -384,6 +403,7 @@ internal fun WhatIfCourseEditorContent(
                                     icon = Icons.Outlined.Remove,
                                     contentDescription = "Decrease credits",
                                     onClick = {
+                                        focusManager.clearFocus()
                                         val next = ((course.credits - 0.5).coerceAtLeast(0.0) * 10).roundToInt() / 10.0
                                         creditsText = formatWhatIfCredits(next)
                                         onUpdateCredits(next)
@@ -405,6 +425,7 @@ internal fun WhatIfCourseEditorContent(
                                     icon = Icons.Outlined.Add,
                                     contentDescription = "Increase credits",
                                     onClick = {
+                                        focusManager.clearFocus()
                                         val next = ((course.credits + 0.5).coerceAtMost(30.0) * 10).roundToInt() / 10.0
                                         creditsText = formatWhatIfCredits(next)
                                         onUpdateCredits(next)
@@ -424,6 +445,7 @@ internal fun WhatIfCourseEditorContent(
                                 label = formatWhatIfCredits(preset),
                                 selected = selected,
                                 onClick = {
+                                    focusManager.clearFocus()
                                     creditsText = formatWhatIfCredits(preset)
                                     onUpdateCredits(preset)
                                 },
@@ -506,6 +528,7 @@ internal fun WhatIfCourseEditorContent(
                                         icon = Icons.Outlined.Remove,
                                         contentDescription = "Decrease grade",
                                         onClick = {
+                                            focusManager.clearFocus()
                                             val next = ((course.directGrade ?: 80) - 1).coerceIn(0, 100)
                                             directGradeText = next.toString()
                                             onUpdateDirectGrade(next)
@@ -532,6 +555,7 @@ internal fun WhatIfCourseEditorContent(
                                         icon = Icons.Outlined.Add,
                                         contentDescription = "Increase grade",
                                         onClick = {
+                                            focusManager.clearFocus()
                                             val next = ((course.directGrade ?: 80) + 1).coerceIn(0, 100)
                                             directGradeText = next.toString()
                                             onUpdateDirectGrade(next)
@@ -545,6 +569,7 @@ internal fun WhatIfCourseEditorContent(
                             Slider(
                                 value = (course.directGrade ?: 85).toFloat(),
                                 onValueChange = { value ->
+                                    focusManager.clearFocus()
                                     val rounded = value.roundToInt().coerceIn(0, 100)
                                     directGradeText = rounded.toString()
                                     onUpdateDirectGrade(rounded)
@@ -563,6 +588,7 @@ internal fun WhatIfCourseEditorContent(
                                     label = preset.toString(),
                                     selected = course.directGrade == preset,
                                     onClick = {
+                                        focusManager.clearFocus()
                                         directGradeText = preset.toString()
                                         onUpdateDirectGrade(preset)
                                     },
@@ -909,7 +935,7 @@ private fun WhatIfComponentRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun WhatIfAddCourseSheetContent(
     catalogState: WhatIfCatalogPickerState,
@@ -927,6 +953,7 @@ internal fun WhatIfAddCourseSheetContent(
         openBreakdownAfterAdd: Boolean,
     ) -> Unit,
     onDismiss: () -> Unit,
+    isFullScreenHost: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var addMode by rememberSaveable { mutableStateOf(WhatIfCourseSource.CATALOG) }
@@ -943,6 +970,7 @@ internal fun WhatIfAddCourseSheetContent(
     var showCustomTermPicker by rememberSaveable { mutableStateOf(false) }
 
     val selectedTerm = Bgu4uSemesterKey(selectedYear, selectedSemesterNum)
+    val addFocusManager = LocalFocusManager.current
 
     val campusLabelHe = when (catalogState.campus) {
         BguCampus.EILAT -> "אילת"
@@ -975,11 +1003,18 @@ internal fun WhatIfAddCourseSheetContent(
         )
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    val headerBar: @Composable () -> Unit = {
         Column(
-            modifier = modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isFullScreenHost) {
+                        Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-            // Fixed Top Header (no accidental sheet drag-to-dismiss while scrolling)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1000,15 +1035,91 @@ internal fun WhatIfAddCourseSheetContent(
                 thickness = 0.75.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             )
+        }
+    }
 
-            // Single smooth LazyColumn (no nested LazyColumn inside verticalScroll)
-            LazyColumn(
+    val bottomActionBar: @Composable () -> Unit = {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .fillMaxWidth()
+                    .then(
+                        if (isFullScreenHost) {
+                            Modifier.windowInsetsPadding(
+                                WindowInsets.navigationBars
+                                    .union(WindowInsets.tappableElement)
+                                    .union(WindowInsets.ime),
+                            )
+                        } else {
+                            Modifier.imePadding()
+                        },
+                    ),
             ) {
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = { submitCourse(false) },
+                        enabled = canSubmit,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Text(
+                            text = "הוסף למחשבון",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = { submitCourse(true) },
+                        enabled = canSubmit,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Text(
+                            text = "הוסף + פירוט %",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val scrollBody: @Composable (Modifier) -> Unit = { bodyModifier ->
+        // Single smooth LazyColumn (no nested LazyColumn inside verticalScroll)
+        LazyColumn(
+            modifier = bodyModifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { addFocusManager.clearFocus() })
+                },
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
                 // Color-only mode tabs (Catalog vs Free)
                 item(key = "add_mode_tabs") {
                     Surface(
@@ -1369,59 +1480,32 @@ internal fun WhatIfAddCourseSheetContent(
                     }
                 }
             }
+        }
 
-            // Sticky Equal-Height Bottom Action Bar
-            HorizontalDivider(
-                thickness = 0.75.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            )
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        if (isFullScreenHost) {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = appScaffoldContentWindowInsets(),
+                topBar = headerBar,
+                bottomBar = bottomActionBar,
+                modifier = modifier.fillMaxSize(),
+            ) { innerPadding ->
+                ReadableWidthContainer(
+                    maxWidth = 680.dp,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding),
                 ) {
-                    Button(
-                        onClick = { submitCourse(false) },
-                        enabled = canSubmit,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                    ) {
-                        Text(
-                            text = "הוסף למחשבון",
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = { submitCourse(true) },
-                        enabled = canSubmit,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                    ) {
-                        Text(
-                            text = "הוסף + פירוט %",
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    scrollBody(Modifier.fillMaxSize())
                 }
+            }
+        } else {
+            Column(modifier = modifier.fillMaxSize()) {
+                headerBar()
+                scrollBody(Modifier.weight(1f))
+                bottomActionBar()
             }
         }
     }
