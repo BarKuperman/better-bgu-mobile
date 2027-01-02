@@ -1,5 +1,7 @@
 package com.betterbgu.app.feature.announcements
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,10 +10,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,6 +32,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -101,7 +111,7 @@ fun AllAnnouncementsScreen(
                             Text("Notifications", fontWeight = FontWeight.Bold)
                             if (uiState.combinedUnreadCount > 0) {
                                 Text(
-                                    text = "${uiState.combinedUnreadCount} unread across courses",
+                                    text = "${uiState.combinedUnreadCount} unread",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -125,43 +135,13 @@ fun AllAnnouncementsScreen(
                     },
                 )
 
-                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    com.betterbgu.app.ui.theme.StudyTabs {
-                        val annLabel = if (uiState.totalUnreadCount > 0) {
-                            val badge = if (uiState.totalUnreadCount > 99) "99+" else uiState.totalUnreadCount.toString()
-                            "Announcements ($badge)"
-                        } else {
-                            "Announcements"
-                        }
-                        val forumLabel = if (uiState.unreadWatchedForumsCount > 0) {
-                            val badge = if (uiState.unreadWatchedForumsCount > 99) "99+" else uiState.unreadWatchedForumsCount.toString()
-                            "Watched Forums ($badge)"
-                        } else {
-                            "Watched Forums"
-                        }
-                        val bguInboxLabel = if (uiState.unreadBguInboxCount > 0) {
-                            val badge = if (uiState.unreadBguInboxCount > 99) "99+" else uiState.unreadBguInboxCount.toString()
-                            "BGU Inbox ($badge)"
-                        } else {
-                            "BGU Inbox"
-                        }
-                        com.betterbgu.app.ui.theme.StudyTab(
-                            label = annLabel,
-                            selected = uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS,
-                            onClick = { viewModel.selectTab(NotificationsHubTab.ANNOUNCEMENTS) },
-                        )
-                        com.betterbgu.app.ui.theme.StudyTab(
-                            label = forumLabel,
-                            selected = uiState.selectedTab == NotificationsHubTab.WATCHED_FORUMS,
-                            onClick = { viewModel.selectTab(NotificationsHubTab.WATCHED_FORUMS) },
-                        )
-                        com.betterbgu.app.ui.theme.StudyTab(
-                            label = bguInboxLabel,
-                            selected = uiState.selectedTab == NotificationsHubTab.BGU_INBOX,
-                            onClick = { viewModel.selectTab(NotificationsHubTab.BGU_INBOX) },
-                        )
-                    }
-                }
+                NotificationsHubTabRow(
+                    selectedTab = uiState.selectedTab,
+                    announcementsUnread = uiState.totalUnreadCount,
+                    forumsUnread = uiState.unreadWatchedForumsCount,
+                    bguInboxUnread = uiState.unreadBguInboxCount,
+                    onSelectTab = viewModel::selectTab,
+                )
             }
         },
     ) { innerPadding ->
@@ -522,6 +502,117 @@ fun AllAnnouncementsScreen(
                     .padding(innerPadding),
             ) {
                 listContent()
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationsHubTabRow(
+    selectedTab: NotificationsHubTab,
+    announcementsUnread: Int,
+    forumsUnread: Int,
+    bguInboxUnread: Int,
+    onSelectTab: (NotificationsHubTab) -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(modifier = Modifier.align(Alignment.BottomCenter))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NotificationsHubTabItem(
+                label = "Announcements",
+                unreadCount = announcementsUnread,
+                selected = selectedTab == NotificationsHubTab.ANNOUNCEMENTS,
+                onClick = { onSelectTab(NotificationsHubTab.ANNOUNCEMENTS) },
+            )
+            NotificationsHubTabItem(
+                label = "Forums",
+                unreadCount = forumsUnread,
+                selected = selectedTab == NotificationsHubTab.WATCHED_FORUMS,
+                onClick = { onSelectTab(NotificationsHubTab.WATCHED_FORUMS) },
+            )
+            NotificationsHubTabItem(
+                label = "BGU Inbox",
+                unreadCount = bguInboxUnread,
+                selected = selectedTab == NotificationsHubTab.BGU_INBOX,
+                onClick = { onSelectTab(NotificationsHubTab.BGU_INBOX) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotificationsHubTabItem(
+    label: String,
+    unreadCount: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                text = label,
+                color = contentColor,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (unreadCount > 0) {
+                val badgeText = if (unreadCount > 99) "99+" else unreadCount.toString()
+                Surface(
+                    shape = CircleShape,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
+        }
+        if (selected) {
+            Box(modifier = Modifier.matchParentSize()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(contentColor, RoundedCornerShape(3.dp)),
+                )
             }
         }
     }

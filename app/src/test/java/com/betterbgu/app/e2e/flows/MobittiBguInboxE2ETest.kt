@@ -36,8 +36,13 @@ class MobittiBguInboxE2ETest {
         // Open Notifications hub from Courses bell button
         composeRule.waitUntilContentDescription("Announcements and forums").performClick()
 
+        // All 3 tabs fit on screen simultaneously without horizontal overflow
+        composeRule.waitUntilText("Announcements").assertIsDisplayed()
+        composeRule.waitUntilText("Forums").assertIsDisplayed()
+        composeRule.waitUntilText("BGU Inbox").assertIsDisplayed()
+
         // Switch to 3rd tab: BGU Inbox
-        composeRule.waitUntilText("BGU Inbox", substring = true).performClick()
+        composeRule.onNodeWithText("BGU Inbox").performClick()
 
         // Private message from FakeMobittiServer renders cleanly in Hebrew
         composeRule.waitUntilText("שיבוץ חדרי בחינה סמסטר א׳", substring = true).assertIsDisplayed()
