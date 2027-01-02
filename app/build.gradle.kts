@@ -127,9 +127,17 @@ android {
         jvmTarget = "17"
     }
 
+    androidResources {
+        localeFilters += listOf("en", "iw", "he")
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = false
+        renderScript = false
+        resValues = false
+        shaders = false
     }
 
     packaging {
