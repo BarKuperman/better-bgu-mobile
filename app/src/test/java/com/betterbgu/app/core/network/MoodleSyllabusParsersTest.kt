@@ -432,6 +432,93 @@ class MoodleSyllabusParsersTest {
         assertEquals("Always wear goggles.\nNo food in lab.", parsed.blocks[0].textBody)
     }
 
+    @Test
+    fun parseSyllabusPageHtml_stripsEscapedHtmlLinksInBibliographyAndExtractsUrls() {
+        val html = """
+            <html dir="rtl" lang="he"><body>
+              <div class="syllabus_body">
+                <input type="hidden" id="syllabus_id" value="1410"/>
+                <input type="hidden" id="syllabus_name_he" value="מבוא לבינה מלאכותית"/>
+                <div class="main_blocks">
+                  <div id="dynamic_blocks">
+                    <div class="block-container" data-order="1" data-type="description">
+                      <div class="title"><div class="text">תיאור הקורס</div></div>
+                      <div class="plain-text-t">Complexity bounds 0 &lt; p &lt; 1 and List&lt;String&gt;.&lt;br/&gt;Line two.</div>
+                    </div>
+                    <div class="block-container" data-order="2" data-type="bibliography">
+                      <div class="title"><div class="text">ביבליוגרפיה</div></div>
+                      <div class="bibliography-item" is_title="false">
+                        <div class="bb_text">Russell, S. &amp;amp; Norvig, P. (2020). Artificial Intelligence. &lt;a href=&quot;https://aima.cs.berkeley.edu/&quot; target=&quot;_blank&quot;&gt;https://aima.cs.berkeley.edu/&lt;/a&gt;</div>
+                      </div>
+                      <div class="bibliography-item" is_title="false">
+                        <div class="bb_text">Poole &amp;amp; Mackworth (2023). &amp;lt;a href=&amp;quot;https://artint.info/3e/html/ArtInt3e.html&amp;quot; target=&amp;quot;_blank&amp;quot;&amp;gt;Online edition&amp;lt;/a&amp;gt;</div>
+                      </div>
+                      <div class="bibliography-item" is_title="false">
+                        <div class="bb_text">Truncated entry &lt;a href=&quot;https://example.org/ai-book&quot; target=&quot;_blank&quot;</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val parsed = MoodleSyllabusParsers.parseSyllabusPageHtml(
+            html = html,
+            pageUrl = "$baseUrl/local/syllabus_creator/syllabus_view.php?id=1410&preview=1&state=1",
+            baseUrl = baseUrl,
+        )
+
+        val desc = parsed.blocks[0]
+        assertEquals("Complexity bounds 0 < p < 1 and List<String>.\nLine two.", desc.textBody)
+
+        val bib = parsed.blocks[1].bibliographyItems
+        assertEquals(3, bib.size)
+
+        // Single-escaped <a href> with redundant URL text stripped from body and exposed as clickable link
+        assertEquals("Russell, S. & Norvig, P. (2020). Artificial Intelligence.", bib[0].text)
+        assertFalse(bib[0].text.contains("<a"))
+        assertEquals(listOf("https://aima.cs.berkeley.edu/"), bib[0].links)
+
+        // Double-escaped &amp;lt;a href&amp;gt; keeps descriptive anchor label and extracts clickable link
+        assertEquals("Poole & Mackworth (2023). Online edition", bib[1].text)
+        assertFalse(bib[1].text.contains("<a"))
+        assertEquals(listOf("https://artint.info/3e/html/ArtInt3e.html"), bib[1].links)
+
+        // Truncated/unclosed <a href tag stripped cleanly and URL preserved
+        assertEquals("Truncated entry", bib[2].text)
+        assertEquals(listOf("https://example.org/ai-book"), bib[2].links)
+    }
+
+    @Test
+    fun sanitizeCachedPayload_cleansLegacyCachedBibliographyRawHtml() {
+        val legacy = ParsedCourseSyllabus(
+            syllabusId = 1410L,
+            pageUrl = "$baseUrl/local/syllabus_creator/syllabus_view.php?id=1410&preview=1&state=1",
+            languageState = SyllabusLanguageState.HEBREW,
+            isRtl = true,
+            title = "מבוא לבינה מלאכותית",
+            blocks = listOf(
+                SyllabusSectionBlock(
+                    type = "bibliography",
+                    order = 1,
+                    title = "ביבליוגרפיה",
+                    bibliographyItems = listOf(
+                        SyllabusBibliographyItem(
+                            text = "Russell & Norvig <a href=\"https://aima.cs.berkeley.edu/\" target=\"_blank\">https://aima.cs.berkeley.edu/</a>",
+                            links = emptyList(),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val sanitized = MoodleSyllabusParsers.sanitizeCachedPayload(legacy)
+        val item = sanitized.blocks.single().bibliographyItems.single()
+        assertEquals("Russell & Norvig", item.text)
+        assertEquals(listOf("https://aima.cs.berkeley.edu/"), item.links)
+    }
+
     // -------------------------------------------------------------------------
     // Strict parse error enforcement & AppErrorMapper mapping
     // -------------------------------------------------------------------------

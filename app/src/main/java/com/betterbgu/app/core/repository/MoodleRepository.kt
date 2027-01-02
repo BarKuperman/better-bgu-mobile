@@ -33,6 +33,7 @@ import com.betterbgu.app.core.network.IncompleteDeadlineResponse
 import com.betterbgu.app.core.network.MoodleApiClient
 import com.betterbgu.app.core.network.MoodleQuizParsers
 import com.betterbgu.app.core.network.MoodleRestException
+import com.betterbgu.app.core.network.MoodleSyllabusParsers
 import com.betterbgu.app.core.network.MoodleZoomParsers
 import com.betterbgu.app.core.network.ParsedAnnouncement
 import com.betterbgu.app.core.network.ParsedAssignment
@@ -225,7 +226,11 @@ class MoodleRepository(
 
     fun parseCachedSyllabusPayload(rawJson: String?): ParsedCourseSyllabus? {
         if (rawJson.isNullOrBlank()) return null
-        return runCatchingCancellable { json.decodeFromString<ParsedCourseSyllabus>(rawJson) }.getOrNull()
+        return runCatchingCancellable {
+            MoodleSyllabusParsers.sanitizeCachedPayload(
+                json.decodeFromString<ParsedCourseSyllabus>(rawJson),
+            )
+        }.getOrNull()
     }
 
     fun parseCachedSyllabusLanguages(rawJson: String?): List<SyllabusLanguageOption> {

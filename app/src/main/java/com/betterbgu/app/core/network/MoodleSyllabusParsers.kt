@@ -153,6 +153,18 @@ object MoodleSyllabusParsers {
     private val weightPercentRegex = Regex("""(\d+(?:\.\d+)?)\s*%?""")
     private val whitespaceRegex = Regex("""[ \t\u00A0]+""")
     private val multiBlankLinesRegex = Regex("""\n{3,}""")
+    private val embeddedHtmlTagRegex = Regex(
+        """</?(?:a|p|br|div|span|b|strong|i|em|u|ul|ol|li|h[1-6]|sup|sub|font|img|table|tbody|thead|tr|td|th|blockquote|pre|code|hr|small|mark|del|ins|center)\b[^>]*>""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val nonHtmlLtRegex = Regex(
+        """<(?!/?(?:a|p|br|div|span|b|strong|i|em|u|ul|ol|li|h[1-6]|sup|sub|font|img|table|tbody|thead|tr|td|th|blockquote|pre|code|hr|small|mark|del|ins|center)(?:\s|/|>))""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val unclosedAnchorTagRegex = Regex(
+        """<a\b[^>]*href\s*=\s*(?:"(https?://[^"]+)"|'(https?://[^']+)'|(https?://[^\s>]+))[^>]*$""",
+        RegexOption.IGNORE_CASE,
+    )
     private val detailIgnoredClasses = setOf(
         "course-detail",
         "d-flex",
@@ -701,19 +713,10 @@ object MoodleSyllabusParsers {
             val isHeading = itemEl.attr("is_title").equals("true", ignoreCase = true) ||
                 itemEl.hasClass("bb_item_print_title")
             val textContainer = itemEl.selectFirst(".bb_text") ?: itemEl
-            val text = extractMultilineText(textContainer)
-            if (text.isBlank()) continue
-            val links = textContainer.select("a[href]")
-                .mapNotNull { a ->
-                    val href = a.attr("href").trim()
-                    href.takeIf {
-                        it.startsWith("https://", ignoreCase = true) ||
-                            it.startsWith("http://", ignoreCase = true)
-                    }
-                }
-                .distinct()
+            val (text, links) = extractTextAndLinks(textContainer, stripRedundantUrlAnchors = true)
+            if (text.isBlank() && links.isEmpty()) continue
             items += SyllabusBibliographyItem(
-                text = text,
+                text = text.ifBlank { links.first() },
                 isHeading = isHeading,
                 links = links,
             )
@@ -789,26 +792,173 @@ object MoodleSyllabusParsers {
         }
     }
 
-    private fun extractMultilineText(el: Element?): String {
-        if (el == null) return ""
+    /**
+     * Repairs cached payloads parsed by older app builds where double-escaped HTML tags
+     * (such as `&lt;a href="..."&gt;` inside BGU `.bb_text` bibliography entries) leaked into
+     * plain-text fields. No-ops cheaply when no embedded HTML tags are present.
+     */
+    fun sanitizeCachedPayload(payload: ParsedCourseSyllabus): ParsedCourseSyllabus {
+        var changed = false
+        val cleanedBlocks = payload.blocks.map { block ->
+            var blockChanged = false
+            val cleanedBib = block.bibliographyItems.map { item ->
+                if (hasEmbeddedHtml(item.text)) {
+                    val (cleanText, extractedLinks) = sanitizeEmbeddedHtmlText(
+                        raw = item.text,
+                        stripRedundantUrlAnchors = true,
+                    )
+                    val mergedLinks = (item.links + extractedLinks).distinct()
+                    val finalText = cleanText.ifBlank { mergedLinks.firstOrNull().orEmpty() }
+                    if (finalText != item.text || mergedLinks != item.links) {
+                        blockChanged = true
+                        item.copy(text = finalText, links = mergedLinks)
+                    } else {
+                        item
+                    }
+                } else {
+                    item
+                }
+            }
+            val cleanedTextBody = block.textBody?.let { body ->
+                if (hasEmbeddedHtml(body)) {
+                    val cleaned = sanitizeEmbeddedHtmlText(body, stripRedundantUrlAnchors = false).first
+                    if (cleaned != body) blockChanged = true
+                    cleaned
+                } else {
+                    body
+                }
+            }
+            val cleanedNumbered = block.numberedItems.map { entry ->
+                if (hasEmbeddedHtml(entry)) {
+                    val cleaned = sanitizeEmbeddedHtmlText(entry, stripRedundantUrlAnchors = false).first
+                    if (cleaned != entry) blockChanged = true
+                    cleaned
+                } else {
+                    entry
+                }
+            }
+            if (blockChanged) {
+                changed = true
+                block.copy(
+                    bibliographyItems = cleanedBib,
+                    textBody = cleanedTextBody,
+                    numberedItems = cleanedNumbered,
+                )
+            } else {
+                block
+            }
+        }
+        return if (changed) payload.copy(blocks = cleanedBlocks) else payload
+    }
+
+    private fun extractMultilineText(el: Element?): String =
+        extractTextAndLinks(el, stripRedundantUrlAnchors = false).first
+
+    private fun extractTextAndLinks(
+        el: Element?,
+        stripRedundantUrlAnchors: Boolean,
+    ): Pair<String, List<String>> {
+        if (el == null) return "" to emptyList()
         val clone = el.clone()
+        val links = LinkedHashSet<String>()
+        collectAndOptionallyStripAnchors(clone, links, stripRedundantUrlAnchors)
         clone.select("br").forEach { br -> br.replaceWith(TextNode("\n")) }
         clone.select("p, div, li").forEach { block -> block.appendChild(TextNode("\n")) }
         val raw = clone.wholeText()
         val unescaped = unescapeRepeatedly(raw)
-        val normalizedLines = unescaped
+        val (cleanText, embeddedLinks) = sanitizeEmbeddedHtmlText(
+            raw = unescaped,
+            stripRedundantUrlAnchors = stripRedundantUrlAnchors,
+        )
+        links.addAll(embeddedLinks)
+        return cleanText to links.toList()
+    }
+
+    private fun sanitizeEmbeddedHtmlText(
+        raw: String,
+        stripRedundantUrlAnchors: Boolean,
+    ): Pair<String, List<String>> {
+        val links = LinkedHashSet<String>()
+        var current = unescapeRepeatedly(raw)
+
+        repeat(2) {
+            if (!embeddedHtmlTagRegex.containsMatchIn(current)) return@repeat
+            val safeFragmentHtml = nonHtmlLtRegex.replace(current, "&lt;")
+            val fragment = Jsoup.parseBodyFragment(safeFragmentHtml).body()
+            collectAndOptionallyStripAnchors(fragment, links, stripRedundantUrlAnchors)
+            fragment.select("br").forEach { br -> br.replaceWith(TextNode("\n")) }
+            fragment.select("p, div, li").forEach { block -> block.appendChild(TextNode("\n")) }
+            current = unescapeRepeatedly(fragment.wholeText())
+        }
+
+        // Also handle truncated/unclosed `<a href="https://...` tails if Moodle clipped an anchor mid-tag
+        unclosedAnchorTagRegex.find(current)?.let { match ->
+            val rawUrl = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()
+            normalizeExternalHttpUrl(rawUrl)?.let { links.add(it) }
+            current = current.removeRange(match.range)
+        }
+
+        val normalizedLines = current
             .replace("\r\n", "\n")
             .replace('\r', '\n')
             .split('\n')
             .map { line -> whitespaceRegex.replace(line, " ").trim() }
             .joinToString("\n")
-        return multiBlankLinesRegex.replace(normalizedLines, "\n\n").trim()
+        val cleaned = multiBlankLinesRegex.replace(normalizedLines, "\n\n").trim()
+        return cleaned to links.toList()
     }
+
+    private fun collectAndOptionallyStripAnchors(
+        root: Element,
+        links: LinkedHashSet<String>,
+        stripRedundantUrlAnchors: Boolean,
+    ) {
+        val anchors = root.select("a[href]")
+        for (a in anchors) {
+            val normalizedUrl = normalizeExternalHttpUrl(unescapeRepeatedly(a.attr("href"))) ?: continue
+            links.add(normalizedUrl)
+            if (stripRedundantUrlAnchors && isRedundantUrlAnchorText(a.text(), normalizedUrl)) {
+                val anchorHtmlBackup = a.text()
+                a.text("")
+                if (root.text().isBlank()) {
+                    a.text(anchorHtmlBackup)
+                }
+            }
+        }
+    }
+
+    private fun normalizeExternalHttpUrl(rawHref: String): String? {
+        val trimmed = rawHref.trim()
+        if (trimmed.isBlank()) return null
+        val candidate = if (trimmed.startsWith("//")) "https:$trimmed" else trimmed
+        return candidate.takeIf {
+            it.startsWith("https://", ignoreCase = true) ||
+                it.startsWith("http://", ignoreCase = true)
+        }
+    }
+
+    private fun isRedundantUrlAnchorText(anchorText: String, href: String): Boolean {
+        val cleanAnchor = anchorText.trim().trimEnd('/')
+        val cleanHref = href.trim().trimEnd('/')
+        if (cleanAnchor.isEmpty()) return true
+        if (cleanAnchor.equals(cleanHref, ignoreCase = true)) return true
+        val noSchemeHref = cleanHref.removePrefix("https://").removePrefix("http://")
+        val noSchemeAnchor = cleanAnchor.removePrefix("https://").removePrefix("http://")
+        return noSchemeAnchor.equals(noSchemeHref, ignoreCase = true)
+    }
+
+    private fun hasEmbeddedHtml(text: String): Boolean =
+        embeddedHtmlTagRegex.containsMatchIn(text) || unclosedAnchorTagRegex.containsMatchIn(text)
 
     private fun cleanInlineText(raw: String): String {
         if (raw.isBlank()) return ""
         val unescaped = unescapeRepeatedly(raw)
-        return whitespaceRegex.replace(unescaped.replace('\n', ' ').replace('\r', ' '), " ").trim()
+        val plain = if (hasEmbeddedHtml(unescaped)) {
+            sanitizeEmbeddedHtmlText(unescaped, stripRedundantUrlAnchors = false).first
+        } else {
+            unescaped
+        }
+        return whitespaceRegex.replace(plain.replace('\n', ' ').replace('\r', ' '), " ").trim()
     }
 
     private fun unescapeRepeatedly(raw: String): String {
