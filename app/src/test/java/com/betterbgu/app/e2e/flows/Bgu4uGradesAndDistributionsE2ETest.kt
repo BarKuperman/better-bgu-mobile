@@ -22,6 +22,7 @@ import com.betterbgu.app.e2e.harness.waitUntilCondition
 import com.betterbgu.app.e2e.harness.waitUntilContentDescription
 import com.betterbgu.app.e2e.harness.waitUntilNodeExists
 import com.betterbgu.app.e2e.harness.waitUntilText
+import com.betterbgu.app.ui.theme.AppWidthClass
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -202,5 +203,48 @@ class Bgu4uGradesAndDistributionsE2ETest {
             "Unchanged course distribution must stay cached",
             e2e.database.bgu4uDao().getDistribution(introKey),
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun tabletGradeDistribution_rendersTwoPaneWorkspace_withLazySidePaneAndBandBreakdown() {
+        e2e.seedAuthenticatedSession(gezerId = BguFixtures.DEFAULT_GEZER_ID)
+        composeRule.setContent {
+            e2e.AppRoot(
+                widthClass = AppWidthClass.EXPANDED,
+                widthDp = 1280,
+                heightDp = 800,
+            )
+        }
+
+        // Open More -> Grades on Expanded tablet
+        composeRule.waitUntilText("More").performClick()
+        composeRule.waitUntilNodeExists(hasText("Grades") and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntilText("אלגוריתמים", substring = true, timeoutMs = 10_000L).assertIsDisplayed()
+
+        // Open GradeDistributionSheet
+        val distButtons = composeRule.onAllNodesWithText("התפלגות")
+        composeRule.waitUntilCondition { distButtons.fetchSemanticsNodes().isNotEmpty() }
+        distButtons[0].performClick()
+
+        // Both Primary Pane (histogram + band breakdown) and Secondary Pane (lazy multi-year CTA) render simultaneously
+        composeRule.waitUntilText("התפלגות לפי טווח ציונים", timeoutMs = 10_000L).assertIsDisplayed()
+        composeRule.waitUntilText("חלוקה לפי קבוצות ציונים").assertIsDisplayed()
+        composeRule.waitUntilText("השוואה רב-שנתית").assertIsDisplayed()
+        composeRule.waitUntilText("השווה שנים").assertIsDisplayed()
+        composeRule.waitUntilText("PDF רשמי").assertIsDisplayed()
+
+        // Strict lazy-fetch invariant: still only 1 SCRR016w call before tapping "השווה שנים"
+        val distCallsWhileLazy = e2e.bgu4uServer.recordedCalls.count {
+            it.path.startsWith("/reports/rwservlet") && it.body.contains("report=SCRR016w")
+        }
+        assertEquals("Tablet side-pane must remain strictly lazy before user taps compare", 1, distCallsWhileLazy)
+
+        // Expand Multi-Year Comparison side-by-side -> KPIs appear while histogram stays visible
+        composeRule.waitUntilText("השווה שנים").performClick()
+        composeRule.waitUntilText("ממוצע מצטבר", timeoutMs = 10_000L).assertIsDisplayed()
+        composeRule.waitUntilText("התפלגות לפי טווח ציונים").assertIsDisplayed()
+        composeRule.waitUntilText("הסתר").assertIsDisplayed()
     }
 }

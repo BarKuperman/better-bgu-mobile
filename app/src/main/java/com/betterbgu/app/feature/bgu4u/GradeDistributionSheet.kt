@@ -14,16 +14,19 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -108,6 +111,7 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uDistributionTerm
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.StudyCardShape
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -144,6 +148,12 @@ fun GradeDistributionSheet(
     onShareOfficialPdf: () -> Unit,
     onOpenGezerExam: (semesterTitle: String, examId: String) -> Unit,
 ) {
+    val windowLayout = LocalWindowLayoutInfo.current
+    val useTabletTwoPane = GradeDistributionLayoutRules.supportsTwoPane(windowLayout.widthDp)
+    val showActionLabels = GradeDistributionLayoutRules.showTopBarActionLabels(windowLayout.widthDp)
+    val useSingleRowToolbar = GradeDistributionLayoutRules.useSingleRowFilterToolbar(windowLayout.widthDp)
+    val secondaryPaneWidth = GradeDistributionLayoutRules.secondaryPaneWidthDp(windowLayout.widthDp).dp
+
     var selectedBucketIndex by remember(
         state.cohort.id,
         state.effectiveGradeType,
@@ -154,10 +164,21 @@ fun GradeDistributionSheet(
     ) {
         mutableStateOf<Int?>(null)
     }
+    var selectedBandFilter by remember(
+        state.cohort.id,
+        state.effectiveGradeType,
+        state.courseCode,
+        state.year,
+        state.semester,
+        state.campus,
+    ) {
+        mutableStateOf<GradeBandFilter?>(null)
+    }
     var showShareMenu by remember { mutableStateOf(false) }
     var showTermPicker by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val bodyListState = rememberLazyListState()
+    val secondaryListState = rememberLazyListState()
     val showCollapsedTitle by remember {
         derivedStateOf { bodyListState.firstVisibleItemIndex > 0 }
     }
@@ -172,8 +193,8 @@ fun GradeDistributionSheet(
         }
     }
 
-    LaunchedEffect(state.multiYearComparison.isExpanded) {
-        if (state.multiYearComparison.isExpanded) {
+    LaunchedEffect(state.multiYearComparison.isExpanded, useTabletTwoPane) {
+        if (state.multiYearComparison.isExpanded && !useTabletTwoPane) {
             val lastIdx = (bodyListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
             bodyListState.animateScrollToItem(lastIdx)
         }
@@ -236,16 +257,25 @@ fun GradeDistributionSheet(
                         .navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // Pinned Slim Action Bar (Back + fading collapsed title + Your Grade / Share / PDF)
+                    val maxContainerWidth = if (useTabletTwoPane) {
+                        GradeDistributionLayoutRules.WORKSPACE_MAX_WIDTH_DP.dp
+                    } else {
+                        GradeDistributionLayoutRules.COMPACT_MAX_WIDTH_DP.dp
+                    }
+
+                    // Pinned Top Action Bar (compact collapsing header on phone/medium; full-width identity bar on tablet)
                     Column(
                         modifier = Modifier
-                            .widthIn(max = 680.dp)
+                            .widthIn(max = maxContainerWidth)
                             .fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(
+                                    horizontal = if (useTabletTwoPane) 14.dp else 8.dp,
+                                    vertical = if (useTabletTwoPane) 8.dp else 6.dp,
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(onClick = onDismiss) {
@@ -255,24 +285,37 @@ fun GradeDistributionSheet(
                                 )
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 4.dp),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = showCollapsedTitle,
-                                    enter = fadeIn(tween(150)),
-                                    exit = fadeOut(tween(120)),
+                            if (useTabletTwoPane) {
+                                TabletTopBarCourseIdentity(
+                                    title = state.displayTitle,
+                                    courseCode = state.courseCode,
+                                    primaryCourseCode = state.primaryCourseCode,
+                                    departmentNameHe = state.departmentNameHe,
+                                    campus = state.campus,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 6.dp),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    BidiText(
-                                        text = state.displayTitle,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = showCollapsedTitle,
+                                        enter = fadeIn(tween(150)),
+                                        exit = fadeOut(tween(120)),
+                                    ) {
+                                        BidiText(
+                                            text = state.displayTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
 
@@ -296,7 +339,7 @@ fun GradeDistributionSheet(
                                         ),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
@@ -372,9 +415,13 @@ fun GradeDistributionSheet(
                                                 }
                                             },
                                     ) {
-                                        Box(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                            contentAlignment = Alignment.Center,
+                                        Row(
+                                            modifier = Modifier.padding(
+                                                horizontal = if (showActionLabels) 12.dp else 10.dp,
+                                                vertical = 8.dp,
+                                            ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             if (state.isSharing) {
                                                 CircularProgressIndicator(
@@ -387,6 +434,16 @@ fun GradeDistributionSheet(
                                                     contentDescription = "שתף התפלגות",
                                                     modifier = Modifier.size(18.dp),
                                                     tint = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                            }
+                                            if (showActionLabels) {
+                                                Text(
+                                                    text = "שתף",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                 )
                                             }
                                         }
@@ -442,9 +499,13 @@ fun GradeDistributionSheet(
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable(enabled = !state.isOpeningPdf, onClick = onOpenOfficialPdf),
                                 ) {
-                                    Box(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (showActionLabels) 12.dp else 10.dp,
+                                            vertical = 8.dp,
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         if (state.isOpeningPdf) {
                                             CircularProgressIndicator(
@@ -457,6 +518,16 @@ fun GradeDistributionSheet(
                                                 contentDescription = "פתח דוח התפלגות רשמי (PDF)",
                                                 modifier = Modifier.size(18.dp),
                                                 tint = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                        if (showActionLabels) {
+                                            Text(
+                                                text = "PDF רשמי",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
@@ -489,516 +560,284 @@ fun GradeDistributionSheet(
                         }
                     }
 
-                    // Full-area scrollable LazyColumn (controls + chart + stats + multi-year comparison)
-                    LazyColumn(
-                        state = bodyListState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 10.dp,
-                            bottom = 56.dp,
-                        ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // Full-Width Course Identity Block (wraps cleanly, never cut off by action buttons)
-                        item(key = "dist_course_header") {
-                            CourseDistributionHeaderBlock(
-                                title = state.displayTitle,
-                                courseCode = state.courseCode,
-                                primaryCourseCode = state.primaryCourseCode,
-                                departmentNameHe = state.departmentNameHe,
-                                campus = state.campus,
-                            )
-                        }
+                    val shownKind = if (state.isLoading) expectedKind else (state.distribution?.kind ?: expectedKind)
+                    val shownTitle = if (state.isLoading) {
+                        expectedTitleForSelection(state, expectedKind)
+                    } else {
+                        state.distribution?.displayTitle ?: expectedTitleForSelection(state, shownKind)
+                    }
+                    val shownSubtitle = if (state.isLoading) {
+                        expectedKind.sourceSubtitleHe
+                    } else {
+                        state.distribution?.sourceSubtitle ?: shownKind.sourceSubtitleHe
+                    }
+                    val updatedLabel = if (!state.isLoading && activeFetchedAtMs > 0L) {
+                        Bgu4uRules.formatHebrewLastUpdated(activeFetchedAtMs, nowMs)
+                            .takeIf { it.isNotBlank() }
+                            ?.let { "עודכן $it" }
+                    } else {
+                        null
+                    }
 
-                        // Controls Block (Term Switcher + Cohort Track + Enrolled-only Final/Exam pills)
-                        item(key = "dist_controls") {
-                            Column(
+                    if (useTabletTwoPane) {
+                        // Unified Horizontal Tablet Filter Toolbar
+                        TabletFilterToolbar(
+                            state = state,
+                            isExamIntent = isExamIntent,
+                            finalDisabled = finalDisabled,
+                            examDisabled = examDisabled,
+                            canStepOlder = canStepOlder,
+                            canStepNewer = canStepNewer,
+                            useSingleRow = useSingleRowToolbar,
+                            onStepOlder = { onStepTerm(-1) },
+                            onStepNewer = { onStepTerm(1) },
+                            onOpenPicker = { showTermPicker = true },
+                            onSelectCohort = onSelectCohort,
+                            onSelectGradeType = onSelectGradeType,
+                            modifier = Modifier
+                                .widthIn(max = maxContainerWidth)
+                                .fillMaxWidth(),
+                        )
+
+                        // Two-Pane Tablet Analytics Workspace (Primary 60% Start + Multi-Year 40% End)
+                        Row(
+                            modifier = Modifier
+                                .widthIn(max = maxContainerWidth)
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(GradeDistributionLayoutRules.PANE_GAP_DP.dp),
+                        ) {
+                            // Primary Pane (Start / Right in RTL): Current Semester Deep Dive
+                            LazyColumn(
+                                state = bodyListState,
                                 modifier = Modifier
-                                    .widthIn(max = 680.dp)
-                                    .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                TermSwitcherBar(
-                                    year = state.year,
-                                    semester = state.semester,
-                                    isEnrolledSitting = state.isEnrolledSitting,
-                                    canStepOlder = canStepOlder,
-                                    canStepNewer = canStepNewer,
-                                    onStepOlder = { onStepTerm(-1) },
-                                    onStepNewer = { onStepTerm(1) },
-                                    onOpenPicker = { showTermPicker = true },
-                                )
-
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    val cohorts = state.availableCohorts
-                                    if (cohorts.size <= 3) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            cohorts.forEach { option ->
-                                                CohortSegment(
-                                                    label = option.label,
-                                                    selected = state.cohort.id == option.id,
-                                                    useTertiary = option.isMidterm,
-                                                    compactHorizontalPadding = true,
-                                                    onClick = { onSelectCohort(option) },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState())
-                                                .padding(4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            cohorts.forEach { option ->
-                                                CohortSegment(
-                                                    label = option.label,
-                                                    selected = state.cohort.id == option.id,
-                                                    useTertiary = option.isMidterm,
-                                                    compactHorizontalPadding = false,
-                                                    onClick = { onSelectCohort(option) },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (state.isEnrolledSitting) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        GradeTypePill(
-                                            label = "ציון סופי",
-                                            selected = !isExamIntent,
-                                            enabled = !finalDisabled,
-                                            useTertiary = false,
-                                            onClick = { onSelectGradeType(DistributionGradeType.FINAL) },
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        GradeTypePill(
-                                            label = "ציון בחינה",
-                                            selected = isExamIntent,
-                                            enabled = !examDisabled,
-                                            useTertiary = true,
-                                            onClick = { onSelectGradeType(DistributionGradeType.EXAM) },
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Compact 1-Line Source & Type Strip
-                        item(key = "dist_source_strip") {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 680.dp)
-                                    .fillMaxWidth(),
-                            ) {
-                                val shownKind = if (state.isLoading) expectedKind else (state.distribution?.kind ?: expectedKind)
-                                val shownTitle = if (state.isLoading) {
-                                    expectedTitleForSelection(state, expectedKind)
-                                } else {
-                                    state.distribution?.displayTitle ?: expectedTitleForSelection(state, shownKind)
-                                }
-                                val shownSubtitle = if (state.isLoading) {
-                                    expectedKind.sourceSubtitleHe
-                                } else {
-                                    state.distribution?.sourceSubtitle ?: shownKind.sourceSubtitleHe
-                                }
-                                val updatedLabel = if (!state.isLoading && activeFetchedAtMs > 0L) {
-                                    Bgu4uRules.formatHebrewLastUpdated(activeFetchedAtMs, nowMs)
-                                        .takeIf { it.isNotBlank() }
-                                        ?.let { "עודכן $it" }
-                                } else {
-                                    null
-                                }
-                                CompactSourceStrip(
-                                    isExam = shownKind.isExamGrade,
-                                    title = shownTitle,
-                                    subtitle = shownSubtitle,
-                                    updatedLabel = updatedLabel,
-                                )
-                            }
-                        }
-
-                        // Main Distribution Body (Skeleton / Error / Unavailable / Histogram + Stats + Student Position)
-                        item(key = "dist_main_body") {
-                            Column(
-                                modifier = Modifier
-                                    .widthIn(max = 680.dp)
-                                    .fillMaxWidth(),
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentPadding = PaddingValues(top = 14.dp, bottom = 36.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                item(key = "tablet_source_strip") {
+                                    CompactSourceStrip(
+                                        isExam = shownKind.isExamGrade,
+                                        title = shownTitle,
+                                        subtitle = shownSubtitle,
+                                        updatedLabel = updatedLabel,
+                                        horizontalMetadata = true,
+                                    )
+                                }
 
-                        when {
-                            // First-ever load before any chart exists: fixed-height skeleton so nothing jumps
-                            state.isLoading && state.distribution == null -> {
-                                LoadingDistributionSkeleton(isExam = isExamIntent)
+                                item(key = "tablet_main_body") {
+                                    DistributionMainBodySection(
+                                        state = state,
+                                        isExamIntent = isExamIntent,
+                                        activeScore = activeScore,
+                                        activeScoreLabel = activeScoreLabel,
+                                        gezerTarget = gezerTarget,
+                                        canStepOlder = canStepOlder,
+                                        contentAlpha = contentAlpha,
+                                        selectedBucketIndex = selectedBucketIndex,
+                                        selectedBandFilter = selectedBandFilter,
+                                        isTabletLayout = true,
+                                        onSelectBucket = { idx ->
+                                            selectedBandFilter = null
+                                            selectedBucketIndex = if (selectedBucketIndex == idx) null else idx
+                                        },
+                                        onSelectBand = { band ->
+                                            selectedBucketIndex = null
+                                            selectedBandFilter = if (selectedBandFilter == band) null else band
+                                        },
+                                        onRetry = onRetry,
+                                        onStepOlder = { onStepTerm(-1) },
+                                        onOpenTermPicker = { showTermPicker = true },
+                                        onOpenGezerExam = onOpenGezerExam,
+                                    )
+                                }
                             }
 
-                            !state.isLoading && state.errorMessage != null -> {
-                                Surface(
-                                    shape = StudyCardShape,
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    modifier = Modifier.fillMaxWidth(),
+                            // Secondary Pane (End / Left in RTL): Dedicated Multi-Year Comparison
+                            LazyColumn(
+                                state = secondaryListState,
+                                modifier = Modifier
+                                    .width(secondaryPaneWidth)
+                                    .fillMaxHeight(),
+                                contentPadding = PaddingValues(top = 14.dp, bottom = 36.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                item(key = "tablet_multi_year") {
+                                    MultiYearComparisonCard(
+                                        comparison = state.multiYearComparison,
+                                        primaryCourseCode = state.primaryCourseCode,
+                                        activeTerm = state.activeCatalogTerm,
+                                        enrolledTerms = state.enrolledTerms,
+                                        offeredTerms = state.offeredTerms,
+                                        isTabletSidePane = true,
+                                        onToggle = onToggleMultiYearComparison,
+                                        onSelectCohort = onSelectMultiYearCohort,
+                                        onSelectSeason = onSelectMultiYearSeason,
+                                        onSelectMetric = onSelectMultiYearMetric,
+                                        onLoadMore = onLoadMoreMultiYearTerms,
+                                        onSelectTerm = { term -> onSelectTerm(term.year, term.semester) },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // Compact & Medium (< 840dp): Single-column scrollable layout
+                        LazyColumn(
+                            state = bodyListState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 10.dp,
+                                bottom = 56.dp,
+                            ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // Full-Width Course Identity Block (wraps cleanly, never cut off by action buttons)
+                            item(key = "dist_course_header") {
+                                CourseDistributionHeaderBlock(
+                                    title = state.displayTitle,
+                                    courseCode = state.courseCode,
+                                    primaryCourseCode = state.primaryCourseCode,
+                                    departmentNameHe = state.departmentNameHe,
+                                    campus = state.campus,
+                                )
+                            }
+
+                            // Controls Block (Term Switcher + Cohort Track + Enrolled-only Final/Exam pills)
+                            item(key = "dist_controls") {
+                                Column(
+                                    modifier = Modifier
+                                        .widthIn(max = 680.dp)
+                                        .fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = state.errorMessage,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                        )
-                                        TextButton(onClick = onRetry) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Refresh,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
+                                    TermSwitcherBar(
+                                        year = state.year,
+                                        semester = state.semester,
+                                        isEnrolledSitting = state.isEnrolledSitting,
+                                        canStepOlder = canStepOlder,
+                                        canStepNewer = canStepNewer,
+                                        onStepOlder = { onStepTerm(-1) },
+                                        onStepNewer = { onStepTerm(1) },
+                                        onOpenPicker = { showTermPicker = true },
+                                    )
+
+                                    CohortSegmentedTrack(
+                                        cohorts = state.availableCohorts,
+                                        selectedCohortId = state.cohort.id,
+                                        onSelectCohort = onSelectCohort,
+                                    )
+
+                                    if (state.isEnrolledSitting) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            GradeTypePill(
+                                                label = "ציון סופי",
+                                                selected = !isExamIntent,
+                                                enabled = !finalDisabled,
+                                                useTertiary = false,
+                                                onClick = { onSelectGradeType(DistributionGradeType.FINAL) },
+                                                modifier = Modifier.weight(1f),
                                             )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("נסה שוב")
+                                            GradeTypePill(
+                                                label = "ציון בחינה",
+                                                selected = isExamIntent,
+                                                enabled = !examDisabled,
+                                                useTertiary = true,
+                                                onClick = { onSelectGradeType(DistributionGradeType.EXAM) },
+                                                modifier = Modifier.weight(1f),
+                                            )
                                         }
                                     }
                                 }
                             }
 
-                            !state.isLoading && (state.isUnavailable || state.distribution == null) -> {
-                                UnavailableDistributionCard(
-                                    isExam = isExamIntent,
-                                    termLabel = formatFullTermLabelHe(state.year, state.semester),
+                            // Compact 1-Line Source & Type Strip
+                            item(key = "dist_source_strip") {
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(max = 680.dp)
+                                        .fillMaxWidth(),
+                                ) {
+                                    CompactSourceStrip(
+                                        isExam = shownKind.isExamGrade,
+                                        title = shownTitle,
+                                        subtitle = shownSubtitle,
+                                        updatedLabel = updatedLabel,
+                                        horizontalMetadata = false,
+                                    )
+                                }
+                            }
+
+                            // Main Distribution Body (Skeleton / Error / Unavailable / Histogram + Stats + Student Position)
+                            item(key = "dist_main_body") {
+                                DistributionMainBodySection(
+                                    state = state,
+                                    isExamIntent = isExamIntent,
+                                    activeScore = activeScore,
+                                    activeScoreLabel = activeScoreLabel,
+                                    gezerTarget = gezerTarget,
                                     canStepOlder = canStepOlder,
+                                    contentAlpha = contentAlpha,
+                                    selectedBucketIndex = selectedBucketIndex,
+                                    selectedBandFilter = selectedBandFilter,
+                                    isTabletLayout = false,
+                                    onSelectBucket = { idx ->
+                                        selectedBandFilter = null
+                                        selectedBucketIndex = if (selectedBucketIndex == idx) null else idx
+                                    },
+                                    onSelectBand = { band ->
+                                        selectedBucketIndex = null
+                                        selectedBandFilter = if (selectedBandFilter == band) null else band
+                                    },
+                                    onRetry = onRetry,
                                     onStepOlder = { onStepTerm(-1) },
                                     onOpenTermPicker = { showTermPicker = true },
+                                    onOpenGezerExam = onOpenGezerExam,
+                                    modifier = Modifier
+                                        .widthIn(max = 680.dp)
+                                        .fillMaxWidth(),
                                 )
                             }
 
-                            state.distribution != null -> {
-                                val dist = state.distribution
-                                val highlightColor = if (dist.kind.isExamGrade) {
-                                    MaterialTheme.colorScheme.tertiary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                }
-
-                                // Interactive 10-Bucket Histogram Card (dims cleanly in-place while refreshing)
-                                Surface(
-                                    shape = StudyCardShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    ),
+                            // On-demand Multi-Year Comparison Card (never auto-fetches until tapped)
+                            item(key = "dist_multi_year") {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .alpha(contentAlpha),
+                                        .widthIn(max = 680.dp)
+                                        .fillMaxWidth(),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "התפלגות לפי טווח ציונים",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                            val myIdx = dist.studentPosition?.bucketIndex ?: -1
-                                            if (myIdx in dist.buckets.indices) {
-                                                Text(
-                                                    text = "● הטווח שלך (${Bgu4uRules.formatBucketDisplayRange(dist.buckets[myIdx].label)})",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = highlightColor,
-                                                )
-                                            }
-                                        }
-
-                                        DistributionHistogramBars(
-                                            buckets = dist.buckets,
-                                            studentBucketIndex = dist.studentPosition?.bucketIndex ?: -1,
-                                            selectedBucketIndex = selectedBucketIndex,
-                                            highlightColor = highlightColor,
-                                            onSelectBucket = { idx ->
-                                                selectedBucketIndex = if (selectedBucketIndex == idx) null else idx
-                                            },
-                                        )
-
-                                        HorizontalDivider(
-                                            thickness = 0.75.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                        )
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            val inspected = selectedBucketIndex?.let { dist.buckets.getOrNull(it) }
-                                            Text(
-                                                text = if (inspected != null && dist.totalExaminees > 0) {
-                                                    val pct = (inspected.count * 100.0) / dist.totalExaminees.toDouble()
-                                                    "טווח ${Bgu4uRules.formatBucketDisplayRange(inspected.label)}: ${inspected.count} נבחנים (${String.format(Locale.US, "%.1f", pct)}%)"
-                                                } else {
-                                                    "לחצו על עמודה לפרטי הטווח"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            if (!dist.examDate.isNullOrBlank()) {
-                                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                                    Text(
-                                                        text = dist.examDate,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Compact 4-Column Metric Strip
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .alpha(contentAlpha),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    CompactStatTile(
-                                        label = "ממוצע",
-                                        value = dist.mean?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    CompactStatTile(
-                                        label = "סטיית תקן",
-                                        value = dist.stdDev?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    CompactStatTile(
-                                        label = "נבחנים",
-                                        value = dist.totalExaminees.toString(),
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    CompactStatTile(
-                                        label = "עוברים",
-                                        value = dist.passRatePercent?.let {
-                                            "${String.format(Locale.US, "%.1f", it)}%"
-                                        } ?: "—",
-                                        modifier = Modifier.weight(1f),
+                                    MultiYearComparisonCard(
+                                        comparison = state.multiYearComparison,
+                                        primaryCourseCode = state.primaryCourseCode,
+                                        activeTerm = state.activeCatalogTerm,
+                                        enrolledTerms = state.enrolledTerms,
+                                        offeredTerms = state.offeredTerms,
+                                        isTabletSidePane = false,
+                                        onToggle = onToggleMultiYearComparison,
+                                        onSelectCohort = onSelectMultiYearCohort,
+                                        onSelectSeason = onSelectMultiYearSeason,
+                                        onSelectMetric = onSelectMultiYearMetric,
+                                        onLoadMore = onLoadMoreMultiYearTerms,
+                                        onSelectTerm = { term -> onSelectTerm(term.year, term.semester) },
                                     )
                                 }
-
-                                // Student Position vs. Class Card (only when viewing student's own sitting)
-                                val delta = dist.studentPosition?.deltaFromMean
-                                if (delta != null) {
-                                    val pct = dist.studentPosition.estimatedPercentile
-                                    val deltaStr = String.format(Locale.US, "%+.1f", delta)
-                                    val deltaToneColor = if (delta >= 0.0) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .alpha(contentAlpha)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .then(
-                                                if (gezerTarget != null) {
-                                                    Modifier.clickable(role = Role.Button) {
-                                                        onOpenGezerExam(gezerTarget.semesterTitle, gezerTarget.id)
-                                                    }
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            val subtitle = buildString {
-                                                append("המיקום שלך ביחס לקורס")
-                                                if (!activeScoreLabel.isNullOrBlank()) {
-                                                    append(" · ")
-                                                    append(activeScoreLabel)
-                                                }
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    text = subtitle,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                if (gezerTarget != null) {
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                    Text(
-                                                        text = "צפה ב-Gezer",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                    )
-                                                }
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                                        Text(
-                                                            text = deltaStr,
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = deltaToneColor,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
-                                                    Text(
-                                                        text = "מהממוצע",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = deltaToneColor,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                                if (pct != null) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(999.dp),
-                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    ) {
-                                                        Text(
-                                                            text = "אחוזון ~$pct",
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = MaterialTheme.colorScheme.onSurface,
-                                                            maxLines = 1,
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else if (state.isEnrolledSitting && activeScore == null && !state.cohort.isAll) {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .alpha(contentAlpha)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .then(
-                                                if (gezerTarget != null) {
-                                                    Modifier.clickable(role = Role.Button) {
-                                                        onOpenGezerExam(gezerTarget.semesterTitle, gezerTarget.id)
-                                                    }
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "אין ציון אישי רשום למועד זה — מוצגת התפלגות הכיתה בלבד.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            if (gezerTarget != null) {
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = "צפה ב-Gezer",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // On-demand Multi-Year Comparison Card (never auto-fetches until tapped)
-                            }
-                        }
-
-                        item(key = "dist_multi_year") {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 680.dp)
-                                    .fillMaxWidth(),
-                            ) {
-                                MultiYearComparisonCard(
-                                    comparison = state.multiYearComparison,
-                                    primaryCourseCode = state.primaryCourseCode,
-                                    activeTerm = state.activeCatalogTerm,
-                                    enrolledTerms = state.enrolledTerms,
-                                    onToggle = onToggleMultiYearComparison,
-                                    onSelectCohort = onSelectMultiYearCohort,
-                                    onSelectSeason = onSelectMultiYearSeason,
-                                    onSelectMetric = onSelectMultiYearMetric,
-                                    onLoadMore = onLoadMoreMultiYearTerms,
-                                    onSelectTerm = { term -> onSelectTerm(term.year, term.semester) },
-                                )
                             }
                         }
                     }
                 }
 
                 if (showTermPicker) {
-                    TermPickerBottomSheet(
+                    TermPickerHost(
+                        useTabletDialog = useTabletTwoPane,
                         selectedYear = state.year,
                         selectedSemester = state.semester,
                         offeredTerms = state.offeredTerms,
@@ -1010,6 +849,957 @@ fun GradeDistributionSheet(
                             onSelectTerm(y, s)
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TabletTopBarCourseIdentity(
+    title: String,
+    courseCode: String,
+    primaryCourseCode: String,
+    departmentNameHe: String?,
+    campus: BguCampus,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BidiText(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = courseCode,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            if (courseCode != primaryCourseCode) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = "קוד נוכחי: $primaryCourseCode",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            if (!departmentNameHe.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    BidiText(
+                        text = departmentNameHe,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            if (campus == BguCampus.EILAT) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                ) {
+                    Text(
+                        text = "קמפוס אילת",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CohortSegmentedTrack(
+    cohorts: List<DistributionCohortOption>,
+    selectedCohortId: String,
+    onSelectCohort: (DistributionCohortOption) -> Unit,
+    modifier: Modifier = Modifier,
+    withBorder: Boolean = false,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (withBorder) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        } else {
+            null
+        },
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        if (cohorts.size <= 4) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                cohorts.forEach { option ->
+                    CohortSegment(
+                        label = option.label,
+                        selected = selectedCohortId == option.id,
+                        useTertiary = option.isMidterm,
+                        compactHorizontalPadding = true,
+                        onClick = { onSelectCohort(option) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                cohorts.forEach { option ->
+                    CohortSegment(
+                        label = option.label,
+                        selected = selectedCohortId == option.id,
+                        useTertiary = option.isMidterm,
+                        compactHorizontalPadding = false,
+                        onClick = { onSelectCohort(option) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletFilterToolbar(
+    state: DistributionSheetUiState,
+    isExamIntent: Boolean,
+    finalDisabled: Boolean,
+    examDisabled: Boolean,
+    canStepOlder: Boolean,
+    canStepNewer: Boolean,
+    useSingleRow: Boolean,
+    onStepOlder: () -> Unit,
+    onStepNewer: () -> Unit,
+    onOpenPicker: () -> Unit,
+    onSelectCohort: (DistributionCohortOption) -> Unit,
+    onSelectGradeType: (DistributionGradeType) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (useSingleRow) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TermSwitcherBar(
+                        year = state.year,
+                        semester = state.semester,
+                        isEnrolledSitting = state.isEnrolledSitting,
+                        canStepOlder = canStepOlder,
+                        canStepNewer = canStepNewer,
+                        onStepOlder = onStepOlder,
+                        onStepNewer = onStepNewer,
+                        onOpenPicker = onOpenPicker,
+                        modifier = Modifier.weight(1.05f),
+                    )
+
+                    CohortSegmentedTrack(
+                        cohorts = state.availableCohorts,
+                        selectedCohortId = state.cohort.id,
+                        onSelectCohort = onSelectCohort,
+                        withBorder = true,
+                        modifier = Modifier.weight(1.15f),
+                    )
+
+                    if (state.isEnrolledSitting) {
+                        TabletGradeTypeSegmentedTrack(
+                            isExamIntent = isExamIntent,
+                            finalDisabled = finalDisabled,
+                            examDisabled = examDisabled,
+                            onSelectGradeType = onSelectGradeType,
+                            modifier = Modifier.weight(0.78f),
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TermSwitcherBar(
+                        year = state.year,
+                        semester = state.semester,
+                        isEnrolledSitting = state.isEnrolledSitting,
+                        canStepOlder = canStepOlder,
+                        canStepNewer = canStepNewer,
+                        onStepOlder = onStepOlder,
+                        onStepNewer = onStepNewer,
+                        onOpenPicker = onOpenPicker,
+                        modifier = Modifier.weight(1f),
+                    )
+
+                    CohortSegmentedTrack(
+                        cohorts = state.availableCohorts,
+                        selectedCohortId = state.cohort.id,
+                        onSelectCohort = onSelectCohort,
+                        withBorder = true,
+                        modifier = Modifier.weight(1.1f),
+                    )
+                }
+
+                if (state.isEnrolledSitting) {
+                    TabletGradeTypeSegmentedTrack(
+                        isExamIntent = isExamIntent,
+                        finalDisabled = finalDisabled,
+                        examDisabled = examDisabled,
+                        onSelectGradeType = onSelectGradeType,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+    }
+}
+
+@Composable
+private fun TabletGradeTypeSegmentedTrack(
+    isExamIntent: Boolean,
+    finalDisabled: Boolean,
+    examDisabled: Boolean,
+    onSelectGradeType: (DistributionGradeType) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            GradeTypePill(
+                label = "ציון סופי",
+                selected = !isExamIntent,
+                enabled = !finalDisabled,
+                useTertiary = false,
+                compactInTrack = true,
+                onClick = { onSelectGradeType(DistributionGradeType.FINAL) },
+                modifier = Modifier.weight(1f),
+            )
+            GradeTypePill(
+                label = "ציון בחינה",
+                selected = isExamIntent,
+                enabled = !examDisabled,
+                useTertiary = true,
+                compactInTrack = true,
+                onClick = { onSelectGradeType(DistributionGradeType.EXAM) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DistributionMainBodySection(
+    state: DistributionSheetUiState,
+    isExamIntent: Boolean,
+    activeScore: Double?,
+    activeScoreLabel: String?,
+    gezerTarget: com.betterbgu.app.core.database.ExamRecordEntity?,
+    canStepOlder: Boolean,
+    contentAlpha: Float,
+    selectedBucketIndex: Int?,
+    selectedBandFilter: GradeBandFilter?,
+    isTabletLayout: Boolean,
+    onSelectBucket: (Int) -> Unit,
+    onSelectBand: (GradeBandFilter) -> Unit,
+    onRetry: () -> Unit,
+    onStepOlder: () -> Unit,
+    onOpenTermPicker: () -> Unit,
+    onOpenGezerExam: (semesterTitle: String, examId: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val failColor = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+    val lowColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+    val midColor = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+    val highColor = if (isDark) Color(0xFF34D399) else Color(0xFF15803D)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when {
+            state.isLoading && state.distribution == null -> {
+                LoadingDistributionSkeleton(isExam = isExamIntent)
+            }
+
+            !state.isLoading && state.errorMessage != null -> {
+                Surface(
+                    shape = StudyCardShape,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        TextButton(onClick = onRetry) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("נסה שוב")
+                        }
+                    }
+                }
+            }
+
+            !state.isLoading && (state.isUnavailable || state.distribution == null) -> {
+                UnavailableDistributionCard(
+                    isExam = isExamIntent,
+                    termLabel = formatFullTermLabelHe(state.year, state.semester),
+                    canStepOlder = canStepOlder,
+                    onStepOlder = onStepOlder,
+                    onOpenTermPicker = onOpenTermPicker,
+                )
+            }
+
+            state.distribution != null -> {
+                val dist = state.distribution
+                val highlightColor = if (dist.kind.isExamGrade) {
+                    MaterialTheme.colorScheme.tertiary
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+                val highlightContainerColor = if (dist.kind.isExamGrade) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                }
+                val highlightOnContainerColor = if (dist.kind.isExamGrade) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                val bandSummaries = remember(dist.buckets, dist.totalExaminees) {
+                    GradeDistributionLayoutRules.computeBandSummaries(dist.buckets, dist.totalExaminees)
+                }
+
+                // Interactive 10-Bucket Histogram Card (dims cleanly in-place while refreshing)
+                Surface(
+                    shape = StudyCardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(contentAlpha),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "התפלגות לפי טווח ציונים",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            val myIdx = dist.studentPosition?.bucketIndex ?: -1
+                            if (myIdx in dist.buckets.indices) {
+                                Text(
+                                    text = "● הטווח שלך (${Bgu4uRules.formatBucketDisplayRange(dist.buckets[myIdx].label)})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = highlightColor,
+                                )
+                            }
+                        }
+
+                        DistributionHistogramBars(
+                            buckets = dist.buckets,
+                            studentBucketIndex = dist.studentPosition?.bucketIndex ?: -1,
+                            selectedBucketIndex = selectedBucketIndex,
+                            selectedBandFilter = selectedBandFilter,
+                            mean = dist.mean,
+                            isTabletLayout = isTabletLayout,
+                            highlightColor = highlightColor,
+                            highlightContainerColor = highlightContainerColor,
+                            highlightOnContainerColor = highlightOnContainerColor,
+                            onSelectBucket = onSelectBucket,
+                        )
+
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val inspected = selectedBucketIndex?.let { dist.buckets.getOrNull(it) }
+                            val selectedBandSummary = selectedBandFilter?.let { filter ->
+                                bandSummaries.firstOrNull { it.filter == filter }
+                            }
+                            val inspectText = when {
+                                inspected != null && dist.totalExaminees > 0 -> {
+                                    val pct = (inspected.count * 100.0) / dist.totalExaminees.toDouble()
+                                    val topCum = selectedBucketIndex?.let {
+                                        GradeDistributionLayoutRules.computeTopCumulativePercent(
+                                            dist.buckets,
+                                            it,
+                                            dist.totalExaminees,
+                                        )
+                                    }
+                                    buildString {
+                                        append("טווח ")
+                                        append(Bgu4uRules.formatBucketDisplayRange(inspected.label))
+                                        append(": ")
+                                        append(inspected.count)
+                                        append(" נבחנים (")
+                                        append(String.format(Locale.US, "%.1f", pct))
+                                        append("%)")
+                                        if (isTabletLayout && topCum != null) {
+                                            append(" · עליון ")
+                                            append(String.format(Locale.US, "%.1f", topCum))
+                                            append("%")
+                                        }
+                                    }
+                                }
+                                selectedBandSummary != null -> {
+                                    "קבוצת ${selectedBandSummary.filter.inspectLabelHe}: ${selectedBandSummary.count} נבחנים (${String.format(Locale.US, "%.1f", selectedBandSummary.percent)}%)"
+                                }
+                                else -> "לחצו על עמודה לפרטי הטווח"
+                            }
+                            Text(
+                                text = inspectText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!dist.examDate.isNullOrBlank()) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = dist.examDate,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Compact 4-Column Metric Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(contentAlpha),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CompactStatTile(
+                        label = "ממוצע",
+                        value = dist.mean?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactStatTile(
+                        label = "סטיית תקן",
+                        value = dist.stdDev?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactStatTile(
+                        label = "נבחנים",
+                        value = dist.totalExaminees.toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactStatTile(
+                        label = "עוברים",
+                        value = dist.passRatePercent?.let {
+                            "${String.format(Locale.US, "%.1f", it)}%"
+                        } ?: "—",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // Student Position vs. Class Card (only when viewing student's own sitting)
+                val delta = dist.studentPosition?.deltaFromMean
+                if (delta != null) {
+                    val pct = dist.studentPosition.estimatedPercentile
+                    val deltaStr = String.format(Locale.US, "%+.1f", delta)
+                    val deltaToneColor = if (delta >= 0.0) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = if (isTabletLayout) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        } else {
+                            null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(contentAlpha)
+                            .clip(RoundedCornerShape(16.dp))
+                            .then(
+                                if (gezerTarget != null) {
+                                    Modifier.clickable(role = Role.Button) {
+                                        onOpenGezerExam(gezerTarget.semesterTitle, gezerTarget.id)
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val subtitle = buildString {
+                                append("המיקום שלך ביחס לקורס")
+                                if (!activeScoreLabel.isNullOrBlank()) {
+                                    append(" · ")
+                                    append(activeScoreLabel)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (gezerTarget != null) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "צפה ב-Gezer",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        Text(
+                                            text = deltaStr,
+                                            style = if (isTabletLayout) {
+                                                MaterialTheme.typography.titleMedium
+                                            } else {
+                                                MaterialTheme.typography.titleSmall
+                                            },
+                                            fontWeight = FontWeight.Bold,
+                                            color = deltaToneColor,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Text(
+                                        text = "מהממוצע",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = deltaToneColor,
+                                        maxLines = 1,
+                                    )
+                                }
+
+                                if (isTabletLayout && dist.mean != null) {
+                                    StudentPositionScaleTrack(
+                                        score = dist.studentPosition.score,
+                                        mean = dist.mean,
+                                        accentColor = highlightColor,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+
+                                if (pct != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    ) {
+                                        Text(
+                                            text = "אחוזון ~$pct",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (state.isEnrolledSitting && activeScore == null && !state.cohort.isAll) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(contentAlpha)
+                            .clip(RoundedCornerShape(16.dp))
+                            .then(
+                                if (gezerTarget != null) {
+                                    Modifier.clickable(role = Role.Button) {
+                                        onOpenGezerExam(gezerTarget.semesterTitle, gezerTarget.id)
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "אין ציון אישי רשום למועד זה — מוצגת התפלגות הכיתה בלבד.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (gezerTarget != null) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "צפה ב-Gezer",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Tablet Grade-Band Breakdown Card (balances primary pane, zero extra network calls)
+                if (isTabletLayout && bandSummaries.isNotEmpty()) {
+                    TabletGradeBandBreakdownCard(
+                        bandSummaries = bandSummaries,
+                        selectedBand = selectedBandFilter,
+                        highlightColor = highlightColor,
+                        failColor = failColor,
+                        lowColor = lowColor,
+                        midColor = midColor,
+                        highColor = highColor,
+                        onSelectBand = onSelectBand,
+                        modifier = Modifier.alpha(contentAlpha),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudentPositionScaleTrack(
+    score: Double,
+    mean: Double,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val scoreFrac = (score / 100.0).toFloat().coerceIn(0f, 1f)
+    val meanFrac = (mean / 100.0).toFloat().coerceIn(0f, 1f)
+    val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val meanTickColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val dotBorderColor = MaterialTheme.colorScheme.surfaceContainerLow
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp),
+            ) {
+                val trackH = 7.dp.toPx()
+                val cy = size.height / 2f
+                val trackTop = cy - trackH / 2f
+                val radius = androidx.compose.ui.geometry.CornerRadius(trackH / 2f, trackH / 2f)
+
+                drawRoundRect(
+                    color = trackBg,
+                    topLeft = Offset(0f, trackTop),
+                    size = androidx.compose.ui.geometry.Size(size.width, trackH),
+                    cornerRadius = radius,
+                )
+                drawRoundRect(
+                    color = accentColor.copy(alpha = 0.28f),
+                    topLeft = Offset(0f, trackTop),
+                    size = androidx.compose.ui.geometry.Size(size.width * scoreFrac, trackH),
+                    cornerRadius = radius,
+                )
+
+                val meanX = size.width * meanFrac
+                drawLine(
+                    color = meanTickColor,
+                    start = Offset(meanX, 0f),
+                    end = Offset(meanX, size.height),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+
+                val dotX = (size.width * scoreFrac).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
+                drawCircle(
+                    color = dotBorderColor,
+                    radius = 6.5.dp.toPx(),
+                    center = Offset(dotX, cy),
+                )
+                drawCircle(
+                    color = accentColor,
+                    radius = 4.5.dp.toPx(),
+                    center = Offset(dotX, cy),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "0",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "ממוצע ${String.format(Locale.US, "%.1f", mean)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "100",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletGradeBandBreakdownCard(
+    bandSummaries: List<GradeBandSummaryItem>,
+    selectedBand: GradeBandFilter?,
+    highlightColor: Color,
+    failColor: Color,
+    lowColor: Color,
+    midColor: Color,
+    highColor: Color,
+    onSelectBand: (GradeBandFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    fun colorFor(filter: GradeBandFilter): Color = when (filter) {
+        GradeBandFilter.FAIL -> failColor
+        GradeBandFilter.LOW -> lowColor
+        GradeBandFilter.MID -> midColor
+        GradeBandFilter.HIGH -> highColor
+    }
+
+    val bands = GradeBandShares(
+        failPct = bandSummaries.firstOrNull { it.filter == GradeBandFilter.FAIL }?.percent ?: 0f,
+        lowPct = bandSummaries.firstOrNull { it.filter == GradeBandFilter.LOW }?.percent ?: 0f,
+        midPct = bandSummaries.firstOrNull { it.filter == GradeBandFilter.MID }?.percent ?: 0f,
+        highPct = bandSummaries.firstOrNull { it.filter == GradeBandFilter.HIGH }?.percent ?: 0f,
+    )
+
+    Surface(
+        shape = StudyCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "חלוקה לפי קבוצות ציונים",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "לחצו על קבוצה להדגשה בגרף",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            GradeBandBar(
+                bands = bands,
+                failColor = failColor,
+                lowColor = lowColor,
+                midColor = midColor,
+                highColor = highColor,
+                barHeight = 10.dp,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                bandSummaries.forEach { item ->
+                    val isSelected = selectedBand == item.filter
+                    val dotColor = colorFor(item.filter)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        border = if (isSelected) BorderStroke(1.25.dp, highlightColor) else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button) { onSelectBand(item.filter) },
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor),
+                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = item.filter.rangeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = "${String.format(Locale.US, "%.0f", item.percent)}%",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                text = "${item.count} נבחנים",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1119,9 +1909,10 @@ private fun TermSwitcherBar(
     onStepOlder: () -> Unit,
     onStepNewer: () -> Unit,
     onOpenPicker: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1229,6 +2020,8 @@ private fun MultiYearComparisonCard(
     primaryCourseCode: String,
     activeTerm: BguCatalogTerm,
     enrolledTerms: List<BguCatalogTerm>,
+    offeredTerms: List<BguCatalogTerm> = emptyList(),
+    isTabletSidePane: Boolean = false,
     onToggle: () -> Unit,
     onSelectCohort: (Bgu4uDistributionTerm) -> Unit,
     onSelectSeason: (Int?) -> Unit,
@@ -1249,8 +2042,17 @@ private fun MultiYearComparisonCard(
         comparison.rows.count { !it.isLoading }
     }
 
-    val collapsedSubtitle = remember(comparison.selectedSeason, comparison.availableSeasons) {
+    val collapsedSubtitle = remember(comparison.selectedSeason, comparison.availableSeasons, offeredTerms.size, isTabletSidePane) {
         when {
+            isTabletSidePane && offeredTerms.isNotEmpty() -> {
+                val minY = offeredTerms.lastOrNull()?.year
+                val maxY = offeredTerms.firstOrNull()?.year
+                if (minY != null && maxY != null && minY != maxY) {
+                    "${offeredTerms.size} סמסטרים בקטלוג ($minY–$maxY) · טעינה לפי דרישה"
+                } else {
+                    "${offeredTerms.size} סמסטרים בקטלוג · טעינה לפי דרישה"
+                }
+            }
             comparison.selectedSeason != null ->
                 "השוואת ${Bgu4uRules.formatSeasonLabelHe(comparison.selectedSeason)} לאורך השנים (ניתן להרחיב לכל הסמסטרים)"
             comparison.availableSeasons.size == 1 ->
@@ -1299,29 +2101,102 @@ private fun MultiYearComparisonCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (comparison.isExpanded) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClick = onToggle),
-                ) {
-                    Text(
-                        text = if (comparison.isExpanded) "הסתר" else "השווה שנים",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                if (!isTabletSidePane || comparison.isExpanded) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
                         color = if (comparison.isExpanded) {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            MaterialTheme.colorScheme.primaryContainer
                         },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    )
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button, onClick = onToggle),
+                    ) {
+                        Text(
+                            text = if (comparison.isExpanded) "הסתר" else "השווה שנים",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (comparison.isExpanded) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+
+            // Tablet Side-Pane Lazy Initial State (zero network calls until "השווה שנים" is tapped)
+            if (isTabletSidePane && !comparison.isExpanded) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "השוואת מגמת ממוצעים, אחוז עוברים וטווחי ציונים לאורך שנים קודמות לצד ההיסטוגרמה הנוכחית. הנתונים נטענים רק בלחיצה.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        Button(
+                            onClick = onToggle,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BarChart,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "השווה שנים",
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+
+                        if (offeredTerms.isNotEmpty()) {
+                            HorizontalDivider(
+                                thickness = 0.75.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "מעבר מהיר לסמסטרים בקטלוג (מקומי · ללא רשת):",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    offeredTerms.take(10).forEach { term ->
+                                        val isMine = enrolledTerms.contains(term)
+                                        val isActive = term == activeTerm
+                                        MultiYearFilterPill(
+                                            label = if (isMine) "${term.displayLabelHe} · שלך" else term.displayLabelHe,
+                                            selected = isActive,
+                                            useTertiaryTone = false,
+                                            onClick = { onSelectTerm(term) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -2085,12 +2960,13 @@ private fun GradeBandBar(
     lowColor: Color,
     midColor: Color,
     highColor: Color,
+    barHeight: androidx.compose.ui.unit.Dp = 7.dp,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(7.dp)
+                .height(barHeight)
                 .clip(RoundedCornerShape(999.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             horizontalArrangement = Arrangement.spacedBy(1.5.dp),
@@ -2158,7 +3034,8 @@ private fun GradeBandLegendDot(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun TermPickerBottomSheet(
+private fun TermPickerHost(
+    useTabletDialog: Boolean,
     selectedYear: Int,
     selectedSemester: Int,
     offeredTerms: List<BguCatalogTerm>,
@@ -2167,7 +3044,64 @@ private fun TermPickerBottomSheet(
     onDismiss: () -> Unit,
     onApply: (year: Int, semester: Int) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    if (useTabletDialog) {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .widthIn(max = GradeDistributionLayoutRules.TABLET_TERM_DIALOG_MAX_WIDTH_DP.dp)
+                    .fillMaxWidth(),
+            ) {
+                TermPickerContent(
+                    selectedYear = selectedYear,
+                    selectedSemester = selectedSemester,
+                    offeredTerms = offeredTerms,
+                    enrolledTerms = enrolledTerms,
+                    maxYear = maxYear,
+                    onDismiss = onDismiss,
+                    onApply = onApply,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+        }
+    } else {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+        ) {
+            TermPickerContent(
+                selectedYear = selectedYear,
+                selectedSemester = selectedSemester,
+                offeredTerms = offeredTerms,
+                enrolledTerms = enrolledTerms,
+                maxYear = maxYear,
+                onDismiss = onDismiss,
+                onApply = onApply,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TermPickerContent(
+    selectedYear: Int,
+    selectedSemester: Int,
+    offeredTerms: List<BguCatalogTerm>,
+    enrolledTerms: List<BguCatalogTerm>,
+    maxYear: Int,
+    onDismiss: () -> Unit,
+    onApply: (year: Int, semester: Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var draftYear by remember(selectedYear) { mutableIntStateOf(selectedYear) }
     var draftSemester by remember(selectedSemester) { mutableIntStateOf(selectedSemester) }
     var showOlderYears by remember { mutableStateOf(selectedYear < 2015) }
@@ -2177,20 +3111,16 @@ private fun TermPickerBottomSheet(
         (maxYear downTo minY).toList()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 680.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2375,7 +3305,6 @@ private fun TermPickerBottomSheet(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-            }
         }
     }
 }
@@ -2386,6 +3315,7 @@ private fun CompactSourceStrip(
     title: String,
     subtitle: String,
     updatedLabel: String? = null,
+    horizontalMetadata: Boolean = false,
 ) {
     val container = if (isExam) {
         MaterialTheme.colorScheme.tertiaryContainer
@@ -2421,25 +3351,46 @@ private fun CompactSourceStrip(
                     .clip(CircleShape)
                     .background(dot),
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            if (horizontalMetadata) {
                 Text(
                     text = "$title · $subtitle",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = content,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 if (!updatedLabel.isNullOrBlank()) {
                     Text(
                         text = updatedLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = content.copy(alpha = 0.78f),
+                        color = content.copy(alpha = 0.8f),
                         maxLines = 1,
+                        softWrap = false,
                     )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "$title · $subtitle",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = content,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!updatedLabel.isNullOrBlank()) {
+                        Text(
+                            text = updatedLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = content.copy(alpha = 0.78f),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -2562,85 +3513,167 @@ private fun DistributionHistogramBars(
     buckets: List<GradeDistributionBucket>,
     studentBucketIndex: Int,
     selectedBucketIndex: Int?,
+    selectedBandFilter: GradeBandFilter? = null,
+    mean: Double? = null,
+    isTabletLayout: Boolean = false,
     highlightColor: Color,
+    highlightContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    highlightOnContainerColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     onSelectBucket: (Int) -> Unit,
 ) {
     val maxCount = buckets.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
     val idleBarColor = highlightColor.copy(alpha = 0.30f)
+    val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val maxBarHeightFloat = if (isTabletLayout) 152f else 118f
+    val rowHeightDp = if (isTabletLayout) 210.dp else 172.dp
+    val topCalloutHeight = if (isTabletLayout && mean != null) 24.dp else 0.dp
 
     // Keep grade scale strictly LTR (0-55 on left -> 95+ on right)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(172.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom,
+                .height(rowHeightDp + topCalloutHeight),
         ) {
-            buckets.forEachIndexed { idx, bucket ->
-                val isMine = idx == studentBucketIndex
-                val isSelected = idx == selectedBucketIndex
-                val fraction = (bucket.count.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)
-                val targetHeightDp = if (bucket.count == 0) 3.dp else (fraction * 118f).coerceAtLeast(9f).dp
-                val animatedBarHeight by animateDpAsState(
-                    targetValue = targetHeightDp,
-                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                    label = "histBar_$idx",
-                )
+            val totalWidth = maxWidth
+            val meanFraction = mean?.let { GradeDistributionLayoutRules.meanMarkerFraction(it) }
 
-                Column(
+            // Subtle horizontal dashed gridlines + vertical mean line cleanly behind bars only (never over counts)
+            if (isTabletLayout) {
+                Canvas(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
-                        )
-                        .clickable { onSelectBucket(idx) }
-                        .padding(vertical = 3.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
+                        .fillMaxWidth()
+                        .padding(top = topCalloutHeight + 24.dp, bottom = 24.dp)
+                        .fillMaxHeight(),
                 ) {
-                    Text(
-                        text = bucket.count.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isMine || isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isMine) highlightColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                    listOf(0f, 0.5f, 1f).forEach { frac ->
+                        val y = size.height * frac
+                        drawLine(
+                            color = gridLineColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = dash,
+                        )
+                    }
+                    if (meanFraction != null) {
+                        val x = size.width * meanFraction
+                        drawLine(
+                            color = highlightColor.copy(alpha = 0.65f),
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                        )
+                    }
+                }
+            }
+
+            // Dedicated top lane for Tablet Mean Callout pill (never collides with bar counts)
+            if (isTabletLayout && mean != null && meanFraction != null) {
+                val pillWidthEstimate = 84.dp
+                val rawX = totalWidth * meanFraction - pillWidthEstimate / 2
+                val clampedX = rawX.coerceIn(0.dp, (totalWidth - pillWidthEstimate).coerceAtLeast(0.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = highlightContainerColor,
+                    modifier = Modifier
+                        .offset(x = clampedX, y = 0.dp)
+                        .widthIn(min = 64.dp),
+                ) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Text(
+                            text = "ממוצע ${String.format(Locale.US, "%.1f", mean)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = highlightOnContainerColor,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = topCalloutHeight)
+                    .height(rowHeightDp),
+                horizontalArrangement = Arrangement.spacedBy(if (isTabletLayout) 4.dp else 3.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                buckets.forEachIndexed { idx, bucket ->
+                    val isMine = idx == studentBucketIndex
+                    val isSelected = idx == selectedBucketIndex
+                    val isBandFocused = selectedBandFilter != null &&
+                        GradeDistributionLayoutRules.bandForBucketLabel(bucket.label) == selectedBandFilter
+                    val fraction = (bucket.count.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)
+                    val targetHeightDp = if (bucket.count == 0) {
+                        3.dp
+                    } else {
+                        (fraction * maxBarHeightFloat).coerceAtLeast(9f).dp
+                    }
+                    val animatedBarHeight by animateDpAsState(
+                        targetValue = targetHeightDp,
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        label = "histBar_$idx",
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Box(
+
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.76f)
-                            .height(animatedBarHeight)
-                            .clip(
-                                RoundedCornerShape(
-                                    topStart = 5.dp,
-                                    topEnd = 5.dp,
-                                    bottomStart = 2.dp,
-                                    bottomEnd = 2.dp,
-                                ),
-                            )
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(
-                                when {
-                                    isMine -> highlightColor
-                                    isSelected -> highlightColor.copy(alpha = 0.62f)
-                                    else -> idleBarColor
-                                },
-                            ),
-                    )
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Text(
-                        text = Bgu4uRules.formatBucketShortLabel(bucket.label),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isMine || isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isMine || isSelected) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
+                                if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                            )
+                            .clickable { onSelectBucket(idx) }
+                            .padding(vertical = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                    ) {
+                        Text(
+                            text = bucket.count.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isMine || isSelected || isBandFocused) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isMine) highlightColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.76f)
+                                .height(animatedBarHeight)
+                                .clip(
+                                    RoundedCornerShape(
+                                        topStart = 5.dp,
+                                        topEnd = 5.dp,
+                                        bottomStart = 2.dp,
+                                        bottomEnd = 2.dp,
+                                    ),
+                                )
+                                .background(
+                                    when {
+                                        isMine -> highlightColor
+                                        isSelected || isBandFocused -> highlightColor.copy(alpha = 0.62f)
+                                        else -> idleBarColor
+                                    },
+                                ),
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = Bgu4uRules.formatBucketShortLabel(bucket.label),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isMine || isSelected || isBandFocused) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isMine || isSelected || isBandFocused) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -2696,12 +3729,14 @@ private fun GradeTypePill(
     selected: Boolean,
     enabled: Boolean,
     useTertiary: Boolean,
+    compactInTrack: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val bg = when {
         selected && useTertiary -> MaterialTheme.colorScheme.tertiaryContainer
         selected -> MaterialTheme.colorScheme.primaryContainer
+        compactInTrack -> Color.Transparent
         else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
     val fg = when {
@@ -2709,13 +3744,14 @@ private fun GradeTypePill(
         selected -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val shape = RoundedCornerShape(if (compactInTrack) 10.dp else 12.dp)
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = shape,
         color = bg,
         modifier = modifier
-            .height(40.dp)
+            .height(if (compactInTrack) 38.dp else 40.dp)
             .alpha(if (enabled) 1f else 0.42f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .clickable(enabled = enabled, role = Role.Tab, onClick = onClick),
     ) {
         Box(contentAlignment = Alignment.Center) {
