@@ -115,7 +115,7 @@ class SyllabusRulesTest {
     }
 
     @Test
-    fun consolidateStaffSessions_mergesIdenticalDetailsAndKeepsDistinctOnesSeparate() {
+    fun groupStaffByInstructor_consolidatesMultipleSessionsPerPersonAndMergesIdenticalSlots() {
         val sessions = listOf(
             SyllabusStaffSession(
                 groupId = "1",
@@ -125,43 +125,39 @@ class SyllabusRulesTest {
                 email = "yos@bgu.ac.il",
                 officeHours = "Sun 16:00",
                 instructionMode = "Hybrid",
-                dateRange = "18.10.2026-15.01.2027",
                 location = "[26] Kreitman, room 6",
                 schedule = "Sunday 13:00-16:00",
             ),
-            // Exact same visible details in Group 2 (different whitespace/casing in email) -> should merge!
+            // Same instructor teaching a second lecture in Group 2 -> grouped under same person card
             SyllabusStaffSession(
                 groupId = "2",
                 mainGroupId = "2",
-                roleType = "Lecture ",
+                roleType = "Lecture",
                 name = "Prof. Y. OREN",
                 email = "YOS@bgu.ac.il",
                 officeHours = "Sun 16:00",
-                instructionMode = "Hybrid",
-                dateRange = "18.10.2026-15.01.2027",
-                location = "[26] Kreitman,  room 6",
-                schedule = "Sunday 13:00-16:00",
+                instructionMode = "Classroom",
+                location = "[35] Deichmann, room 311",
+                schedule = "Wednesday 09:00-12:00",
             ),
-            // Exact duplicate inside same Group 1 -> should not duplicate group ID "1"
-            SyllabusStaffSession(
-                groupId = "10",
-                mainGroupId = "1",
-                roleType = "Lecture",
-                name = "Prof. Y. OREN",
-                email = "yos@bgu.ac.il",
-                officeHours = "Sun 16:00",
-                instructionMode = "Hybrid",
-                dateRange = "18.10.2026-15.01.2027",
-                location = "[26] Kreitman, room 6",
-                schedule = "Sunday 13:00-16:00",
-            ),
-            // Same instructor/room but different schedule -> MUST stay separate
+            // TA teaching 2 different exercise slots (Groups 11 & 12) + 1 identical slot shared with Group 21
             SyllabusStaffSession(
                 groupId = "11",
                 mainGroupId = "1",
                 roleType = "Exercise",
                 name = "MR. N. DOLEV",
                 email = "nivdol@post.bgu.ac.il",
+                instructionMode = "Hybrid",
+                location = "[90] Bldg 90, room 222",
+                schedule = "Wednesday 14:00-15:00",
+            ),
+            SyllabusStaffSession(
+                groupId = "21",
+                mainGroupId = "2",
+                roleType = "Exercise",
+                name = "MR. N. DOLEV",
+                email = "nivdol@post.bgu.ac.il",
+                instructionMode = "Hybrid",
                 location = "[90] Bldg 90, room 222",
                 schedule = "Wednesday 14:00-15:00",
             ),
@@ -171,17 +167,31 @@ class SyllabusRulesTest {
                 roleType = "Exercise",
                 name = "MR. N. DOLEV",
                 email = "nivdol@post.bgu.ac.il",
+                instructionMode = "Classroom",
                 location = "[90] Bldg 90, room 222",
                 schedule = "Wednesday 15:00-16:00",
             ),
         )
 
-        val consolidated = SyllabusRules.consolidateStaffSessions(sessions)
-        assertEquals(3, consolidated.size)
-        assertEquals("Prof. Y. OREN", consolidated[0].session.name)
-        assertEquals(listOf("1", "2"), consolidated[0].mainGroupIds)
-        assertEquals("Wednesday 14:00-15:00", consolidated[1].session.schedule)
-        assertEquals("Wednesday 15:00-16:00", consolidated[2].session.schedule)
+        val grouped = SyllabusRules.groupStaffByInstructor(sessions)
+        assertEquals(2, grouped.size)
+
+        assertEquals("Prof. Y. OREN", grouped[0].name)
+        assertEquals(listOf("Lecture"), grouped[0].roles)
+        assertEquals(2, grouped[0].sessions.size)
+        assertEquals(listOf("1"), grouped[0].sessions[0].groupIds)
+        assertEquals(listOf("2"), grouped[0].sessions[1].groupIds)
+
+        assertEquals("MR. N. DOLEV", grouped[1].name)
+        assertEquals(listOf("Exercise"), grouped[1].roles)
+        assertEquals(2, grouped[1].sessions.size)
+        assertEquals(listOf("11", "21"), grouped[1].sessions[0].groupIds)
+        assertEquals(listOf("12"), grouped[1].sessions[1].groupIds)
+
+        assertEquals("Group 11", SyllabusRules.formatSessionGroupLabel(listOf("11"), isRtl = false))
+        assertEquals("קבוצה 11", SyllabusRules.formatSessionGroupLabel(listOf("11"), isRtl = true))
+        assertEquals("Groups 11, 21", SyllabusRules.formatSessionGroupLabel(listOf("11", "21"), isRtl = false))
+        assertEquals("קבוצות 11, 21", SyllabusRules.formatSessionGroupLabel(listOf("11", "21"), isRtl = true))
     }
 
     @Test

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,11 +64,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.betterbgu.app.core.network.ParsedCourseSyllabus
 import com.betterbgu.app.core.network.SyllabusBibliographyItem
 import com.betterbgu.app.core.network.SyllabusLanguageOption
 import com.betterbgu.app.core.network.SyllabusSectionBlock
-import com.betterbgu.app.core.network.SyllabusStaffSession
 import com.betterbgu.app.core.security.ExternalLinkOpener
 import com.betterbgu.app.ui.theme.AppErrorBanner
 import com.betterbgu.app.ui.theme.AppErrorState
@@ -614,33 +616,47 @@ private fun CourseInfoBlockBody(
 
     if (metrics.isNotEmpty()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
         ) {
             metrics.forEach { (value, label) ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 76.dp),
                 ) {
+                    // Top-aligned so all 4 metric numbers sit on the exact same horizontal line
+                    // even when labels wrap onto 2 lines (e.g. "Passing grade" / "נקודות זכות").
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.Top,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
                     ) {
                         BidiText(
                             text = value,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = accentColor,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                         BidiText(
                             text = label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
@@ -649,8 +665,9 @@ private fun CourseInfoBlockBody(
     }
 
     val remaining = block.details.filterNot { it.key in metricKeys }
-    val labelAlign = if (syllabus.isRtl) TextAlign.Right else TextAlign.Left
-    val valueAlign = if (syllabus.isRtl) TextAlign.Left else TextAlign.Right
+    // Both columns read in the syllabus language direction (Left in English, Right in Hebrew);
+    // LocalLayoutDirection places the label column on the right in Hebrew and on the left in English.
+    val rowAlign = if (syllabus.isRtl) TextAlign.Right else TextAlign.Left
     if (remaining.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             remaining.forEachIndexed { idx, field ->
@@ -666,7 +683,7 @@ private fun CourseInfoBlockBody(
                         text = field.label,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = labelAlign,
+                        textAlign = rowAlign,
                         modifier = Modifier.weight(0.38f),
                     )
                     Column(
@@ -679,7 +696,7 @@ private fun CourseInfoBlockBody(
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = valueAlign,
+                                textAlign = rowAlign,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -706,9 +723,9 @@ private fun CourseStaffBlockBody(
     val groupOptions = remember(block.staffGroupOptions, block.staffSessions) {
         SyllabusRules.resolveStaffGroupOptions(block.staffGroupOptions, block.staffSessions)
     }
-    val consolidatedSessions = remember(block.staffSessions, selectedStaffGroup) {
+    val groupedStaff = remember(block.staffSessions, selectedStaffGroup) {
         val filtered = SyllabusRules.filterStaffSessions(block.staffSessions, selectedStaffGroup)
-        SyllabusRules.consolidateStaffSessions(filtered)
+        SyllabusRules.groupStaffByInstructor(filtered)
     }
 
     if (groupOptions.size >= 3) {
@@ -727,12 +744,10 @@ private fun CourseStaffBlockBody(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        consolidatedSessions.forEach { item ->
-            StaffSessionCard(
-                session = item.session,
-                groupIds = item.mainGroupIds,
-                showGroupTag = groupOptions.size >= 3 && item.mainGroupIds.isNotEmpty(),
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        groupedStaff.forEach { member ->
+            StaffMemberCard(
+                member = member,
                 isRtl = isRtl,
                 accentColor = accentColor,
                 accentContainer = accentContainer,
@@ -745,10 +760,8 @@ private fun CourseStaffBlockBody(
 }
 
 @Composable
-private fun StaffSessionCard(
-    session: SyllabusStaffSession,
-    groupIds: List<String>,
-    showGroupTag: Boolean,
+private fun StaffMemberCard(
+    member: ConsolidatedStaffMember,
     isRtl: Boolean,
     accentColor: Color,
     accentContainer: Color,
@@ -757,15 +770,14 @@ private fun StaffSessionCard(
     onCopyEmail: (String) -> Unit,
 ) {
     val primaryAlign = if (isRtl) TextAlign.Right else TextAlign.Left
-    val isExercise = session.roleType.contains("exercise", ignoreCase = true) ||
-        session.roleType.contains("תרגיל") ||
-        session.roleType.contains("מעבדה") ||
-        session.roleType.contains("lab", ignoreCase = true)
-    val badgeBg = if (isExercise) MaterialTheme.colorScheme.tertiaryContainer else accentContainer
-    val badgeFg = if (isExercise) MaterialTheme.colorScheme.onTertiaryContainer else accentOnContainer
+    val primaryRole = member.roles.firstOrNull().orEmpty()
+    val hasMixedRoles = member.roles.size > 1
+    val isExerciseOnly = !hasMixedRoles && isExerciseRole(primaryRole)
+    val badgeBg = if (isExerciseOnly) MaterialTheme.colorScheme.tertiaryContainer else accentContainer
+    val badgeFg = if (isExerciseOnly) MaterialTheme.colorScheme.onTertiaryContainer else accentOnContainer
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(13.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -773,77 +785,95 @@ private fun StaffSessionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Instructor header: name + role pill(s) + single email/copy row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                BidiText(
-                    text = session.name.ifBlank { session.roleType },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = primaryAlign,
+                Column(
                     modifier = Modifier.weight(1f),
-                )
-                val roleLabel = buildString {
-                    append(session.roleType)
-                    if (showGroupTag && groupIds.isNotEmpty()) {
-                        if (isNotEmpty()) append(" · ")
-                        append(groupIds.joinToString(", ") { "G$it" })
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    BidiText(
+                        text = member.name.ifBlank { primaryRole },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = primaryAlign,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (!member.email.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onOpenUrl("mailto:${member.email}") }
+                                    .padding(vertical = 3.dp, horizontal = 2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Email,
+                                    contentDescription = "Email instructor",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = member.email,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accentColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onCopyEmail(member.email) },
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = "Copy email",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
                     }
                 }
-                if (roleLabel.isNotBlank()) {
+
+                if (member.roles.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = badgeBg,
                     ) {
                         BidiText(
-                            text = roleLabel,
+                            text = member.roles.joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = badgeFg,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                         )
                     }
                 }
             }
 
-            val scheduleLine = listOfNotNull(
-                session.schedule,
-                session.instructionMode,
-            ).joinToString(" · ")
-            if (scheduleLine.isNotBlank()) {
-                BidiText(
-                    text = scheduleLine,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = primaryAlign,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            if (!session.location.isNullOrBlank()) {
-                BidiText(
-                    text = session.location,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = primaryAlign,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            if (!session.officeHours.isNullOrBlank()) {
+            if (!member.officeHours.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     BidiText(
-                        text = session.officeHours,
+                        text = member.officeHours,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = primaryAlign,
@@ -854,49 +884,98 @@ private fun StaffSessionCard(
                 }
             }
 
-            if (!session.email.isNullOrBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 2.dp),
+            // Sessions list with per-session group pill on the side
+            val visibleSessions = member.sessions.filter { s ->
+                !s.schedule.isNullOrBlank() ||
+                    !s.location.isNullOrBlank() ||
+                    !s.instructionMode.isNullOrBlank() ||
+                    s.groupIds.isNotEmpty()
+            }
+            if (visibleSessions.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onOpenUrl("mailto:${session.email}") }
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Email,
-                            contentDescription = "Email instructor",
-                            tint = accentColor,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        BidiText(
-                            text = session.email,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accentColor,
-                        )
-                    }
-                    IconButton(
-                        onClick = { onCopyEmail(session.email) },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = "Copy email",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
-                        )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        visibleSessions.forEachIndexed { idx, session ->
+                            if (idx > 0) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    val timeLine = buildList {
+                                        if (hasMixedRoles && session.roleType.isNotBlank()) add(session.roleType)
+                                        session.schedule?.takeIf { it.isNotBlank() }?.let(::add)
+                                        session.instructionMode?.takeIf { it.isNotBlank() }?.let(::add)
+                                    }.joinToString(" · ")
+                                    if (timeLine.isNotBlank()) {
+                                        BidiText(
+                                            text = timeLine,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            textAlign = primaryAlign,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                    if (!session.location.isNullOrBlank()) {
+                                        BidiText(
+                                            text = session.location,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = primaryAlign,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+
+                                val groupBadge = SyllabusRules.formatSessionGroupLabel(session.groupIds, isRtl)
+                                if (groupBadge.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        border = BorderStroke(
+                                            width = 1.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        ),
+                                    ) {
+                                        BidiText(
+                                            text = groupBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private fun isExerciseRole(roleType: String): Boolean =
+    roleType.contains("exercise", ignoreCase = true) ||
+        roleType.contains("תרגיל") ||
+        roleType.contains("מעבדה") ||
+        roleType.contains("lab", ignoreCase = true)
 
 @Composable
 private fun EvaluationBlockBody(

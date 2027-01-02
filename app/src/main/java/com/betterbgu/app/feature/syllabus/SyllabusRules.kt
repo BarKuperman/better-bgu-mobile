@@ -22,9 +22,21 @@ data class SyllabusSectionAnchor(
     val label: String,
 )
 
-data class ConsolidatedStaffSession(
-    val session: SyllabusStaffSession,
-    val mainGroupIds: List<String>,
+data class ConsolidatedStaffSessionRow(
+    val roleType: String,
+    val schedule: String?,
+    val instructionMode: String?,
+    val dateRange: String?,
+    val location: String?,
+    val groupIds: List<String>,
+)
+
+data class ConsolidatedStaffMember(
+    val name: String,
+    val email: String?,
+    val officeHours: String?,
+    val roles: List<String>,
+    val sessions: List<ConsolidatedStaffSessionRow>,
 )
 
 /**
@@ -113,46 +125,96 @@ object SyllabusRules {
     }
 
     /**
-     * Consolidates staff session rows that have identical visible details (role, name, email,
-     * office hours, instruction mode, date range, location, schedule) into a single card,
-     * preserving original encounter order and collecting distinct group IDs.
+     * Groups staff sessions by instructor (`name`, `email`, `officeHours`) preserving encounter order,
+     * so instructors teaching multiple lectures/exercises appear as a single card with a list of their
+     * sessions and each session's group badge on the side. Identical session rows for the same
+     * instructor are also merged with combined group IDs.
      */
-    fun consolidateStaffSessions(
+    fun groupStaffByInstructor(
         sessions: List<SyllabusStaffSession>,
-    ): List<ConsolidatedStaffSession> {
-        data class DetailsKey(
-            val roleType: String,
+    ): List<ConsolidatedStaffMember> {
+        data class PersonKey(
             val name: String,
             val email: String,
             val officeHours: String,
+        )
+
+        data class SessionKey(
+            val roleType: String,
+            val schedule: String,
             val instructionMode: String,
             val dateRange: String,
             val location: String,
-            val schedule: String,
         )
+
+        class PersonBucket(
+            val name: String,
+            val email: String?,
+            val officeHours: String?,
+        ) {
+            val roles = LinkedHashSet<String>()
+            val sessionsByKey = LinkedHashMap<SessionKey, Pair<SyllabusStaffSession, LinkedHashSet<String>>>()
+        }
 
         fun norm(s: String?): String = s?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
 
-        val grouped = LinkedHashMap<DetailsKey, Pair<SyllabusStaffSession, LinkedHashSet<String>>>()
+        val people = LinkedHashMap<PersonKey, PersonBucket>()
         for (session in sessions) {
-            val key = DetailsKey(
-                roleType = norm(session.roleType),
-                name = norm(session.name),
+            val personKey = PersonKey(
+                name = norm(session.name).lowercase(),
                 email = norm(session.email).lowercase(),
                 officeHours = norm(session.officeHours),
+            )
+            val bucket = people.getOrPut(personKey) {
+                PersonBucket(
+                    name = session.name.trim(),
+                    email = session.email?.trim()?.takeIf { it.isNotBlank() },
+                    officeHours = session.officeHours?.trim()?.takeIf { it.isNotBlank() },
+                )
+            }
+            session.roleType.trim().takeIf { it.isNotBlank() }?.let { bucket.roles.add(it) }
+
+            val sessionKey = SessionKey(
+                roleType = norm(session.roleType),
+                schedule = norm(session.schedule),
                 instructionMode = norm(session.instructionMode),
                 dateRange = norm(session.dateRange),
                 location = norm(session.location),
-                schedule = norm(session.schedule),
             )
-            val entry = grouped.getOrPut(key) { session to LinkedHashSet() }
-            session.mainGroupId.trim().takeIf { it.isNotBlank() }?.let { entry.second.add(it) }
+            val sessionEntry = bucket.sessionsByKey.getOrPut(sessionKey) { session to LinkedHashSet() }
+            val sessionGroup = session.groupId.trim().ifBlank { session.mainGroupId.trim() }
+            if (sessionGroup.isNotBlank()) {
+                sessionEntry.second.add(sessionGroup)
+            }
         }
-        return grouped.values.map { (firstSession, groupIds) ->
-            ConsolidatedStaffSession(
-                session = firstSession,
-                mainGroupIds = groupIds.toList(),
+
+        return people.values.map { bucket ->
+            ConsolidatedStaffMember(
+                name = bucket.name,
+                email = bucket.email,
+                officeHours = bucket.officeHours,
+                roles = bucket.roles.toList(),
+                sessions = bucket.sessionsByKey.values.map { (first, groupIds) ->
+                    ConsolidatedStaffSessionRow(
+                        roleType = first.roleType,
+                        schedule = first.schedule,
+                        instructionMode = first.instructionMode,
+                        dateRange = first.dateRange,
+                        location = first.location,
+                        groupIds = groupIds.toList(),
+                    )
+                },
             )
+        }
+    }
+
+    fun formatSessionGroupLabel(groupIds: List<String>, isRtl: Boolean): String {
+        if (groupIds.isEmpty()) return ""
+        return if (groupIds.size == 1) {
+            if (isRtl) "קבוצה ${groupIds[0]}" else "Group ${groupIds[0]}"
+        } else {
+            val joined = groupIds.joinToString(", ")
+            if (isRtl) "קבוצות $joined" else "Groups $joined"
         }
     }
 
