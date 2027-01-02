@@ -130,7 +130,8 @@ class MobittiClientTest {
                     "/servlet/RashimAppSrv" -> {
                         val n = loginCalls.incrementAndGet()
                         val decoded = URLDecoder.decode(body, "UTF-8")
-                        assertTrue(decoded.contains("<usingStoredCredentials>true</usingStoredCredentials>"))
+                        assertTrue(decoded.contains("<usingStoredCredentials>false</usingStoredCredentials>"))
+                        assertEquals("application/x-www-form-urlencoded; charset=UTF-8", request.getHeader("Content-Type"))
                         MockResponse().setResponseCode(200).setBody(
                             """
                             <?xml version="1.0" encoding="utf-8" ?>
@@ -174,6 +175,70 @@ class MobittiClientTest {
         assertEquals(1, loginCalls.get())
         assertEquals(2, examCalls.get())
         assertEquals("tok-refreshed-1", creds.getMobittiToken())
+    }
+
+    @Test
+    fun fetchExamsList_clearsRejectedRefreshedTokenWhenRetryAlsoReturnsEr1004() = runBlocking {
+        val loginCalls = AtomicInteger(0)
+        val examCalls = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/servlet/RashimAppSrv" -> {
+                        val n = loginCalls.incrementAndGet()
+                        MockResponse().setResponseCode(200).setBody(
+                            """
+                            <?xml version="1.0" encoding="utf-8" ?>
+                            <app>
+                              <result><ret_code>0</ret_code><text></text></result>
+                              <data><id>tok-attempt-$n</id><club_id>256</club_id></data>
+                            </app>
+                            """.trimIndent(),
+                        )
+                    }
+                    "/servlet/MobittiController/1.0/mobitti/getExamsList" -> {
+                        val callNum = examCalls.incrementAndGet()
+                        if (callNum <= 2) {
+                            MockResponse().setResponseCode(200).setBody(
+                                """{"status":{"errorCode":"er1004","errorMessage":"Expired","developerErrorMessage":"invalid"},"data":null}""",
+                            )
+                        } else {
+                            assertTrue(request.body.readUtf8().contains("token=tok-attempt-2"))
+                            MockResponse().setResponseCode(200).setBody(
+                                """{"status":{"errorCode":"","errorMessage":""},"data":[]}""",
+                            )
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val creds = InMemoryCredentialProvider(
+            initialCredentials = StoredCredentials("alice", "secret"),
+            initialMobittiToken = "stale-token",
+        )
+        val client = MobittiClient(
+            httpClient = MobittiClient.createHttpClient(),
+            credentialProvider = creds,
+            baseUrl = server.url("/").toString(),
+        )
+
+        // First call fails both initial + single retry -> must clear the rejected token
+        try {
+            client.fetchExamsList()
+            fail("Expected MobittiAuthException")
+        } catch (err: MobittiAuthException) {
+            assertTrue(err.isSessionExpired)
+        }
+        assertNull("Rejected refreshed token must be cleared for next retry", creds.getMobittiToken())
+
+        // Manual retry immediately performs a clean fresh login and succeeds
+        val result = client.fetchExamsList()
+        assertEquals(0, result.size)
+        assertEquals(2, loginCalls.get())
+        assertEquals("tok-attempt-2", creds.getMobittiToken())
     }
 
     @Test

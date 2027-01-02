@@ -177,6 +177,9 @@ class AllAnnouncementsViewModel(
     }
 
     fun selectTab(tab: NotificationsHubTab) {
+        if (selectedTab.value != tab) {
+            errorMessage.value = null
+        }
         selectedTab.value = tab
         if (tab == NotificationsHubTab.BGU_INBOX && !hasSyncedBguInbox) {
             hasSyncedBguInbox = true

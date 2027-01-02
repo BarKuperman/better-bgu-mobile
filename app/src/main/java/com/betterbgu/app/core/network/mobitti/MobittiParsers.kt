@@ -28,12 +28,15 @@ class MobittiAuthException(
     val isInvalidCredentials: Boolean = false,
     val isAuthPaused: Boolean = false,
     val isSessionExpired: Boolean = false,
+    val errorCode: String = "",
+    val developerMessage: String = "",
 ) : IOException(message)
 
 class MobittiApiException(
     override val message: String,
     val errorCode: String = "",
     val httpCode: Int = 0,
+    val developerMessage: String = "",
 ) : IOException(message)
 
 object MobittiConstants {
@@ -486,15 +489,19 @@ object MobittiParsers {
         val errorCode = statusObj?.optString("errorCode").orEmpty().trim()
         if (errorCode.isNotEmpty()) {
             val errorMsg = statusObj?.optString("errorMessage").orEmpty().trim()
+            val devMsg = statusObj?.optString("developerErrorMessage").orEmpty().trim()
             if (errorCode.equals(MobittiConstants.ERROR_SESSION_EXPIRED, ignoreCase = true)) {
                 throw MobittiAuthException(
                     message = errorMsg.ifBlank { "MyBGU session expired." },
                     isSessionExpired = true,
+                    errorCode = errorCode,
+                    developerMessage = devMsg,
                 )
             }
             throw MobittiApiException(
                 message = errorMsg.ifBlank { "MyBGU request failed ($errorCode)." },
                 errorCode = errorCode,
+                developerMessage = devMsg,
             )
         }
         return root
