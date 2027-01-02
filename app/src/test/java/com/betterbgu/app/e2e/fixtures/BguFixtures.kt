@@ -630,6 +630,245 @@ object BguFixtures {
         return leadingWhitespace + pdfBody
     }
 
+    const val SYLLABUS_OS_ID = 1354L
+    const val SYLLABUS_SINGLE_LANG_ID = 903L
+
+    fun courseViewHtml(
+        baseUrl: String,
+        courseTitle: String = COURSE_OS_NAME,
+        syllabusHref: String? = "$baseUrl/local/syllabus_creator/syllabus_view.php?id=$SYLLABUS_OS_ID&amp;preview=1&amp;state=2",
+    ): String {
+        val buttonHtml = if (!syllabusHref.isNullOrBlank()) {
+            """
+            <a target="_blank" href="$syllabusHref">
+              <button class="d-flex"><span>Course Syllabus</span></button>
+            </a>
+            """.trimIndent()
+        } else {
+            ""
+        }
+        return """
+            <html><body class="path-course-view">
+              <div class="page-context-header d-flex flex-column">
+                <div class="page-header-headings"><h1 class="h2">$courseTitle</h1></div>
+                $buttonHtml
+              </div>
+              <section id="region-main">
+                <div class="course-content">
+                  <ul>
+                    <li class="activity forum modtype_forum">
+                      <a href="$baseUrl/mod/forum/view.php?id=$FORUM_NEWS_CMID">הודעות</a>
+                    </li>
+                  </ul>
+                </div>
+              </section>
+            </body></html>
+        """.trimIndent()
+    }
+
+    fun englishSyllabusHtml(
+        baseUrl: String,
+        syllabusId: Long = SYLLABUS_OS_ID,
+        title: String = "Introduction to Data Communications",
+        descriptionText: String = "Objective: Learn core operating systems and data communications.",
+    ): String = """
+        <html dir="ltr" lang="en"><body>
+        <div class="syllabus_body preview">
+          <input type="hidden" id="syllabus_id" value="$syllabusId"/>
+          <input type="hidden" id="syllabus_name_he" value="מבוא לתקשורת נתונים"/>
+          <input type="hidden" id="syllabus_name_en" value="$title"/>
+          <input type="hidden" id="year" value="2027"/>
+          <div class="fix_on_scroll">
+            <div class="course-name">$title</div>
+            <div class="dropdown-menu">
+              <a class="dropdown-item" href="$baseUrl/local/syllabus_creator/syllabus_view.php?id=$syllabusId&amp;preview=1&amp;state=1">Hebrew</a>
+              <a class="dropdown-item" href="$baseUrl/local/syllabus_creator/syllabus_view.php?id=$syllabusId&amp;preview=1&amp;state=2">English</a>
+            </div>
+          </div>
+          <div class="main_blocks">
+            <div class="pin_blocks">
+              <div class="block-container" data-order="2" data-type="course_info">
+                <div class="title"><div class="text">Course Details</div></div>
+                <div class="course-details">
+                  <div class="course-detail course_number"><span class="course-detail-desc">Course number</span><span class="course-detail-item">0-237.1.3041</span></div>
+                  <div class="course-detail academic_year"><span class="course-detail-desc">Academic year</span><span class="course-detail-item">2027</span></div>
+                  <div class="course-detail semester"><span class="course-detail-desc">Semester</span><span class="course-detail-item">Fall</span></div>
+                  <div class="course-detail degree_level"><span class="course-detail-desc">Degree level</span><span class="course-detail-item">B.A/B.Sc</span></div>
+                  <div class="course-detail department"><span class="course-detail-desc">Department</span><span class="course-detail-item">Information System Engineering</span></div>
+                  <div class="course-detail passing_grade"><span class="course-detail-desc">Passing grade</span><span class="course-detail-item">56</span></div>
+                  <div class="course-detail practice_hours"><span class="course-detail-desc">Hours</span><span class="course-detail-item">4</span></div>
+                  <div class="course-detail credits"><span class="course-detail-desc">Credits</span><span class="course-detail-item">3.5</span></div>
+                  <div class="course-detail ects"><span class="course-detail-desc">ECTS</span><span class="course-detail-item">5.25</span></div>
+                  <div class="course-detail hidden"><span class="course-detail-desc">hidden</span><span class="course-detail-item">en</span></div>
+                </div>
+              </div>
+              <div class="block-container" data-order="1" data-type="course_staff">
+                <div class="title">
+                  <div class="text">Course Staff</div>
+                  <select class="filter_select">
+                    <option value="all_groups">All groups</option>
+                    <option value="1">Group 1</option>
+                    <option value="2">Group 2</option>
+                  </select>
+                </div>
+                <div class="course-staff">
+                  <div class="group-container" group="1" main_group="1">
+                    <div class="lecturer-warpper">
+                      <div class="more-data">
+                        <div class="reception_hours"><div class="col-text">Sunday 16:00-17:00</div></div>
+                        <div class="learning_mode"><div class="col-text"><div>Hybrid</div><div>18.10.2026-15.01.2027</div></div></div>
+                        <div class="learning_place"><div class="col-text"><div>[26] Kreitman Building</div><div>room 6</div></div></div>
+                        <div class="learning_time"><div class="col-text"><div>Sunday</div><div>13:00-16:00</div></div></div>
+                      </div>
+                      <div class="lecturer-info-data">
+                        <div class="lecturer-name"><div class="col-text">Prof. Y. OREN</div></div>
+                        <div class="lecturer-email"><div class="col-text">yos@bgu.ac.il</div></div>
+                        <div class="type"><div class="col-text">Lecture</div></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="group-container" group="2" main_group="2">
+                    <div class="lecturer-warpper">
+                      <div class="more-data">
+                        <div class="reception_hours"><div class="col-text"></div></div>
+                        <div class="learning_mode"><div class="col-text"><div>Classroom</div><div>18.10.2026-15.01.2027</div></div></div>
+                        <div class="learning_place"><div class="col-text"><div>[35] Deichmann</div><div>room 311</div></div></div>
+                        <div class="learning_time"><div class="col-text"><div>Wednesday</div><div>09:00-12:00</div></div></div>
+                      </div>
+                      <div class="lecturer-info-data">
+                        <div class="lecturer-name"><div class="col-text">MR. N. DOLEV</div></div>
+                        <div class="lecturer-email"><div class="col-text">nivdol@post.bgu.ac.il</div></div>
+                        <div class="type"><div class="col-text">Exercise</div></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="dynamic_blocks">
+              <div class="block-container" data-order="3" data-type="description">
+                <div class="title"><div class="text">Course Description</div></div>
+                <div class="plain-text-t">$descriptionText</div>
+              </div>
+              <div class="block-container" data-order="4" data-type="manner_sessment">
+                <div class="title"><div class="text">Evaluation Methods</div></div>
+                <input id="total_weight" type="hidden" value="100"/>
+                <div class="td_manner"><div class="grade_component_name">Written exam</div><div class="ms_weight">60%</div><div class="ms_comments"></div><div class="grade_component_term">At the end of the semester</div></div>
+                <div class="td_manner"><div class="grade_component_name">Homework</div><div class="ms_weight">25%</div><div class="ms_comments"></div><div class="grade_component_term">During the semester</div></div>
+                <div class="td_manner"><div class="grade_component_name">Quiz</div><div class="ms_weight">15%</div><div class="ms_comments">Midterm</div><div class="grade_component_term">During the semester</div></div>
+              </div>
+              <div class="block-container" data-order="5" data-type="study_subject">
+                <div class="title"><div class="text">Course Outline and Schedule</div></div>
+                <div class="border_title">
+                  <div class="col_date hidden"><div class="col_text">Date</div></div>
+                  <div class="col_subject"><div class="col_text">Subject</div></div>
+                  <div class="col_model hidden"><div class="col_text">Lesson Format</div></div>
+                  <div class="col_bib hidden"><div class="col_text">Bibliography</div></div>
+                  <div class="col_other hidden"><div class="col_text">Custom Column</div></div>
+                </div>
+                <div class="border_rows">
+                  <div class="p-study-row"><div class="num_row">1.</div><div class="sub-t">Internet structure and packet switching</div></div>
+                  <div class="p-study-row"><div class="num_row">2.</div><div class="sub-t">Transport layer and TCP congestion control</div></div>
+                </div>
+              </div>
+              <div class="block-container" data-order="6" data-type="bibliography">
+                <div class="title"><div class="text">Bibliography</div></div>
+                <div class="bibliography-item" is_title="false"><div class="bb_text">Kurose J. (2005). Computer networking.</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        </body></html>
+    """.trimIndent()
+
+    fun hebrewSyllabusHtml(
+        baseUrl: String,
+        syllabusId: Long = SYLLABUS_OS_ID,
+        title: String = "מבוא לתקשורת נתונים",
+    ): String = """
+        <html dir="rtl" lang="he"><body>
+        <div class="syllabus_body preview">
+          <input type="hidden" id="syllabus_id" value="$syllabusId"/>
+          <input type="hidden" id="syllabus_name_he" value="$title"/>
+          <input type="hidden" id="syllabus_name_en" value="Introduction to Data Communications"/>
+          <input type="hidden" id="year" value="2027"/>
+          <div class="fix_on_scroll">
+            <div class="course-name">$title</div>
+            <div class="dropdown-menu">
+              <a class="dropdown-item" href="$baseUrl/local/syllabus_creator/syllabus_view.php?id=$syllabusId&amp;preview=1&amp;state=1">עברית</a>
+              <a class="dropdown-item" href="$baseUrl/local/syllabus_creator/syllabus_view.php?id=$syllabusId&amp;preview=1&amp;state=2">אנגלית</a>
+            </div>
+          </div>
+          <div class="main_blocks">
+            <div class="pin_blocks">
+              <div class="block-container" data-order="2" data-type="course_info">
+                <div class="title"><div class="text">פרטי הקורס</div></div>
+                <div class="course-details">
+                  <div class="course-detail course_number"><span class="course-detail-desc">מספר הקורס</span><span class="course-detail-item">0-237.1.3041</span></div>
+                  <div class="course-detail academic_year"><span class="course-detail-desc">שנה אקדמית</span><span class="course-detail-item">תשפ"ז</span></div>
+                  <div class="course-detail foreign_year"><span class="course-detail-desc">שנה לועזית</span><span class="course-detail-item">2027</span></div>
+                  <div class="course-detail semester"><span class="course-detail-desc">סמסטר</span><span class="course-detail-item">א</span></div>
+                  <div class="course-detail credits"><span class="course-detail-desc">נקודות זכות</span><span class="course-detail-item">3.5</span></div>
+                  <div class="course-detail hidden"><span class="course-detail-desc">מוסתר</span><span class="course-detail-item">he</span></div>
+                </div>
+              </div>
+              <div class="block-container" data-order="1" data-type="course_staff">
+                <div class="title"><div class="text">צוות הקורס</div></div>
+                <div class="course-staff">
+                  <div class="group-container" group="1" main_group="1">
+                    <div class="lecturer-warpper">
+                      <div class="more-data">
+                        <div class="reception_hours"><div class="col-text">בזום בקביעה מראש</div></div>
+                        <div class="learning_time"><div class="col-text"><div>יום ראשון</div><div>13:00-16:00</div></div></div>
+                      </div>
+                      <div class="lecturer-info-data">
+                        <div class="lecturer-name"><div class="col-text">פרופ׳ י. אורן</div></div>
+                        <div class="lecturer-email"><div class="col-text">yos@bgu.ac.il</div></div>
+                        <div class="type"><div class="col-text">שעור</div></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="dynamic_blocks">
+              <div class="block-container" data-order="3" data-type="free_text">
+                <div class="title"><div class="text">קורסי קדם</div></div>
+                <div class="editfree_text_wrapper"><div class="plain-text-t">202-12031: תכנות מערכות<br/>372-1-2102: תכנות מתקדם</div></div>
+              </div>
+              <div class="block-container" data-order="4" data-type="manner_sessment">
+                <div class="title"><div class="text">אופן הערכה</div></div>
+                <input id="total_weight" type="hidden" value="100"/>
+                <div class="td_manner"><div class="grade_component_name">בחינה בכתב</div><div class="ms_weight">70%</div><div class="ms_comments">חובת מעבר</div><div class="grade_component_term">סוף הסמסטר</div></div>
+                <div class="td_manner"><div class="grade_component_name">תרגילי בית</div><div class="ms_weight">30%</div><div class="ms_comments"></div><div class="grade_component_term">במהלך הסמסטר</div></div>
+                <div class="td_manner"><div class="grade_component_name">בונוס</div><div class="ms_weight">ללא</div><div class="ms_comments">עד 5 נקודות בונוס</div><div class="grade_component_term"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        </body></html>
+    """.trimIndent()
+
+    fun hebrewUnavailablePlaceholderHtml(
+        baseUrl: String,
+        syllabusId: Long = SYLLABUS_SINGLE_LANG_ID,
+    ): String = """
+        <html dir="rtl" lang="he"><body>
+        <div class="syllabus_body preview">
+          <input type="hidden" id="syllabus_id" value="$syllabusId"/>
+          <input type="hidden" id="syllabus_name_he" value="כותבים אהבה"/>
+          <input type="hidden" id="syllabus_name_en" value="Writing Love in Renaissance England"/>
+          <div class="fix_on_scroll">
+            <div class="dropdown-menu">
+              <a class="dropdown-item" href="$baseUrl/local/syllabus_creator/syllabus_view.php?id=$syllabusId&amp;preview=1&amp;state=1">עברית</a>
+              <a class="dropdown-item" href="$baseUrl/local/syllabus_creator/syllabus_view.php?id=$syllabusId&amp;preview=1&amp;state=2">אנגלית</a>
+            </div>
+          </div>
+          <div class="main_blocks">הסילבוס אינו זמין בעברית. ניתן לצפות בו באנגלית</div>
+        </div>
+        </body></html>
+    """.trimIndent()
+
     private fun escapeJson(value: String): String =
         value.replace("\\", "\\\\").replace("\"", "\\\"")
 }

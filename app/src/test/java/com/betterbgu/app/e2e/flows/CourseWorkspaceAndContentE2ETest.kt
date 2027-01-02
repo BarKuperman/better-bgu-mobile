@@ -2,12 +2,15 @@ package com.betterbgu.app.e2e.flows
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.betterbgu.app.e2e.fixtures.BguFixtures
 import com.betterbgu.app.e2e.harness.E2EAppRule
@@ -203,5 +206,124 @@ class CourseWorkspaceAndContentE2ETest {
         composeRule.waitUntilText("Question about Lab 1", substring = true).performClick()
         composeRule.waitUntilText("Yes, please guard shared state with a mutex.", substring = true)
             .assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
+    fun phoneCourseHub_syllabusTabLoadsFiltersSwitchesLanguageAndUpdatesOnlyOnManualRefresh() {
+        e2e.seedAuthenticatedSession()
+        composeRule.setContent { e2e.AppRoot(widthClass = AppWidthClass.COMPACT) }
+
+        // Open Operating Systems course -> scroll to bottom Syllabus tile and open it
+        composeRule.waitUntilText("מערכות הפעלה", substring = true).performClick()
+        composeRule.waitUntilText("Syllabus").performScrollTo().performClick()
+
+        // Verifies structured English content + Updated timestamp + manual refresh indicator
+        composeRule.waitUntilText("Introduction to Data Communications", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("Updated ", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("Manual refresh").assertIsDisplayed()
+        composeRule.waitUntilText("Prof. Y. OREN", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.waitUntilText("MR. N. DOLEV", substring = true).performScrollTo().assertIsDisplayed()
+
+        // Filter staff to Group 2 -> Group 1 lecturer is hidden, Group 2 stays visible
+        composeRule.waitUntilText("Group 2").performScrollTo().performClick()
+        composeRule.waitUntilText("MR. N. DOLEV", substring = true).assertIsDisplayed()
+        assertFalse(
+            composeRule.onAllNodes(hasText("Prof. Y. OREN", substring = true)).fetchSemanticsNodes().isNotEmpty(),
+        )
+
+        // Switch language to Hebrew -> scroll hero back into view, tap עברית, verify free_text & bonus
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        composeRule.waitUntilText("עברית").performClick()
+        composeRule.waitUntilText("מבוא לתקשורת נתונים", substring = true).assertIsDisplayed()
+        composeRule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText("קורסי קדם", substring = true))
+        composeRule.waitUntilText("קורסי קדם", substring = true).assertIsDisplayed()
+        composeRule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText("בונוס", substring = true))
+        composeRule.waitUntilText("בונוס", substring = true).assertIsDisplayed()
+
+        // Back to CourseHub shows cached subtitle, and re-opening Syllabus triggers ZERO extra network calls
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntilText("3.5 credits", substring = true).performScrollTo().assertIsDisplayed()
+
+        val syllabusCallsBeforeReopen = e2e.moodleServer.recordedCalls.count {
+            it.path.contains("syllabus_view.php") || it.path.contains("/course/view.php")
+        }
+        composeRule.onNodeWithText("Syllabus").performScrollTo().performClick()
+        composeRule.waitUntilText("מבוא לתקשורת נתונים", substring = true).assertIsDisplayed()
+        val syllabusCallsAfterReopen = e2e.moodleServer.recordedCalls.count {
+            it.path.contains("syllabus_view.php") || it.path.contains("/course/view.php")
+        }
+        org.junit.Assert.assertEquals(
+            "Re-opening a cached syllabus must NOT trigger automatic refresh",
+            syllabusCallsBeforeReopen,
+            syllabusCallsAfterReopen,
+        )
+
+        // Manual refresh via TopAppBar button fetches fresh server data
+        e2e.moodleServer.syllabusHtmlOverride["${BguFixtures.SYLLABUS_OS_ID}:1"] =
+            BguFixtures.hebrewSyllabusHtml(
+                baseUrl = e2e.moodleServer.baseUrl,
+                title = "מבוא לתקשורת נתונים - מעודכן",
+            )
+        composeRule.onNodeWithContentDescription("Refresh syllabus").performClick()
+        composeRule.waitUntilText("מבוא לתקשורת נתונים - מעודכן", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
+    fun syllabusTab_showsNotPublishedStateAndParseErrorStateWithoutLosingCache() {
+        e2e.seedAuthenticatedSession()
+        composeRule.setContent { e2e.AppRoot(widthClass = AppWidthClass.COMPACT) }
+
+        // 1. Course without syllabus (Algorithms) -> wait for initial load, switch to All, open Algorithms
+        composeRule.waitUntilText("מערכות הפעלה", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("All").performClick()
+        composeRule.waitUntilText("Algorithms & Data Structures", substring = true).performClick()
+        composeRule.waitUntilText("Syllabus").performScrollTo().performClick()
+        composeRule.waitUntilText("No syllabus published").assertIsDisplayed()
+        composeRule.waitUntilText("Last checked", substring = true).assertIsDisplayed()
+
+        // Navigate back to Courses -> Starred -> open OS with malformed syllabus HTML -> shows parse error state
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntilText("Not published", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntilText("Starred").performClick()
+
+        e2e.moodleServer.syllabusHtmlOverride["${BguFixtures.SYLLABUS_OS_ID}:2"] =
+            "<html><body><div>Unparseable syllabus markup</div></body></html>"
+        composeRule.waitUntilText("מערכות הפעלה", substring = true).performClick()
+        composeRule.waitUntilText("Syllabus").performScrollTo().performClick()
+        composeRule.waitUntilText("Couldn't read this course's syllabus format", substring = true).assertIsDisplayed()
+
+        // Recover via Retry once server serves valid syllabus, then verify parse error on manual refresh preserves cache
+        e2e.moodleServer.syllabusHtmlOverride.clear()
+        composeRule.onNodeWithText("Retry").performClick()
+        composeRule.waitUntilText("Introduction to Data Communications", substring = true).assertIsDisplayed()
+
+        e2e.moodleServer.syllabusHtmlOverride["${BguFixtures.SYLLABUS_OS_ID}:2"] =
+            "<html><body><div>Corrupted refresh payload</div></body></html>"
+        composeRule.onNodeWithContentDescription("Refresh syllabus").performClick()
+        composeRule.waitUntilText("Couldn't read this course's syllabus format", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("Introduction to Data Communications", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun tabletWorkspace_switchesToSyllabusFromStationarySidebar() {
+        e2e.seedAuthenticatedSession()
+        composeRule.setContent {
+            e2e.AppRoot(
+                widthClass = AppWidthClass.EXPANDED,
+                widthDp = 1280,
+                heightDp = 800,
+            )
+        }
+
+        composeRule.waitUntilText("מערכות הפעלה", substring = true).performClick()
+        composeRule.waitUntilNodeExists(hasText("Syllabus") and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitUntilText("Introduction to Data Communications", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("Updated ", substring = true).assertIsDisplayed()
     }
 }

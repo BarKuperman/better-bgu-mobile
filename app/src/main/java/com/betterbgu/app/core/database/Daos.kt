@@ -1069,6 +1069,27 @@ interface WhatIfDao {
     suspend fun clearCustomCourses()
 }
 
+@Dao
+interface CourseSyllabusDao {
+    @Query("SELECT * FROM course_syllabi WHERE courseId = :courseId LIMIT 1")
+    fun observeByCourse(courseId: Long): Flow<CourseSyllabusEntity?>
+
+    @Query("SELECT * FROM course_syllabi WHERE courseId = :courseId LIMIT 1")
+    suspend fun getByCourseOnce(courseId: Long): CourseSyllabusEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: CourseSyllabusEntity)
+
+    @Query("UPDATE course_syllabi SET activeLanguageState = :languageState WHERE courseId = :courseId")
+    suspend fun updateActiveLanguageState(courseId: Long, languageState: Int)
+
+    @Query("DELETE FROM course_syllabi WHERE courseId = :courseId")
+    suspend fun deleteForCourse(courseId: Long)
+
+    @Query("DELETE FROM course_syllabi")
+    suspend fun clearAll()
+}
+
 
 
 

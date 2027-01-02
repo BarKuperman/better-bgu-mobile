@@ -55,6 +55,14 @@ class FakeMoodleServer {
     @Volatile
     var expireNextAuthenticatedRequest: Boolean = false
 
+    val syllabusLinkOverrideByCourseId = ConcurrentHashMap<Long, String>()
+    val coursesWithoutSyllabus = ConcurrentHashMap.newKeySet<Long>().apply {
+        add(BguFixtures.COURSE_ALGO_ID)
+    }
+    val malformedCourseViewIds = ConcurrentHashMap.newKeySet<Long>()
+    val syllabusHtmlOverride = ConcurrentHashMap<String, String>()
+    val syllabus404Ids = ConcurrentHashMap.newKeySet<Long>()
+
     private val akamai403Remaining = AtomicInteger(0)
     private val rest500Functions = ConcurrentHashMap.newKeySet<String>()
     private val sessionToUser = ConcurrentHashMap<String, String>()
@@ -162,23 +170,57 @@ class FakeMoodleServer {
                     path.startsWith("/moodle/local/bguvideos/viewvideo.php") -> handleViewVideo(cookieHeader)
                 path.startsWith("/moodle/mod/forum/view.php") -> handleForumHtmlFallback(cookieHeader)
                 path.startsWith("/moodle/mod/zoom/") -> MockResponse().setBody(BguFixtures.zoomHtmlFallback(baseUrl))
-                path.startsWith("/moodle/course/view.php") -> MockResponse()
-                    .setResponseCode(200)
-                    .addHeader("Content-Type", "text/html; charset=utf-8")
-                    .setBody(
-                        """
-                        <html><body>
-                          <ul>
-                            <li class="activity forum modtype_forum">
-                              <a href="$baseUrl/mod/forum/view.php?id=${BguFixtures.FORUM_NEWS_CMID}">הודעות</a>
-                            </li>
-                          </ul>
-                        </body></html>
-                        """.trimIndent(),
-                    )
+                path.startsWith("/moodle/local/syllabus_creator/syllabus_view.php") ->
+                    handleSyllabusView(path, cookieHeader)
+                path.startsWith("/moodle/course/view.php") -> handleCourseView(path, cookieHeader)
                 else -> MockResponse().setResponseCode(404).setBody("Not found: $path")
             }
         }
+    }
+
+    private fun handleCourseView(path: String, cookieHeader: String?): MockResponse {
+        val courseId = Regex("[?&]id=(\\d+)").find(path)?.groupValues?.get(1)?.toLongOrNull() ?: BguFixtures.COURSE_OS_ID
+        if (courseId in malformedCourseViewIds) {
+            return MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/html; charset=utf-8")
+                .setBody("<html><body><div>Unexpected broken page without Moodle course wrapper</div></body></html>")
+        }
+        val syllabusHref = when {
+            courseId in coursesWithoutSyllabus -> null
+            syllabusLinkOverrideByCourseId.containsKey(courseId) -> syllabusLinkOverrideByCourseId[courseId]
+            else -> "$baseUrl/local/syllabus_creator/syllabus_view.php?id=${BguFixtures.SYLLABUS_OS_ID}&amp;preview=1&amp;state=2"
+        }
+        return MockResponse()
+            .setResponseCode(200)
+            .addHeader("Content-Type", "text/html; charset=utf-8")
+            .setBody(BguFixtures.courseViewHtml(baseUrl = baseUrl, syllabusHref = syllabusHref))
+    }
+
+    private fun handleSyllabusView(path: String, cookieHeader: String?): MockResponse {
+        if (resolveAuthenticatedUser(cookieHeader) == null) {
+            return MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "/moodle/login/index.php")
+        }
+        val syllabusId = Regex("[?&]id=(\\d+)").find(path)?.groupValues?.get(1)?.toLongOrNull() ?: BguFixtures.SYLLABUS_OS_ID
+        val state = Regex("[?&]state=(\\d+)").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        if (syllabusId in syllabus404Ids) {
+            return MockResponse().setResponseCode(404).setBody("Not found")
+        }
+        val override = syllabusHtmlOverride["$syllabusId:$state"] ?: syllabusHtmlOverride["$syllabusId"]
+        val html = override ?: when {
+            syllabusId == BguFixtures.SYLLABUS_SINGLE_LANG_ID && state == 1 ->
+                BguFixtures.hebrewUnavailablePlaceholderHtml(baseUrl, syllabusId)
+            syllabusId == BguFixtures.SYLLABUS_SINGLE_LANG_ID && state == 2 ->
+                BguFixtures.englishSyllabusHtml(baseUrl, syllabusId, title = "Writing Love in Renaissance England")
+            state == 1 -> BguFixtures.hebrewSyllabusHtml(baseUrl, syllabusId)
+            else -> BguFixtures.englishSyllabusHtml(baseUrl, syllabusId)
+        }
+        return MockResponse()
+            .setResponseCode(200)
+            .addHeader("Content-Type", "text/html; charset=utf-8")
+            .setBody(html)
     }
 
     private fun handleLoginGet(): MockResponse {

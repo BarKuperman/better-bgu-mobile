@@ -10,6 +10,7 @@ import com.betterbgu.app.core.database.AppDatabase
 import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.Bgu4uGradeDistributionEntity
 import com.betterbgu.app.core.database.Bgu4uTranscriptSummaryEntity
+import com.betterbgu.app.core.database.CourseSyllabusEntity
 import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.database.MobittiExamEntity
 import com.betterbgu.app.core.database.MobittiMessageEntity
@@ -107,6 +108,7 @@ class AppDatabaseMigrationE2ETest {
                 AppDatabase.MIGRATION_12_13,
                 AppDatabase.MIGRATION_13_14,
                 AppDatabase.MIGRATION_14_15,
+                AppDatabase.MIGRATION_15_16,
             )
             .allowMainThreadQueries()
             .build()
@@ -294,6 +296,29 @@ class AppDatabaseMigrationE2ETest {
                 )
                 assertEquals(1, roomDb.whatIfDao().getAllOverridesOnce().size)
                 assertEquals(1, roomDb.whatIfDao().getAllCustomCoursesOnce().size)
+
+                // Verify v16 course_syllabi table
+                roomDb.courseSyllabusDao().upsert(
+                    CourseSyllabusEntity(
+                        courseId = 68800L,
+                        syllabusId = 1354L,
+                        syllabusUrl = "https://moodle.bgu.ac.il/moodle/local/syllabus_creator/syllabus_view.php?id=1354&preview=1&state=2",
+                        status = "AVAILABLE",
+                        activeLanguageState = 2,
+                        availableLanguagesJson = "[]",
+                        hebrewPayloadJson = null,
+                        englishPayloadJson = "{\"title\":\"Operating Systems\"}",
+                        creditsText = "3.5",
+                        sectionsCount = 8,
+                        lastSyncedAt = 1763200000000L,
+                    ),
+                )
+                val migratedSyllabus = roomDb.courseSyllabusDao().getByCourseOnce(68800L)
+                assertNotNull(migratedSyllabus)
+                assertEquals(1354L, migratedSyllabus?.syllabusId)
+                assertEquals("3.5", migratedSyllabus?.creditsText)
+                roomDb.courseSyllabusDao().updateActiveLanguageState(68800L, 1)
+                assertEquals(1, roomDb.courseSyllabusDao().getByCourseOnce(68800L)?.activeLanguageState)
             }
         } finally {
             roomDb.close()
