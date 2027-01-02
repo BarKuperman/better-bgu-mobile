@@ -14,6 +14,7 @@ import com.betterbgu.app.core.database.CourseGradeSummaryEntity
 import com.betterbgu.app.core.database.CoursePageModuleEntity
 import com.betterbgu.app.core.database.CoursePageSectionEntity
 import com.betterbgu.app.core.database.CourseSectionSyncEntity
+import com.betterbgu.app.core.database.CourseSyllabusEntity
 import com.betterbgu.app.core.database.ForumDiscussionEntity
 import com.betterbgu.app.core.database.ForumNotifyMode
 import com.betterbgu.app.core.database.LectureEntity
@@ -40,7 +41,13 @@ import com.betterbgu.app.core.network.ParsedForumInfo
 import com.betterbgu.app.core.network.ParsedLecture
 import com.betterbgu.app.core.network.ParsedQuiz
 import com.betterbgu.app.core.network.ParsedQuizStatus
+import com.betterbgu.app.core.network.ParsedCourseSyllabus
 import com.betterbgu.app.core.network.ResolvedVideoSources
+import com.betterbgu.app.core.network.SyllabusLanguageOption
+import com.betterbgu.app.core.network.SyllabusLanguageState
+import com.betterbgu.app.core.network.SyllabusParseException
+import com.betterbgu.app.core.network.SyllabusStatus
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -209,8 +216,166 @@ class MoodleRepository(
     private val coursePageDao = database.coursePageDao()
     private val quizDao = database.quizDao()
     private val zoomMeetingDao = database.zoomMeetingDao()
+    private val courseSyllabusDao = database.courseSyllabusDao()
     private val json = Json { ignoreUnknownKeys = true }
     private val courseSnapshotCache = ConcurrentHashMap<Long, CourseEntity>()
+
+    fun observeCourseSyllabus(courseId: Long): Flow<CourseSyllabusEntity?> =
+        courseSyllabusDao.observeByCourse(courseId)
+
+    fun parseCachedSyllabusPayload(rawJson: String?): ParsedCourseSyllabus? {
+        if (rawJson.isNullOrBlank()) return null
+        return runCatchingCancellable { json.decodeFromString<ParsedCourseSyllabus>(rawJson) }.getOrNull()
+    }
+
+    fun parseCachedSyllabusLanguages(rawJson: String?): List<SyllabusLanguageOption> {
+        if (rawJson.isNullOrBlank()) return emptyList()
+        return runCatchingCancellable { json.decodeFromString<List<SyllabusLanguageOption>>(rawJson) }
+            .getOrDefault(emptyList())
+    }
+
+    suspend fun selectCachedSyllabusLanguage(courseId: Long, languageState: Int): Boolean {
+        val existing = courseSyllabusDao.getByCourseOnce(courseId) ?: return false
+        if (existing.status != SyllabusStatus.AVAILABLE) return false
+        val cachedRaw = when (languageState) {
+            SyllabusLanguageState.HEBREW -> existing.hebrewPayloadJson
+            SyllabusLanguageState.ENGLISH -> existing.englishPayloadJson
+            else -> null
+        }
+        val decoded = parseCachedSyllabusPayload(cachedRaw) ?: return false
+        if (decoded.languageState != languageState) return false
+        if (existing.activeLanguageState != languageState) {
+            courseSyllabusDao.updateActiveLanguageState(courseId, languageState)
+        }
+        return true
+    }
+
+    /**
+     * Fetches and persists the course syllabus from BGU's `local_syllabus_creator` plugin.
+     * - Manual refresh (`forceRediscoverLink = true`) re-checks `/course/view.php` and refreshes the active language.
+     * - Automatic single-language fallback: if the default language returns Moodle's "not available in this language"
+     *   placeholder while an alternate language is listed, automatically fetches the alternate once.
+     * - Never overwrites existing cached data on network, WAF, or [SyllabusParseException] failures.
+     */
+    suspend fun refreshCourseSyllabus(
+        courseId: Long,
+        preferredLanguageState: Int? = null,
+        forceRediscoverLink: Boolean = false,
+    ): Result<SyllabusRefreshOutcome> = runCatchingCancellable {
+        val now = System.currentTimeMillis()
+        val existing = courseSyllabusDao.getByCourseOnce(courseId)
+
+        val discoveredUrl: String? = if (forceRediscoverLink || existing?.syllabusUrl.isNullOrBlank()) {
+            val link = apiClient.fetchCourseSyllabusLink(courseId)
+            if (link == null) {
+                val unavailable = CourseSyllabusEntity(
+                    courseId = courseId,
+                    syllabusId = null,
+                    syllabusUrl = null,
+                    status = SyllabusStatus.NOT_AVAILABLE,
+                    activeLanguageState = SyllabusLanguageState.UNKNOWN,
+                    availableLanguagesJson = "[]",
+                    hebrewPayloadJson = null,
+                    englishPayloadJson = null,
+                    creditsText = "",
+                    sectionsCount = 0,
+                    lastSyncedAt = now,
+                )
+                courseSyllabusDao.upsert(unavailable)
+                recordSectionSynced(courseId, "syllabus", now)
+                return@runCatchingCancellable SyllabusRefreshOutcome(entity = unavailable)
+            }
+            link.url
+        } else {
+            existing?.syllabusUrl
+        }
+
+        val cachedLanguages = parseCachedSyllabusLanguages(existing?.availableLanguagesJson)
+        val targetUrl = resolveSyllabusFetchUrl(
+            baseSyllabusUrl = discoveredUrl.orEmpty(),
+            preferredLanguageState = preferredLanguageState,
+            availableLanguages = if (forceRediscoverLink) emptyList() else cachedLanguages,
+        )
+
+        var parsed = apiClient.fetchCourseSyllabusPage(courseId = courseId, syllabusUrl = targetUrl)
+
+        // Handle single-language syllabi (e.g. English-only course returning Hebrew unavailable placeholder)
+        if (parsed.blocks.isEmpty() && !parsed.languageUnavailableMessage.isNullOrBlank()) {
+            if (preferredLanguageState != null &&
+                existing != null &&
+                existing.status == SyllabusStatus.AVAILABLE &&
+                !forceRediscoverLink
+            ) {
+                // User explicitly tapped the other language, which isn't populated on Moodle — keep current view
+                return@runCatchingCancellable SyllabusRefreshOutcome(
+                    entity = existing,
+                    fallbackNotice = parsed.languageUnavailableMessage,
+                )
+            }
+
+            val alternate = parsed.availableLanguages.firstOrNull { it.state != parsed.languageState }
+                ?: throw SyllabusParseException(
+                    "Syllabus language unavailable and no alternate language found",
+                    "no_alternate_language",
+                )
+            val altParsed = apiClient.fetchCourseSyllabusPage(courseId = courseId, syllabusUrl = alternate.url)
+            if (altParsed.blocks.isEmpty()) {
+                throw SyllabusParseException(
+                    "Neither syllabus language contains readable sections",
+                    "both_languages_empty",
+                )
+            }
+            parsed = altParsed
+        }
+
+        val serializedPayload = json.encodeToString(parsed)
+        val keepOtherLanguageCache = !forceRediscoverLink &&
+            existing != null &&
+            existing.status == SyllabusStatus.AVAILABLE &&
+            existing.syllabusId == parsed.syllabusId
+
+        val hebrewJson = when (parsed.languageState) {
+            SyllabusLanguageState.HEBREW -> serializedPayload
+            else -> if (keepOtherLanguageCache) existing?.hebrewPayloadJson else null
+        }
+        val englishJson = when (parsed.languageState) {
+            SyllabusLanguageState.ENGLISH -> serializedPayload
+            else -> if (keepOtherLanguageCache) existing?.englishPayloadJson else null
+        }
+
+        val entity = CourseSyllabusEntity(
+            courseId = courseId,
+            syllabusId = parsed.syllabusId,
+            syllabusUrl = parsed.pageUrl.ifBlank { discoveredUrl },
+            status = SyllabusStatus.AVAILABLE,
+            activeLanguageState = parsed.languageState,
+            availableLanguagesJson = json.encodeToString(parsed.availableLanguages),
+            hebrewPayloadJson = hebrewJson,
+            englishPayloadJson = englishJson,
+            creditsText = parsed.credits,
+            sectionsCount = parsed.blocks.size,
+            lastSyncedAt = now,
+        )
+        courseSyllabusDao.upsert(entity)
+        recordSectionSynced(courseId, "syllabus", now)
+        SyllabusRefreshOutcome(entity = entity)
+    }
+
+    private fun resolveSyllabusFetchUrl(
+        baseSyllabusUrl: String,
+        preferredLanguageState: Int?,
+        availableLanguages: List<SyllabusLanguageOption>,
+    ): String {
+        if (preferredLanguageState == null || preferredLanguageState == SyllabusLanguageState.UNKNOWN) {
+            return baseSyllabusUrl
+        }
+        availableLanguages.firstOrNull { it.state == preferredLanguageState }?.url?.let { return it }
+        val httpUrl = baseSyllabusUrl.toHttpUrlOrNull() ?: return baseSyllabusUrl
+        return httpUrl.newBuilder()
+            .setQueryParameter("state", preferredLanguageState.toString())
+            .build()
+            .toString()
+    }
 
     fun observeZoomMeetings(courseId: Long): Flow<List<ZoomMeetingEntity>> =
         zoomMeetingDao.observeByCourse(courseId)
@@ -2228,6 +2393,7 @@ class MoodleRepository(
             database.mobittiDao().clearMessages()
             database.whatIfDao().clearOverrides()
             database.whatIfDao().clearCustomCourses()
+            courseSyllabusDao.clearAll()
         }
     }
 
@@ -2235,6 +2401,11 @@ class MoodleRepository(
         const val FORUM_PAGE_SIZE = 25
     }
 }
+
+data class SyllabusRefreshOutcome(
+    val entity: CourseSyllabusEntity,
+    val fallbackNotice: String? = null,
+)
 
 data class DeadlineBatchSummary(val itemCount: Int, val skippedCourses: Int)
 

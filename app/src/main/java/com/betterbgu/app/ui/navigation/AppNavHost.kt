@@ -1491,6 +1491,15 @@ private fun AuthenticatedGraph(
                             ),
                         )
                     },
+                    syllabusViewModelProvider = {
+                        viewModel(
+                            key = "course_syllabus_$courseId",
+                            factory = com.betterbgu.app.feature.syllabus.CourseSyllabusViewModel.Factory(
+                                courseId = courseId,
+                                repository = appContainer.repository,
+                            ),
+                        )
+                    },
                     onNavigateBack = handleCourseSectionBack,
                     onOpenCourseHub = openCourseHub,
                     onOpenCourseDetails = {

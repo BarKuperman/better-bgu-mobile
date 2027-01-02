@@ -6,6 +6,7 @@ import com.betterbgu.app.core.network.AuthenticationException
 import com.betterbgu.app.core.network.IncompleteDeadlineResponse
 import com.betterbgu.app.core.network.LogRedactor
 import com.betterbgu.app.core.network.MoodleRestException
+import com.betterbgu.app.core.network.SyllabusParseException
 import com.betterbgu.app.core.network.bgu4u.Bgu4uAuthException
 import com.betterbgu.app.core.network.gezer.GezerAuthException
 import com.betterbgu.app.core.network.mobitti.MobittiAuthException
@@ -69,6 +70,15 @@ object AppErrorMapper {
         val chain = collectCauseChain(throwable)
 
         // 1. Domain-specific structured exceptions first
+        chain.firstNotNullOfOrNull { it as? SyllabusParseException }?.let {
+            return AppError(
+                kind = AppErrorKind.SERVER_ERROR,
+                message = "Couldn't read this course's syllabus format. You can retry or open it in Moodle.",
+                tone = AppErrorTone.ERROR,
+                isRetryable = true,
+            )
+        }
+
         chain.firstNotNullOfOrNull { it as? IncompleteDeadlineResponse }?.let {
             return AppError(
                 kind = AppErrorKind.INCOMPLETE_DATA,

@@ -1756,6 +1756,157 @@ class MoodleApiClient(
         }
     }
 
+    /**
+     * Discovers the BGU `local_syllabus_creator` link from `/course/view.php?id=<courseId>`.
+     * Returns `null` only when the response is a verified Moodle course page without a syllabus link.
+     * Throws [SyllabusParseException] on unexpected/unparseable course HTML and [MoodleRestException]
+     * on Akamai WAF / rate-limit responses.
+     */
+    suspend fun fetchCourseSyllabusLink(courseId: Long): ParsedSyllabusLink? {
+        val url = "$normalizedBaseUrl/course/view.php?id=$courseId"
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(url).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        if (MoodleMobileClient.isWafOrRateLimitResponse(response.code, html)) {
+                            val wafErr = MoodleRestException(
+                                endpoint = "course/view.php#syllabus",
+                                httpStatus = response.code,
+                                errorCode = "http_${response.code}",
+                                message = "Course syllabus lookup temporarily blocked by Moodle/Akamai rate limit (HTTP ${response.code}).",
+                                responseSnippet = html,
+                                isWafOrRateLimit = true,
+                            )
+                            errorSink?.record(
+                                endpoint = "course/view.php#syllabus",
+                                httpStatus = response.code,
+                                errorCode = wafErr.errorCode,
+                                errorMessage = wafErr.message,
+                                requestSummary = "courseId=$courseId",
+                                responseSnippet = html,
+                                usedFallback = false,
+                            )
+                            throw wafErr
+                        }
+                        val errMsg = "Failed to load course page for syllabus (HTTP ${response.code})"
+                        errorSink?.record(
+                            endpoint = "course/view.php#syllabus",
+                            httpStatus = response.code,
+                            errorCode = "http_${response.code}",
+                            errorMessage = errMsg,
+                            requestSummary = "courseId=$courseId",
+                            responseSnippet = html,
+                            usedFallback = false,
+                        )
+                        throw IOException(errMsg)
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    val parsed = try {
+                        MoodleSyllabusParsers.parseSyllabusLinkFromCourseHtml(html, normalizedBaseUrl)
+                    } catch (parseErr: SyllabusParseException) {
+                        errorSink?.record(
+                            endpoint = "course/view.php#syllabus",
+                            httpStatus = response.code,
+                            errorCode = parseErr.reasonCode,
+                            errorMessage = parseErr.message.orEmpty(),
+                            requestSummary = "courseId=$courseId",
+                            responseSnippet = html,
+                            usedFallback = false,
+                        )
+                        throw parseErr
+                    }
+                    AuthCallOutcome.Success(parsed)
+                }
+            }
+        }
+    }
+
+    /**
+     * Fetches and parses a BGU `local_syllabus_creator/syllabus_view.php` page.
+     * Strictly same-origin read-only `GET`; throws [SyllabusParseException] if the page cannot be parsed.
+     */
+    suspend fun fetchCourseSyllabusPage(
+        courseId: Long,
+        syllabusUrl: String,
+    ): ParsedCourseSyllabus {
+        if (!MoodleSyllabusParsers.isSameOrigin(syllabusUrl, normalizedBaseUrl)) {
+            throw SyllabusParseException("Syllabus URL origin mismatch", "untrusted_origin")
+        }
+        return authManager.executeAuthenticated {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder()
+                    .url(syllabusUrl)
+                    .header("Referer", "$normalizedBaseUrl/course/view.php?id=$courseId")
+                    .get()
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    val html = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        if (MoodleMobileClient.isWafOrRateLimitResponse(response.code, html)) {
+                            val wafErr = MoodleRestException(
+                                endpoint = "local/syllabus_creator/syllabus_view.php",
+                                httpStatus = response.code,
+                                errorCode = "http_${response.code}",
+                                message = "Course syllabus request temporarily blocked by Moodle/Akamai rate limit (HTTP ${response.code}).",
+                                responseSnippet = html,
+                                isWafOrRateLimit = true,
+                            )
+                            errorSink?.record(
+                                endpoint = "local/syllabus_creator/syllabus_view.php",
+                                httpStatus = response.code,
+                                errorCode = wafErr.errorCode,
+                                errorMessage = wafErr.message,
+                                requestSummary = "courseId=$courseId",
+                                responseSnippet = html,
+                                usedFallback = false,
+                            )
+                            throw wafErr
+                        }
+                        val errMsg = "Failed to load course syllabus (HTTP ${response.code})"
+                        errorSink?.record(
+                            endpoint = "local/syllabus_creator/syllabus_view.php",
+                            httpStatus = response.code,
+                            errorCode = "http_${response.code}",
+                            errorMessage = errMsg,
+                            requestSummary = "courseId=$courseId",
+                            responseSnippet = html,
+                            usedFallback = false,
+                        )
+                        throw IOException(errMsg)
+                    }
+                    if (MoodleParsers.isGuestOrLoginPage(finalUrl, html)) {
+                        return@use AuthCallOutcome.SessionExpired
+                    }
+                    val parsed = try {
+                        MoodleSyllabusParsers.parseSyllabusPageHtml(
+                            html = html,
+                            pageUrl = finalUrl,
+                            baseUrl = normalizedBaseUrl,
+                        )
+                    } catch (parseErr: SyllabusParseException) {
+                        errorSink?.record(
+                            endpoint = "local/syllabus_creator/syllabus_view.php",
+                            httpStatus = response.code,
+                            errorCode = parseErr.reasonCode,
+                            errorMessage = parseErr.message.orEmpty(),
+                            requestSummary = "courseId=$courseId",
+                            responseSnippet = html,
+                            usedFallback = false,
+                        )
+                        throw parseErr
+                    }
+                    AuthCallOutcome.Success(parsed)
+                }
+            }
+        }
+    }
+
     private fun deduplicatePreservingOrder(lectures: List<ParsedLecture>): List<ParsedLecture> {
         val seen = LinkedHashMap<Long, ParsedLecture>(lectures.size)
         for (lecture in lectures) {

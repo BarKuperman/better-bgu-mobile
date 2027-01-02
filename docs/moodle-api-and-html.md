@@ -461,7 +461,7 @@ Post/announcement HTML is converted to native Jetpack Compose blocks (no WebView
 
 ## 6. BGU-Custom Plugins (Non-Upstream)
 
-These endpoints are specific to Ben-Gurion University's Moodle installation (`block_mycourses`, `block_video`, `local_video_directory`) and do **not** exist in upstream `moodle/moodle`:
+These endpoints are specific to Ben-Gurion University's Moodle installation (`block_mycourses`, `block_video`, `local_video_directory`, `local_syllabus_creator`) and do **not** exist in upstream `moodle/moodle`:
 
 - **Course recordings list:** `GET /blocks/video/videoslist.php?courseid=<cid>&page=<p>`
   - Table rows in `table.generaltable tbody tr` with columns `c0..c5` (thumbnail/link/dual-stream icon `icondual`, title, group, duration, lecturer, date in `Asia/Jerusalem`).
@@ -472,6 +472,12 @@ These endpoints are specific to Ben-Gurion University's Moodle installation (`bl
   - Single-stream player: `video#my-player` (or first `<video>`), with CloudFront MP4 / HLS `.m3u8` `<source>` (and inline `<script>` regex fallback).
   - Subtitles: `<track>` elements pointing to authenticated `subs.php` WebVTT endpoints.
   - For streamed and offline WebVTT, the optional speaker filter runs locally before Media3 parses the track. It hides a prefix of one to four Hebrew or English words followed by a colon and whitespace when it starts at least two distinct cues. Later lines do not count. Original subtitle files and timing stay unchanged.
+- **Course Syllabus (`local_syllabus_creator`, read-only):**
+  - **Discovery:** `GET /course/view.php?id=<cid>` → same-origin `a[href*="local/syllabus_creator/syllabus_view.php"]` injected by `theme_bguacademi` inside `.page-context-header` (not exposed by `core_course_get_contents`). Missing links are recorded as `NOT_AVAILABLE` only when the HTML is positively identified as a valid Moodle course page; malformed/error pages throw `SyllabusParseException`.
+  - **Syllabus view:** `GET /local/syllabus_creator/syllabus_view.php?id=<syllabusId>&preview=1[&state=1|2]` (`state=1` Hebrew, `state=2` English; available languages parsed from `.fix_on_scroll .dropdown-menu a.dropdown-item`; rendered language detected via `.course-detail.hidden` / `<html lang dir>`).
+  - **Blocks:** Preserves `.pin_blocks` (`course_info`, `course_staff`) followed by `#dynamic_blocks` (`description`, `free_text`, `learn_outcome`, `manner_sessment` including non-numeric bonus weights like `ללא`, `requirements`, `study_subject` respecting `.hidden` columns & custom column titles, `bibliography` with `is_title="true"` headings and links, plus custom block fallback).
+  - **Single-language & error handling:** Automatically falls back once to the alternate dropdown language when Moodle returns a 0-block unavailable-language placeholder (e.g., `"הסילבוס אינו זמין בעברית..."`), and throws `SyllabusParseException` on missing `.syllabus_body` / `.main_blocks` or unparseable empty blocks without overwriting cached Room data.
+  - **Caching policy:** Cached per course (with separate Hebrew/English JSON slots) in Room `course_syllabi`; auto-loads once when never synced, then updates **only on manual refresh** (or switching to an uncached language).
 
 ---
 
@@ -488,6 +494,7 @@ These endpoints are specific to Ben-Gurion University's Moodle installation (`bl
 | Course Page outline & `mod_page` parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleCoursePageParsers.kt` | `MoodleCoursePageParsersTest.kt` |
 | Assignments & Grades REST + HTML parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleAssignmentsGradesParsers.kt` | `MoodleAssignmentsGradesParsersTest.kt` |
 | Quizzes read-only REST, HTML & question parsers | `app/src/main/java/com/betterbgu/app/core/network/MoodleQuizParsers.kt` | `MoodleQuizParsersTest.kt` |
+| BGU Course Syllabus (`local_syllabus_creator`) parser & rules | `app/src/main/java/com/betterbgu/app/core/network/MoodleSyllabusParsers.kt`, `SyllabusRules.kt` | `MoodleSyllabusParsersTest.kt`, `SyllabusRulesTest.kt` |
 | Local due-soon assignment & quiz reminder rules | `app/src/main/java/com/betterbgu/app/core/notifications/AssignmentReminderRules.kt` | `AssignmentReminderRulesTest.kt` |
 | Attachment & offline file downloaders | `AttachmentOpener.kt`, `CourseFileManager.kt` | `CourseFileSyncRulesTest.kt` |
 

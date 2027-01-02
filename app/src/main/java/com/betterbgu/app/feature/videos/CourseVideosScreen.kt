@@ -137,6 +137,7 @@ fun CourseVideosScreen(
     announcementsViewModelProvider: @Composable () -> com.betterbgu.app.feature.announcements.AnnouncementsViewModel,
     forumsViewModelProvider: @Composable () -> com.betterbgu.app.feature.forums.CourseForumsViewModel,
     zoomViewModelProvider: @Composable () -> com.betterbgu.app.feature.zoom.CourseZoomViewModel,
+    syllabusViewModelProvider: @Composable () -> com.betterbgu.app.feature.syllabus.CourseSyllabusViewModel,
     onNavigateBack: () -> Unit,
     onOpenCourseHub: () -> Unit,
     onOpenCourseDetails: () -> Unit,
@@ -246,6 +247,8 @@ fun CourseVideosScreen(
     val openInMoodleUrl = when (activeSection) {
         CourseSection.GRADES ->
             "${MoodleHttpClient.BASE_URL}/grade/report/user/index.php?id=$courseId"
+        CourseSection.SYLLABUS ->
+            hubState.syllabusUrl?.takeIf { it.isNotBlank() } ?: moodleCourseUrl
         else -> moodleCourseUrl
     }
 
@@ -1133,6 +1136,54 @@ fun CourseVideosScreen(
                                 onToggleShowPast = zoomVm::toggleShowPastMeetings,
                                 onShowSnackbar = zoomVm::showSnackbar,
                                 onDismissError = zoomVm::dismissError,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                            )
+                        }
+                    }
+
+                    CourseSection.SYLLABUS -> {
+                        val syllabusVm = syllabusViewModelProvider()
+                        val syllabusState by syllabusVm.uiState.collectAsStateWithLifecycle()
+                        val syllabusMoodleUrl = syllabusState.syllabusUrl?.takeIf { it.isNotBlank() }
+                            ?: moodleCourseUrl
+
+                        LaunchedEffect(courseId) {
+                            syllabusVm.loadIfNeverSynced()
+                        }
+                        AppSnackbarEffect(syllabusState.snackbarMessage, syllabusVm::consumeSnackbar, snackbarHostState)
+
+                        Scaffold(
+                            contentWindowInsets = com.betterbgu.app.ui.theme.appScaffoldContentWindowInsets(),
+                            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+                            topBar = {
+                                CourseSectionStandardTopBar(
+                                    section = CourseSection.SYLLABUS,
+                                    courseName = courseName,
+                                    useWorkspace = useWorkspace,
+                                    onNavigateBack = handleSectionBack,
+                                    onOpenSwitcher = { showSectionSwitcher = true },
+                                    onOpenInMoodle = { openInMoodleCustomTab(context, syllabusMoodleUrl) },
+                                    actions = {
+                                        IconButton(
+                                            onClick = syllabusVm::refresh,
+                                            enabled = !syllabusState.isRefreshing && !syllabusState.isSwitchingLanguage,
+                                        ) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh syllabus")
+                                        }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            com.betterbgu.app.feature.syllabus.CourseSyllabusContent(
+                                uiState = syllabusState,
+                                moodleFallbackUrl = moodleCourseUrl,
+                                onRefresh = syllabusVm::refresh,
+                                onSelectLanguage = syllabusVm::selectLanguage,
+                                onSelectStaffGroup = syllabusVm::selectStaffGroup,
+                                onShowSnackbar = syllabusVm::showSnackbar,
+                                onDismissError = syllabusVm::dismissError,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(innerPadding),

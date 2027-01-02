@@ -3,6 +3,7 @@ package com.betterbgu.app.feature.coursehub
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
@@ -25,7 +26,8 @@ enum class CourseSection(
     GRADES("grades", "Grades & Exams", Icons.Outlined.Grade),
     ANNOUNCEMENTS("announcements", "Announcements", Icons.Outlined.Campaign),
     FORUMS("forums", "Forums", Icons.Outlined.Forum),
-    ZOOM("zoom", "Zoom", Icons.Outlined.Videocam);
+    ZOOM("zoom", "Zoom", Icons.Outlined.Videocam),
+    SYLLABUS("syllabus", "Syllabus", Icons.AutoMirrored.Outlined.MenuBook);
 
     companion object {
         fun fromRouteKey(raw: String?): CourseSection {

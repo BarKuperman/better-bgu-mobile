@@ -742,6 +742,21 @@ data class WhatIfCustomCourseEntity(
     val updatedAt: Long,
 )
 
+@Entity(tableName = "course_syllabi")
+data class CourseSyllabusEntity(
+    @PrimaryKey val courseId: Long,
+    val syllabusId: Long?,
+    val syllabusUrl: String?,
+    val status: String,
+    val activeLanguageState: Int,
+    val availableLanguagesJson: String,
+    val hebrewPayloadJson: String?,
+    val englishPayloadJson: String?,
+    val creditsText: String,
+    val sectionsCount: Int,
+    val lastSyncedAt: Long,
+)
+
 
 
 

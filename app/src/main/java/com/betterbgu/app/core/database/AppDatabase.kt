@@ -36,8 +36,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MobittiMessageEntity::class,
         WhatIfCourseOverrideEntity::class,
         WhatIfCustomCourseEntity::class,
+        CourseSyllabusEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -61,6 +62,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bgu4uDao(): Bgu4uDao
     abstract fun mobittiDao(): MobittiDao
     abstract fun whatIfDao(): WhatIfDao
+    abstract fun courseSyllabusDao(): CourseSyllabusDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -712,6 +714,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_syllabi` (
+                        `courseId` INTEGER NOT NULL,
+                        `syllabusId` INTEGER,
+                        `syllabusUrl` TEXT,
+                        `status` TEXT NOT NULL,
+                        `activeLanguageState` INTEGER NOT NULL,
+                        `availableLanguagesJson` TEXT NOT NULL,
+                        `hebrewPayloadJson` TEXT,
+                        `englishPayloadJson` TEXT,
+                        `creditsText` TEXT NOT NULL,
+                        `sectionsCount` INTEGER NOT NULL,
+                        `lastSyncedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`courseId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -733,6 +758,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_12_13,
                     MIGRATION_13_14,
                     MIGRATION_14_15,
+                    MIGRATION_15_16,
                 )
                 .build()
         }

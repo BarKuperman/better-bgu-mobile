@@ -7,6 +7,7 @@ import com.betterbgu.app.core.bgu4u.Bgu4uRepository
 import com.betterbgu.app.core.database.AssignmentEntity
 import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.CourseSyllabusEntity
 import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.database.MobittiExamEntity
 import com.betterbgu.app.core.database.QuizEntity
@@ -71,6 +72,7 @@ data class CourseHubUiState(
         CourseSectionTileMeta(section = it, subtitle = "")
     },
     val lastSyncedAtMs: Long = 0L,
+    val syllabusUrl: String? = null,
     val isRefreshingAll: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
@@ -134,6 +136,7 @@ class CourseHubViewModel(
         val unreadAnnouncements: Int,
         val forumsCount: Int,
         val zoomMeetings: List<ZoomMeetingEntity>,
+        val syllabus: CourseSyllabusEntity?,
         val lastSyncedMs: Long,
     )
 
@@ -216,17 +219,20 @@ class CourseHubViewModel(
         repository.observeUnreadAnnouncementsForCourse(courseId),
         repository.observeCourseForums(courseId),
         repository.observeZoomMeetings(courseId),
-    ) { announcements, unreadCount, forums, zoomMeetings ->
+        repository.observeCourseSyllabus(courseId),
+    ) { announcements, unreadCount, forums, zoomMeetings, syllabus ->
         val synced = maxOf(
             announcements.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             forums.maxOfOrNull { it.lastSyncedAt } ?: 0L,
             zoomMeetings.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            syllabus?.lastSyncedAt ?: 0L,
         )
         CommsMeta(
             totalAnnouncements = announcements.size,
             unreadAnnouncements = unreadCount,
             forumsCount = forums.size,
             zoomMeetings = zoomMeetings,
+            syllabus = syllabus,
             lastSyncedMs = synced,
         )
     }
@@ -516,6 +522,10 @@ class CourseHubViewModel(
                 badgeText = zoomBadge,
                 isUrgentBadge = zoomLiveCount > 0 || zoomStartingSoonCount > 0,
             ),
+            CourseSectionTileMeta(
+                section = CourseSection.SYLLABUS,
+                subtitle = com.betterbgu.app.feature.syllabus.SyllabusRules.formatCourseHubSubtitle(comms.syllabus),
+            ),
         )
 
         CourseHubUiState(
@@ -525,6 +535,7 @@ class CourseHubViewModel(
             nextExam = nextExamBanner,
             tiles = tiles,
             lastSyncedAtMs = maxOf(vf.lastSyncedMs, ag.lastSyncedMs, comms.lastSyncedMs),
+            syllabusUrl = comms.syllabus?.syllabusUrl,
             isRefreshingAll = ui.isRefreshingAll,
             errorMessage = ui.errorMessage,
             snackbarMessage = ui.snackbarMessage,
