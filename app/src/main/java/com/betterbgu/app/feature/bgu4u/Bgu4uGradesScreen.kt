@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Grade
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
@@ -59,6 +60,7 @@ fun Bgu4uGradesScreen(
     viewModel: Bgu4uViewModel,
     onOpenCourse: (Long) -> Unit,
     onOpenGezerExam: (semesterTitle: String, examId: String) -> Unit,
+    onOpenWhatIfCalculator: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onNavigateBack: () -> Unit,
 ) {
@@ -132,6 +134,12 @@ fun Bgu4uGradesScreen(
                         }
                     }
                     if (uiState.hasId) {
+                        IconButton(onClick = onOpenWhatIfCalculator) {
+                            Icon(
+                                imageVector = Icons.Outlined.Calculate,
+                                contentDescription = "What-If grade calculator",
+                            )
+                        }
                         IconButton(onClick = { showTranscriptExportSheet = true }) {
                             Icon(
                                 imageVector = Icons.Outlined.PictureAsPdf,

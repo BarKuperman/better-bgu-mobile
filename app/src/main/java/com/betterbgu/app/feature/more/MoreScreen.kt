@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Grade
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,6 +78,7 @@ fun MoreScreen(
     onOpenExams: () -> Unit,
     onOpenGrades: () -> Unit,
     onOpenHistoricalDistributions: () -> Unit,
+    onOpenWhatIfCalculator: () -> Unit = {},
     onOpenSettings: () -> Unit,
 ) {
     val campusName = when (activeCampus) {
@@ -148,8 +150,17 @@ fun MoreScreen(
                             subtitle = "Grade histograms · $campusName",
                             icon = Icons.Outlined.BarChart,
                             tint = Color(0xFF0E6774),
-                            position = MoreRowPosition.LAST,
+                            position = MoreRowPosition.MIDDLE,
                             onClick = onOpenHistoricalDistributions,
+                        )
+
+                        MoreToolRow(
+                            title = "What-If Calculator",
+                            subtitle = "Simulate grades, credits & GPA",
+                            icon = Icons.Outlined.Calculate,
+                            tint = Color(0xFF7C3AED),
+                            position = MoreRowPosition.LAST,
+                            onClick = onOpenWhatIfCalculator,
                         )
                     }
                 }
