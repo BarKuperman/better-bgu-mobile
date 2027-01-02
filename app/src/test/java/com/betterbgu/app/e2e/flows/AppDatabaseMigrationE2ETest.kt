@@ -13,6 +13,8 @@ import com.betterbgu.app.core.database.Bgu4uTranscriptSummaryEntity
 import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.database.MobittiExamEntity
 import com.betterbgu.app.core.database.MobittiMessageEntity
+import com.betterbgu.app.core.database.WhatIfCourseOverrideEntity
+import com.betterbgu.app.core.database.WhatIfCustomCourseEntity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -104,6 +106,7 @@ class AppDatabaseMigrationE2ETest {
                 AppDatabase.MIGRATION_11_12,
                 AppDatabase.MIGRATION_12_13,
                 AppDatabase.MIGRATION_13_14,
+                AppDatabase.MIGRATION_14_15,
             )
             .allowMainThreadQueries()
             .build()
@@ -259,6 +262,38 @@ class AppDatabaseMigrationE2ETest {
                 )
                 assertEquals(1, roomDb.mobittiDao().getAllExamsOnce().size)
                 assertEquals(1, roomDb.mobittiDao().getAllMessagesOnce().size)
+
+                // Verify v15 What-If calculator tables
+                roomDb.whatIfDao().upsertOverride(
+                    WhatIfCourseOverrideEntity(
+                        bgu4uRecordId = "2027_1_202.1.2041",
+                        overrideGrade = 98,
+                        overrideCredits = 5.0,
+                        isIncluded = true,
+                        useBreakdown = false,
+                        componentsJson = "[]",
+                        updatedAt = 1767254400000L,
+                    ),
+                )
+                roomDb.whatIfDao().upsertCustomCourse(
+                    WhatIfCustomCourseEntity(
+                        id = "custom_1",
+                        source = "CATALOG",
+                        courseCode = "202.1.3031",
+                        title = "מערכות הפעלה",
+                        year = 2027,
+                        semester = 2,
+                        credits = 4.0,
+                        directGrade = 92,
+                        isIncluded = true,
+                        useBreakdown = false,
+                        componentsJson = "[]",
+                        createdAt = 1767254400000L,
+                        updatedAt = 1767254400000L,
+                    ),
+                )
+                assertEquals(1, roomDb.whatIfDao().getAllOverridesOnce().size)
+                assertEquals(1, roomDb.whatIfDao().getAllCustomCoursesOnce().size)
             }
         } finally {
             roomDb.close()

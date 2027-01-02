@@ -34,8 +34,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Bgu4uGradeDistributionEntity::class,
         MobittiExamEntity::class,
         MobittiMessageEntity::class,
+        WhatIfCourseOverrideEntity::class,
+        WhatIfCustomCourseEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -58,6 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun examDao(): ExamDao
     abstract fun bgu4uDao(): Bgu4uDao
     abstract fun mobittiDao(): MobittiDao
+    abstract fun whatIfDao(): WhatIfDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -668,6 +671,47 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `what_if_course_overrides` (
+                        `bgu4uRecordId` TEXT NOT NULL,
+                        `overrideGrade` INTEGER,
+                        `overrideCredits` REAL,
+                        `isIncluded` INTEGER NOT NULL,
+                        `useBreakdown` INTEGER NOT NULL,
+                        `componentsJson` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`bgu4uRecordId`)
+                    )
+                    """.trimIndent(),
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `what_if_custom_courses` (
+                        `id` TEXT NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `courseCode` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `semester` INTEGER NOT NULL,
+                        `credits` REAL NOT NULL,
+                        `directGrade` INTEGER,
+                        `isIncluded` INTEGER NOT NULL,
+                        `useBreakdown` INTEGER NOT NULL,
+                        `componentsJson` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_what_if_custom_courses_year_semester` ON `what_if_custom_courses` (`year`, `semester`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -688,6 +732,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_11_12,
                     MIGRATION_12_13,
                     MIGRATION_13_14,
+                    MIGRATION_14_15,
                 )
                 .build()
         }

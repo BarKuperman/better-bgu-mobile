@@ -95,6 +95,8 @@ import com.betterbgu.app.core.bgu4u.BguCampus
 import com.betterbgu.app.feature.bgu4u.Bgu4uGradesScreen
 import com.betterbgu.app.feature.bgu4u.Bgu4uViewModel
 import com.betterbgu.app.feature.bgu4u.HistoricalDistributionSearchScreen
+import com.betterbgu.app.feature.bgu4u.WhatIfCalculatorScreen
+import com.betterbgu.app.feature.bgu4u.WhatIfCalculatorViewModel
 import com.betterbgu.app.feature.exams.ExamsScreen
 import com.betterbgu.app.feature.exams.ExamsViewModel
 import com.betterbgu.app.feature.grades.CourseGradesViewModel
@@ -132,6 +134,7 @@ private object Routes {
     const val EXAMS = "exams?highlightSemester={highlightSemester}&highlightExamId={highlightExamId}"
     const val BGU4U_GRADES = "bgu4u_grades"
     const val HISTORICAL_DISTRIBUTIONS = "historical_distributions"
+    const val GPA_CALCULATOR = "gpa_calculator"
     const val ALL_ANNOUNCEMENTS = "all_announcements?tab={tab}"
     const val STORAGE_MANAGER = "storage_manager"
     const val API_ERROR_LOGS = "api_error_logs"
@@ -800,6 +803,11 @@ private fun AuthenticatedGraph(
                                                 launchSingleTop = true
                                             }
                                         },
+                                        onOpenWhatIfCalculator = {
+                                            navController.navigate(Routes.GPA_CALCULATOR) {
+                                                launchSingleTop = true
+                                            }
+                                        },
                                         onOpenSettings = {
                                             navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
                                         },
@@ -880,6 +888,30 @@ private fun AuthenticatedGraph(
                 onOpenGezerExam = { semesterTitle, examId ->
                     navController.navigate(Routes.exams(semesterTitle, examId))
                 },
+                onOpenWhatIfCalculator = {
+                    navController.navigate(Routes.GPA_CALCULATOR) { launchSingleTop = true }
+                },
+                onOpenSettings = {
+                    navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                },
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.GPA_CALCULATOR) {
+            val whatIfVm: WhatIfCalculatorViewModel = viewModel(
+                factory = WhatIfCalculatorViewModel.Factory(
+                    credentialStore = appContainer.credentialStore,
+                    bgu4uRepository = appContainer.bgu4uRepository,
+                    whatIfRepository = appContainer.whatIfRepository,
+                    moodleRepository = appContainer.repository,
+                    gezerRepository = appContainer.gezerRepository,
+                    settingsRepository = appContainer.settingsRepository,
+                    catalogRepository = appContainer.bguCourseCatalogRepository,
+                ),
+            )
+            WhatIfCalculatorScreen(
+                viewModel = whatIfVm,
                 onOpenSettings = {
                     navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
                 },

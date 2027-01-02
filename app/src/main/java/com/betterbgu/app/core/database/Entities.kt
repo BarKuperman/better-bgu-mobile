@@ -707,6 +707,42 @@ data class MobittiMessageEntity(
     val lastSyncedAt: Long,
 )
 
+@Entity(
+    tableName = "what_if_course_overrides",
+)
+data class WhatIfCourseOverrideEntity(
+    @PrimaryKey val bgu4uRecordId: String,
+    val overrideGrade: Int?,
+    val overrideCredits: Double?,
+    val isIncluded: Boolean = true,
+    val useBreakdown: Boolean = false,
+    val componentsJson: String = "[]",
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "what_if_custom_courses",
+    indices = [
+        Index(value = ["year", "semester"]),
+    ],
+)
+data class WhatIfCustomCourseEntity(
+    @PrimaryKey val id: String,
+    val source: String,
+    val courseCode: String,
+    val title: String,
+    val year: Int,
+    val semester: Int,
+    val credits: Double,
+    val directGrade: Int?,
+    val isIncluded: Boolean = true,
+    val useBreakdown: Boolean = false,
+    val componentsJson: String = "[]",
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+
 
 
 

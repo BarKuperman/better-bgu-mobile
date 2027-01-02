@@ -1030,6 +1030,46 @@ interface MobittiDao {
     suspend fun clearMessages()
 }
 
+@Dao
+interface WhatIfDao {
+    @Query("SELECT * FROM what_if_course_overrides")
+    fun observeAllOverrides(): Flow<List<WhatIfCourseOverrideEntity>>
+
+    @Query("SELECT * FROM what_if_course_overrides")
+    suspend fun getAllOverridesOnce(): List<WhatIfCourseOverrideEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOverride(override: WhatIfCourseOverrideEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllOverrides(overrides: List<WhatIfCourseOverrideEntity>)
+
+    @Query("DELETE FROM what_if_course_overrides WHERE bgu4uRecordId = :bgu4uRecordId")
+    suspend fun deleteOverride(bgu4uRecordId: String)
+
+    @Query("DELETE FROM what_if_course_overrides")
+    suspend fun clearOverrides()
+
+    @Query("SELECT * FROM what_if_custom_courses ORDER BY year DESC, semester DESC, createdAt DESC, id ASC")
+    fun observeAllCustomCourses(): Flow<List<WhatIfCustomCourseEntity>>
+
+    @Query("SELECT * FROM what_if_custom_courses ORDER BY year DESC, semester DESC, createdAt DESC, id ASC")
+    suspend fun getAllCustomCoursesOnce(): List<WhatIfCustomCourseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomCourse(course: WhatIfCustomCourseEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllCustomCourses(courses: List<WhatIfCustomCourseEntity>)
+
+    @Query("DELETE FROM what_if_custom_courses WHERE id = :id")
+    suspend fun deleteCustomCourse(id: String)
+
+    @Query("DELETE FROM what_if_custom_courses")
+    suspend fun clearCustomCourses()
+}
+
+
 
 
 
