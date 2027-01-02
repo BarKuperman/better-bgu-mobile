@@ -17,12 +17,19 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betterbgu.app.core.database.DatabaseLoadErrorRules
+import com.betterbgu.app.core.database.DatabaseLoadState
 import com.betterbgu.app.core.notifications.AnnouncementSyncWorker
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.feature.updates.LocalCanAskForUpdates
@@ -32,7 +39,11 @@ import com.betterbgu.app.ui.navigation.DeepLinkRequest
 import com.betterbgu.app.ui.theme.AppWidthClass
 import com.betterbgu.app.ui.theme.AppWindowLayoutInfo
 import com.betterbgu.app.ui.theme.BetterBguTheme
+import com.betterbgu.app.ui.theme.DatabaseErrorScreen
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -50,12 +61,30 @@ class MainActivity : ComponentActivity() {
         requestNotificationsPermissionIfNeeded()
         handleDeepLinkIntent(intent)
 
-        val appContainer = (application as BetterBguApplication).appContainer
+        val app = application as BetterBguApplication
 
         setContent {
+            var containerVersion by remember { mutableIntStateOf(0) }
+            var retryNonce by remember { mutableIntStateOf(0) }
+            var dbLoadState by remember { mutableStateOf<DatabaseLoadState>(DatabaseLoadState.Loading) }
+            var isResettingDatabase by remember { mutableStateOf(false) }
+            var resetErrorMessage by remember { mutableStateOf<String?>(null) }
+            val coroutineScope = rememberCoroutineScope()
+
+            val appContainer = remember(containerVersion) { app.appContainer }
             val settings by appContainer.settingsRepository.settingsFlow
                 .collectAsStateWithLifecycle(initialValue = AppSettings())
             val windowSizeClass = calculateWindowSizeClass(this)
+
+            LaunchedEffect(containerVersion, retryNonce) {
+                dbLoadState = DatabaseLoadState.Loading
+                resetErrorMessage = null
+                val result = appContainer.checkDatabaseHealth()
+                dbLoadState = result.fold(
+                    onSuccess = { DatabaseLoadState.Ready },
+                    onFailure = { err -> DatabaseLoadState.Failed(DatabaseLoadErrorRules.classify(err)) },
+                )
+            }
 
             BetterBguTheme(settings = settings) {
                 Surface(
@@ -80,11 +109,51 @@ class MainActivity : ComponentActivity() {
                             LocalUpdates provides if (BuildConfig.DEBUG) null else appContainer.appUpdates,
                             LocalCanAskForUpdates provides (!requestingNotifications && pendingDeepLink == null),
                         ) {
-                            AppNavHost(
-                                appContainer = appContainer,
-                                pendingDeepLink = pendingDeepLink,
-                                onDeepLinkConsumed = { pendingDeepLink = null },
-                            )
+                            when (val state = dbLoadState) {
+                                DatabaseLoadState.Loading -> Unit
+                                is DatabaseLoadState.Failed -> {
+                                    DatabaseErrorScreen(
+                                        error = state.error,
+                                        isResetting = isResettingDatabase,
+                                        resetErrorMessage = resetErrorMessage,
+                                        onRetry = {
+                                            if (!isResettingDatabase) {
+                                                retryNonce++
+                                            }
+                                        },
+                                        onResetDatabase = {
+                                            if (isResettingDatabase) return@DatabaseErrorScreen
+                                            isResettingDatabase = true
+                                            resetErrorMessage = null
+                                            val previousUpdates = if (BuildConfig.DEBUG) null else appContainer.appUpdates
+                                            coroutineScope.launch {
+                                                val resetResult = withContext(Dispatchers.IO) {
+                                                    app.resetDatabaseAndRecreateContainer()
+                                                }
+                                                isResettingDatabase = false
+                                                resetResult.fold(
+                                                    onSuccess = {
+                                                        app.rebindProcessLifecycleObservers(previousUpdates)
+                                                        containerVersion++
+                                                    },
+                                                    onFailure = { err ->
+                                                        resetErrorMessage = DatabaseLoadErrorRules.classify(err).message
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                                DatabaseLoadState.Ready -> {
+                                    key(containerVersion) {
+                                        AppNavHost(
+                                            appContainer = appContainer,
+                                            pendingDeepLink = pendingDeepLink,
+                                            onDeepLinkConsumed = { pendingDeepLink = null },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -737,11 +737,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        const val DATABASE_NAME = "better_bgu.db"
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
-                "better_bgu.db",
+                DATABASE_NAME,
             )
                 .addMigrations(
                     MIGRATION_1_2,
@@ -761,6 +763,36 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_15_16,
                 )
                 .build()
+        }
+
+        /**
+         * Forces SQLite open, Room migrations, and schema integrity verification so any startup
+         * Room error can be caught and surfaced cleanly instead of crashing inside a Flow collector.
+         */
+        fun verifyReadable(database: AppDatabase) {
+            val db = database.openHelper.writableDatabase
+            db.query("SELECT 1").use { cursor ->
+                cursor.moveToFirst()
+            }
+        }
+
+        /**
+         * Deletes the primary Room database file and any SQLite WAL/SHM/journal sidecar files.
+         * Only invoked upon explicit user confirmation from the database recovery screen.
+         */
+        fun deleteDatabaseFiles(context: Context) {
+            val appContext = context.applicationContext
+            appContext.deleteDatabase(DATABASE_NAME)
+            val dbFile = appContext.getDatabasePath(DATABASE_NAME)
+            val parent = dbFile.parentFile ?: return
+            for (suffix in listOf("", "-wal", "-shm", "-journal")) {
+                runCatching {
+                    val candidate = java.io.File(parent, "$DATABASE_NAME$suffix")
+                    if (candidate.exists()) {
+                        candidate.delete()
+                    }
+                }
+            }
         }
     }
 }
