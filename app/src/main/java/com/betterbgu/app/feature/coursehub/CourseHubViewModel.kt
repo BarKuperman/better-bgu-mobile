@@ -3,11 +3,21 @@ package com.betterbgu.app.feature.coursehub
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.betterbgu.app.core.bgu4u.Bgu4uRepository
 import com.betterbgu.app.core.database.AssignmentEntity
+import com.betterbgu.app.core.database.Bgu4uCourseRecordEntity
 import com.betterbgu.app.core.database.CourseEntity
+import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.database.MobittiExamEntity
 import com.betterbgu.app.core.database.QuizEntity
 import com.betterbgu.app.core.database.ZoomMeetingEntity
 import com.betterbgu.app.core.error.AppErrorMapper
+import com.betterbgu.app.core.exams.CourseExamMatchRules
+import com.betterbgu.app.core.exams.ExamSyncCoordinator
+import com.betterbgu.app.core.exams.GezerExamRules
+import com.betterbgu.app.core.exams.GezerRepository
+import com.betterbgu.app.core.exams.MobittiExamMatchRules
+import com.betterbgu.app.core.mobitti.MobittiRepository
 import com.betterbgu.app.core.network.AssignmentDisplayState
 import com.betterbgu.app.core.network.MoodleAssignmentsGradesParsers
 import com.betterbgu.app.core.network.MoodleQuizParsers
@@ -17,6 +27,8 @@ import com.betterbgu.app.core.network.ZoomMeetingState
 import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.settings.SettingsRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,10 +52,21 @@ data class NextDueBannerUi(
     val state: AssignmentDisplayState,
 )
 
+data class NextExamBannerUi(
+    val examId: String,
+    val moedLabel: String,
+    val dateText: String,
+    val countdownText: String,
+    val timeRange: String?,
+    val locationText: String?,
+    val isSoon: Boolean,
+)
+
 data class CourseHubUiState(
     val isInitialLoading: Boolean = true,
     val course: CourseEntity? = null,
     val nextDueAssignment: NextDueBannerUi? = null,
+    val nextExam: NextExamBannerUi? = null,
     val tiles: List<CourseSectionTileMeta> = CourseSection.entries.map {
         CourseSectionTileMeta(section = it, subtitle = "")
     },
@@ -58,12 +81,31 @@ class CourseHubViewModel(
     private val repository: MoodleRepository,
     private val settingsRepository: SettingsRepository,
     private val reminderScheduler: AssignmentReminderScheduler,
+    private val gezerRepository: GezerRepository,
+    private val mobittiRepository: MobittiRepository,
+    private val bgu4uRepository: Bgu4uRepository,
+    private val examSyncCoordinator: ExamSyncCoordinator,
 ) : ViewModel() {
 
     private data class MutableUi(
         val isRefreshingAll: Boolean = false,
         val errorMessage: String? = null,
         val snackbarMessage: String? = null,
+    )
+
+    private data class ExamSourcesMeta(
+        val gezerExams: List<ExamRecordEntity>,
+        val mobittiExams: List<MobittiExamEntity>,
+        val bgu4uCourses: List<Bgu4uCourseRecordEntity>,
+        val lastExamSyncMs: Long,
+        val lastBgu4uSyncMs: Long,
+    )
+
+    private data class HubCoreMeta(
+        val course: CourseEntity?,
+        val vf: VideosFilesMeta,
+        val ag: AssignGradesMeta,
+        val comms: CommsMeta,
     )
 
     private data class VideosFilesMeta(
@@ -189,14 +231,80 @@ class CourseHubViewModel(
         )
     }
 
-    val uiState: StateFlow<CourseHubUiState> = combine(
+    private val examSourcesFlow = combine(
+        gezerRepository.observeExams(),
+        mobittiRepository.observeExams(),
+        bgu4uRepository.observeAllCourses(),
+        examSyncCoordinator.lastSessionSyncedAtMs,
+        examSyncCoordinator.lastBgu4uSessionSyncedAtMs,
+    ) { gezerExams, mobittiExams, bgu4uCourses, sessionExamSyncMs, sessionBgu4uSyncMs ->
+        val examSync = maxOf(
+            gezerExams.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            mobittiExams.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            sessionExamSyncMs,
+        )
+        val bgu4uSync = maxOf(
+            bgu4uCourses.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            sessionBgu4uSyncMs,
+        )
+        ExamSourcesMeta(
+            gezerExams = gezerExams,
+            mobittiExams = mobittiExams,
+            bgu4uCourses = bgu4uCourses,
+            lastExamSyncMs = examSync,
+            lastBgu4uSyncMs = bgu4uSync,
+        )
+    }
+
+    private val hubCoreFlow = combine(
         repository.observeCourse(courseId),
         videosFilesFlow,
         assignGradesFlow,
         commsFlow,
+    ) { course, vf, ag, comms ->
+        HubCoreMeta(course = course, vf = vf, ag = ag, comms = comms)
+    }
+
+    private var latestExamSyncMs: Long = 0L
+    private var latestBgu4uSyncMs: Long = 0L
+    private var hasAutoSyncedExamsOnEnter: Boolean = false
+
+    val uiState: StateFlow<CourseHubUiState> = combine(
+        hubCoreFlow,
+        examSourcesFlow,
         _ui,
-    ) { course, vf, ag, comms, ui ->
+    ) { core, examSources, ui ->
+        latestExamSyncMs = examSources.lastExamSyncMs
+        latestBgu4uSyncMs = examSources.lastBgu4uSyncMs
+        val course = core.course
+        val vf = core.vf
+        val ag = core.ag
+        val comms = core.comms
         val now = System.currentTimeMillis()
+        val todayEpochDay = GezerExamRules.todayEpochDay(now)
+        val examMatch = course?.let { c ->
+            CourseExamMatchRules.matchCourseExams(
+                course = c,
+                allGezerExams = examSources.gezerExams,
+                allMobittiExams = examSources.mobittiExams,
+                allBgu4uCourses = examSources.bgu4uCourses,
+                showAllSittings = false,
+                todayEpochDay = todayEpochDay,
+            )
+        }
+        val nextExamBanner = examMatch?.upcomingExams?.firstOrNull()?.let { merged ->
+            val epochDay = merged.exam.examDateEpochDay
+            val daysUntil = epochDay?.let { it - todayEpochDay }
+            NextExamBannerUi(
+                examId = merged.exam.id,
+                moedLabel = GezerExamRules.formatMoedDisplay(merged.exam.moed),
+                dateText = merged.exam.examDateText,
+                countdownText = epochDay?.let { GezerExamRules.formatCountdownLabel(it, todayEpochDay) }.orEmpty(),
+                timeRange = MobittiExamMatchRules.formatTimeRange(merged.scheduleDetails),
+                locationText = MobittiExamMatchRules.formatLocationDisplay(merged.scheduleDetails),
+                isSoon = daysUntil != null && daysUntil <= 14L,
+            )
+        }
         val activeAssignments = ag.assignments.filterNot { it.isMuted }
         val classifiedAssignments = activeAssignments.map { entity ->
             entity to MoodleAssignmentsGradesParsers.classifyAssignmentState(
@@ -258,11 +366,27 @@ class CourseHubViewModel(
             else -> null
         }
 
+        val officialFinal = examMatch?.headlineGradeText?.takeIf { it.isNotBlank() }
+        val nextExamDay = examMatch?.upcomingExams?.firstOrNull()?.exam?.examDateEpochDay
+        val nextExamDaysUntil = nextExamDay?.let { it - todayEpochDay }
         val gradesSubtitle = when {
+            officialFinal != null && nextExamBanner != null ->
+                "Final: $officialFinal · Next: ${nextExamBanner.dateText}"
+            officialFinal != null -> "Final: $officialFinal"
+            nextExamBanner != null ->
+                "Next: ${nextExamBanner.moedLabel} · ${nextExamBanner.dateText}"
             ag.gradeSummaryText != null -> "Total: ${ag.gradeSummaryText}"
             ag.totalGradeItemsCount > 0 -> "${ag.gradedItemsCount}/${ag.totalGradeItemsCount} graded"
             else -> "Tap to sync"
         }
+        val gradesBadge = when {
+            officialFinal != null -> officialFinal
+            nextExamDay != null && nextExamDaysUntil != null && nextExamDaysUntil <= 14L ->
+                GezerExamRules.formatCountdownLabel(nextExamDay, todayEpochDay)
+            else -> ag.gradeSummaryText
+        }
+        val gradesUrgentBadge = officialFinal == null &&
+            nextExamDaysUntil != null && nextExamDaysUntil in 0L..3L
 
         val annSubtitle = when {
             comms.totalAnnouncements == 0 -> "Tap to browse"
@@ -373,7 +497,8 @@ class CourseHubViewModel(
             CourseSectionTileMeta(
                 section = CourseSection.GRADES,
                 subtitle = gradesSubtitle,
-                badgeText = ag.gradeSummaryText,
+                badgeText = gradesBadge,
+                isUrgentBadge = gradesUrgentBadge,
             ),
             CourseSectionTileMeta(
                 section = CourseSection.ANNOUNCEMENTS,
@@ -397,6 +522,7 @@ class CourseHubViewModel(
             isInitialLoading = false,
             course = course,
             nextDueAssignment = nextDueBanner,
+            nextExam = nextExamBanner,
             tiles = tiles,
             lastSyncedAtMs = maxOf(vf.lastSyncedMs, ag.lastSyncedMs, comms.lastSyncedMs),
             isRefreshingAll = ui.isRefreshingAll,
@@ -412,11 +538,29 @@ class CourseHubViewModel(
         ),
     )
 
+    fun refreshExamsIfStale() {
+        if (hasAutoSyncedExamsOnEnter) return
+        hasAutoSyncedExamsOnEnter = true
+        viewModelScope.launch {
+            examSyncCoordinator.syncIfStale(
+                lastKnownExamSyncMs = latestExamSyncMs,
+                lastKnownBgu4uSyncMs = latestBgu4uSyncMs,
+            )
+        }
+    }
+
     fun refreshEverything() {
         if (_ui.value.isRefreshingAll) return
         viewModelScope.launch {
             _ui.update { it.copy(isRefreshingAll = true, errorMessage = null) }
-            repository.refreshEverythingForCourse(courseId).fold(
+            val moodleResult = coroutineScope {
+                val moodleDeferred = async { repository.refreshEverythingForCourse(courseId) }
+                val examsDeferred = async { runCatching { examSyncCoordinator.syncNow() } }
+                val res = moodleDeferred.await()
+                examsDeferred.await()
+                res
+            }
+            moodleResult.fold(
                 onSuccess = { summary ->
                     if (settingsRepository.currentSettings().assignmentRemindersEnabled) {
                         reminderScheduler.triggerLocalCheckNow()
@@ -466,10 +610,23 @@ class CourseHubViewModel(
         private val repository: MoodleRepository,
         private val settingsRepository: SettingsRepository,
         private val reminderScheduler: AssignmentReminderScheduler,
+        private val gezerRepository: GezerRepository,
+        private val mobittiRepository: MobittiRepository,
+        private val bgu4uRepository: Bgu4uRepository,
+        private val examSyncCoordinator: ExamSyncCoordinator,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return CourseHubViewModel(courseId, repository, settingsRepository, reminderScheduler) as T
+            return CourseHubViewModel(
+                courseId = courseId,
+                repository = repository,
+                settingsRepository = settingsRepository,
+                reminderScheduler = reminderScheduler,
+                gezerRepository = gezerRepository,
+                mobittiRepository = mobittiRepository,
+                bgu4uRepository = bgu4uRepository,
+                examSyncCoordinator = examSyncCoordinator,
+            ) as T
         }
     }
 }

@@ -32,7 +32,7 @@ In release builds, open **Settings → Storage & Diagnostics → App updates** t
 
 ## Features
 
-- **Courses:** Course pages, files, assignments, read-only quizzes, grades, announcements, forums, and Zoom links.
+- **Courses:** Course pages, files, assignments, read-only quizzes, unified grades & exams (linked with Gezer/MyBGU exam schedules, rooms, scans, and distributions), announcements, forums, and Zoom links.
 - **Lecture Recordings:** Stream and download recorded lectures with `0.5x-3x` playback speed, captions, searchable transcripts, audio boost, picture-in-picture, dual-stream viewing, and watch progress.
 - **Offline Downloads:** Save lecture recordings and course files for offline study, export to device folders, and manage storage per course.
 - **Deadlines & Notifications:** Unified deadline agenda with `.ics` calendar export and background alerts for announcements, watched forums, grades, and due dates.

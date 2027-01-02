@@ -18,6 +18,7 @@ import com.betterbgu.app.core.error.AppErrorMapper
 import com.betterbgu.app.core.error.ErrorSource
 import com.betterbgu.app.core.exams.ExamMoedOption
 import com.betterbgu.app.core.exams.ExamScheduleDetails
+import com.betterbgu.app.core.exams.ExamSyncCoordinator
 import com.betterbgu.app.core.exams.GezerExamPdfManager
 import com.betterbgu.app.core.exams.GezerExamRules
 import com.betterbgu.app.core.exams.GezerRepository
@@ -139,6 +140,7 @@ class ExamsViewModel(
     private val bgu4uRepository: Bgu4uRepository,
     private val moodleRepository: MoodleRepository,
     private val pdfManager: GezerExamPdfManager,
+    private val examSyncCoordinator: ExamSyncCoordinator,
     initialHighlightSemester: String? = null,
     initialHighlightExamId: String? = null,
 ) : ViewModel() {
@@ -180,12 +182,15 @@ class ExamsViewModel(
         sourcesFlow,
         controls,
         snackbarEvent,
-    ) { sources, ctrl, snackbar ->
+        examSyncCoordinator.lastSessionSyncedAtMs,
+        examSyncCoordinator.lastBgu4uSessionSyncedAtMs,
+    ) { sources, ctrl, snackbar, coordinatorSyncedAtMs, coordinatorBgu4uSyncedAtMs ->
         val hasGezerId = sources.hasGezerId
         val exams = sources.exams
         val mobittiExams = sources.mobittiExams
         val moodleCourses = sources.moodleCourses
         val bgu4uCourses = sources.bgu4uCourses
+        val effectiveSessionSyncedAtMs = maxOf(ctrl.lastSessionSyncedAtMs, coordinatorSyncedAtMs)
 
         val gezerUpcomingRaw = GezerExamRules.selectUpcomingScheduled(
             exams = exams,
@@ -359,10 +364,10 @@ class ExamsViewModel(
         val gezerSyncedAtMs = GezerExamRules.resolveLastSyncedAtMs(
             hasGezerId = hasGezerId,
             exams = exams,
-            sessionSyncedAtMs = ctrl.lastSessionSyncedAtMs,
+            sessionSyncedAtMs = effectiveSessionSyncedAtMs,
         )
         val mobittiSyncedAtMs = mobittiExams.maxOfOrNull { it.lastSyncedAt } ?: 0L
-        val combinedSyncedAtMs = maxOf(gezerSyncedAtMs, mobittiSyncedAtMs, ctrl.lastSessionSyncedAtMs)
+        val combinedSyncedAtMs = maxOf(gezerSyncedAtMs, mobittiSyncedAtMs, effectiveSessionSyncedAtMs)
 
         ExamsUiState(
             isInitialLoading = false,
@@ -383,7 +388,10 @@ class ExamsViewModel(
             semesterSummary = summary,
             todayEpochDay = ctrl.todayEpochDay,
             lastSyncedAtMs = combinedSyncedAtMs,
-            bgu4uLastSyncedAtMs = bgu4uCourses.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+            bgu4uLastSyncedAtMs = maxOf(
+                bgu4uCourses.maxOfOrNull { it.lastSyncedAt } ?: 0L,
+                coordinatorBgu4uSyncedAtMs,
+            ),
             highlightedExamId = ctrl.highlightedExamId,
             scrollToExamId = ctrl.scrollToExamId,
             error = ctrl.error,
@@ -421,6 +429,7 @@ class ExamsViewModel(
     fun onGezerDisconnected() {
         hasAutoSyncedOnEnter = false
         bgu4uSoftSyncJob?.cancel()
+        examSyncCoordinator.resetSessionState()
         if (controls.value.lastSessionSyncedAtMs != 0L) {
             controls.update { it.copy(lastSessionSyncedAtMs = 0L) }
         }
@@ -466,7 +475,7 @@ class ExamsViewModel(
     private fun refreshBgu4uSilently() {
         if (bgu4uSoftSyncJob?.isActive == true) return
         bgu4uSoftSyncJob = viewModelScope.launch {
-            bgu4uRepository.syncTranscriptAndGrades()
+            examSyncCoordinator.syncBgu4uSoft()
         }
     }
 
@@ -535,11 +544,13 @@ class ExamsViewModel(
             result.fold(
                 onSuccess = { count ->
                     hasAutoSyncedOnEnter = true
+                    val syncedAt = System.currentTimeMillis()
+                    examSyncCoordinator.recordGezerConnectSuccess(syncedAt)
                     controls.update {
                         it.copy(
                             isConnectingId = false,
                             idInputError = null,
-                            lastSessionSyncedAtMs = System.currentTimeMillis(),
+                            lastSessionSyncedAtMs = syncedAt,
                         )
                     }
                     snackbarEvent.value = AppSnackbarEvent(
@@ -565,26 +576,17 @@ class ExamsViewModel(
 
     fun refresh() {
         if (controls.value.isRefreshing || controls.value.isConnectingId) return
-        val hasGezerId = uiState.value.hasGezerId
         viewModelScope.launch {
             controls.update { it.copy(isRefreshing = true, error = null, needsCredentialUpdate = false) }
-            if (hasGezerId) {
-                val (gezerResult, mobittiResult) = coroutineScope {
-                    val gezerDeferred = async { gezerRepository.syncExams(includeHistory = true) }
-                    val mobittiDeferred = async { mobittiRepository.syncExams() }
-                    val bgu4uDeferred = async {
-                        // Fail softly on BGU4U so Gezer refresh still succeeds even if BGU4U is unreachable
-                        bgu4uRepository.syncTranscriptAndGrades()
-                    }
-                    val g = gezerDeferred.await()
-                    val m = mobittiDeferred.await()
-                    bgu4uDeferred.await()
-                    g to m
-                }
-                if (gezerResult.isSuccess || mobittiResult.isSuccess) {
+            val outcome = examSyncCoordinator.syncNow()
+            if (outcome.hasGezerId) {
+                val gezerResult = outcome.gezerResult
+                val mobittiResult = outcome.mobittiResult
+                if (gezerResult?.isSuccess == true || mobittiResult?.isSuccess == true) {
                     hasAutoSyncedOnEnter = true
-                    val mobittiAuthError = mobittiResult.exceptionOrNull() as? MobittiAuthException
-                    val gezerFailure = gezerResult.exceptionOrNull()
+                    val mobittiAuthError = mobittiResult?.exceptionOrNull() as? MobittiAuthException
+                    val gezerFailure = gezerResult?.exceptionOrNull()
+                    val syncedAt = outcome.syncedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
                     if (gezerFailure != null) {
                         val mapped = AppErrorMapper.from(
                             throwable = gezerFailure,
@@ -595,7 +597,7 @@ class ExamsViewModel(
                         controls.update {
                             it.copy(
                                 isRefreshing = false,
-                                lastSessionSyncedAtMs = System.currentTimeMillis(),
+                                lastSessionSyncedAtMs = syncedAt,
                                 error = mapped,
                                 needsCredentialUpdate = mapped.needsCredentialUpdate ||
                                     (gezerFailure as? GezerAuthException)?.isInvalidCredentials == true,
@@ -611,7 +613,7 @@ class ExamsViewModel(
                         controls.update {
                             it.copy(
                                 isRefreshing = false,
-                                lastSessionSyncedAtMs = System.currentTimeMillis(),
+                                lastSessionSyncedAtMs = syncedAt,
                                 error = mapped,
                                 needsCredentialUpdate = true,
                             )
@@ -620,12 +622,12 @@ class ExamsViewModel(
                         controls.update {
                             it.copy(
                                 isRefreshing = false,
-                                lastSessionSyncedAtMs = System.currentTimeMillis(),
+                                lastSessionSyncedAtMs = syncedAt,
                             )
                         }
                     }
                 } else {
-                    val err = gezerResult.exceptionOrNull() ?: mobittiResult.exceptionOrNull()
+                    val err = gezerResult?.exceptionOrNull() ?: mobittiResult?.exceptionOrNull()
                     val hasCached = uiState.value.lastSyncedAtMs > 0L
                     val mapped = AppErrorMapper.from(
                         throwable = err,
@@ -644,14 +646,14 @@ class ExamsViewModel(
                     }
                 }
             } else {
-                val mobittiResult = mobittiRepository.syncExams()
+                val mobittiResult = outcome.mobittiResult ?: Result.failure(IllegalStateException("Missing sync result"))
                 mobittiResult.fold(
                     onSuccess = {
                         hasAutoSyncedOnEnter = true
                         controls.update {
                             it.copy(
                                 isRefreshing = false,
-                                lastSessionSyncedAtMs = System.currentTimeMillis(),
+                                lastSessionSyncedAtMs = outcome.syncedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
                             )
                         }
                     },
@@ -773,6 +775,7 @@ class ExamsViewModel(
         private val bgu4uRepository: Bgu4uRepository,
         private val moodleRepository: MoodleRepository,
         private val pdfManager: GezerExamPdfManager,
+        private val examSyncCoordinator: ExamSyncCoordinator,
         private val initialHighlightSemester: String? = null,
         private val initialHighlightExamId: String? = null,
     ) : ViewModelProvider.Factory {
@@ -785,6 +788,7 @@ class ExamsViewModel(
                 bgu4uRepository = bgu4uRepository,
                 moodleRepository = moodleRepository,
                 pdfManager = pdfManager,
+                examSyncCoordinator = examSyncCoordinator,
                 initialHighlightSemester = initialHighlightSemester,
                 initialHighlightExamId = initialHighlightExamId,
             ) as T
@@ -792,7 +796,7 @@ class ExamsViewModel(
     }
 
     companion object {
-        private const val STALE_THRESHOLD_MS = 5L * 60L * 1000L
-        private const val BGU4U_STALE_THRESHOLD_MS = 15L * 60L * 1000L
+        private const val STALE_THRESHOLD_MS = ExamSyncCoordinator.GEZER_MOBITTI_STALE_MS
+        private const val BGU4U_STALE_THRESHOLD_MS = ExamSyncCoordinator.BGU4U_STALE_MS
     }
 }

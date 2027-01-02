@@ -38,6 +38,7 @@ class CourseWorkspaceAndContentE2ETest {
         // Open Operating Systems course -> lands on CourseHub on Phone
         composeRule.waitUntilText("מערכות הפעלה", substring = true).performClick()
         composeRule.waitUntilText("Course Page").assertIsDisplayed()
+        composeRule.waitUntilText("Next exam").assertIsDisplayed()
         composeRule.onNodeWithText("Assignments").assertIsDisplayed()
         composeRule.onNodeWithText("Quizzes").assertIsDisplayed()
 
@@ -45,10 +46,10 @@ class CourseWorkspaceAndContentE2ETest {
         composeRule.onNodeWithText("Course Page").performClick()
         composeRule.waitUntilText("מבוא לקורס", substring = true).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back").performClick()
-        composeRule.waitUntilText("Quizzes").assertIsDisplayed()
+        composeRule.waitUntilText("Quizzes").performScrollTo().assertIsDisplayed()
 
         // 2. Quizzes -> Quiz Detail -> Review Questions (strictly read-only, zero write/start calls)
-        composeRule.onNodeWithText("Quizzes").performClick()
+        composeRule.onNodeWithText("Quizzes").performScrollTo().performClick()
         composeRule.waitUntilText("Quiz 1 - Virtual Memory", substring = true).performClick()
         composeRule.waitUntilText("Attempt #1", substring = true).assertIsDisplayed()
 
@@ -68,12 +69,80 @@ class CourseWorkspaceAndContentE2ETest {
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.waitUntilText("Quiz 1 - Virtual Memory", substring = true)
         composeRule.onNodeWithContentDescription("Back").performClick()
-        composeRule.waitUntilText("Grades").assertIsDisplayed()
+        composeRule.waitUntilText("Grades & Exams").performScrollTo().assertIsDisplayed()
 
-        // 3. Grades section loads graded assignment and total
-        composeRule.onNodeWithText("Grades").performClick()
+        // 3. Grades & Exams section shows upcoming exam (with Mobitti time/room) and Moodle grades
+        composeRule.onNodeWithText("Grades & Exams").performScrollTo().performClick()
+        composeRule.waitUntilText("Exams").assertIsDisplayed()
+        composeRule.waitUntilText("09:00", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("חדר 201", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("Moodle Grades").assertIsDisplayed()
         composeRule.waitUntilText("Assignment 1 - Processes & Threads", substring = true).assertIsDisplayed()
         composeRule.waitUntilText("95", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
+    fun courseHubAndGradesAndExams_syncsGezerAndShowsUpcomingAndPastGradesWithDistribution() {
+        e2e.seedAuthenticatedSession(gezerId = BguFixtures.DEFAULT_GEZER_ID)
+        composeRule.setContent { e2e.AppRoot(widthClass = AppWidthClass.COMPACT) }
+
+        // Open Operating Systems -> Next exam banner appears on CourseHub with time & room
+        composeRule.waitUntilText("מערכות הפעלה", substring = true).performClick()
+        composeRule.waitUntilText("Next exam").assertIsDisplayed()
+        composeRule.waitUntilText("09:00", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("חדר 201", substring = true).assertIsDisplayed()
+
+        // Tap Next exam banner -> lands directly in Grades & Exams
+        composeRule.onNodeWithText("Next exam").performClick()
+        composeRule.waitUntilText("בחינה קרובה", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("05.02.2027", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("09:00", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("חדר 201", substring = true).assertIsDisplayed()
+
+        // Navigate back to Courses -> All -> open Algorithms (has graded Gezer exam 91/94 + distribution)
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntilText("Course Page").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntilText("All").performClick()
+        composeRule.waitUntilText("Algorithms & Data Structures", substring = true).performClick()
+
+        // Grades & Exams tile shows official final grade 94; opening it shows sitting + distribution button
+        composeRule.waitUntilText("Final: 94", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Grades & Exams").performClick()
+        composeRule.waitUntilText("ציוני בחינות").assertIsDisplayed()
+        composeRule.waitUntilText("94", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("91", substring = true).assertIsDisplayed()
+        composeRule.waitUntilText("התפלגות").performClick()
+        composeRule.waitUntilText("התפלגות לפי טווח ציונים", timeoutMs = 10_000L).assertIsDisplayed()
+
+        // Shared 5-minute ExamSyncCoordinator TTL prevents duplicate Gezer syncs across courses
+        val gezerLoginCalls = e2e.gezerServer.recordedCalls.count { it.path == "/meser/main.php" }
+        org.junit.Assert.assertEquals(1, gezerLoginCalls)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
+    fun gradesAndExams_showsUnavailableStateWhenCourseHasNoMatchingExams() {
+        e2e.moodleServer.coursesByUser[BguFixtures.DEFAULT_USERNAME] = listOf(
+            BguFixtures.FakeCourse(
+                id = 69999L,
+                fullName = "999.1.9999 - Seminar With No Exams",
+                shortName = "SEM-999",
+                isFavourite = true,
+                isInProgress = true,
+            ),
+        )
+        e2e.seedAuthenticatedSession(gezerId = BguFixtures.DEFAULT_GEZER_ID)
+        composeRule.setContent { e2e.AppRoot(widthClass = AppWidthClass.COMPACT) }
+
+        composeRule.waitUntilText("Seminar With No Exams", substring = true).performClick()
+        composeRule.waitUntilText("Grades & Exams").performScrollTo().performClick()
+
+        composeRule.waitUntilText("Exams").assertIsDisplayed()
+        composeRule.waitUntilText("No exams available for this course").assertIsDisplayed()
+        composeRule.waitUntilText("All Exams").assertIsDisplayed()
+        composeRule.waitUntilText("Moodle Grades").assertIsDisplayed()
     }
 
     @Test

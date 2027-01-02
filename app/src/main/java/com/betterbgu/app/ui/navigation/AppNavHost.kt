@@ -796,6 +796,7 @@ private fun AuthenticatedGraph(
                     bgu4uRepository = appContainer.bgu4uRepository,
                     moodleRepository = appContainer.repository,
                     pdfManager = appContainer.gezerExamPdfManager,
+                    examSyncCoordinator = appContainer.examSyncCoordinator,
                     initialHighlightSemester = highlightSemester,
                     initialHighlightExamId = highlightExamId,
                 ),
@@ -1193,6 +1194,10 @@ private fun AuthenticatedGraph(
                         repository = appContainer.repository,
                         settingsRepository = appContainer.settingsRepository,
                         reminderScheduler = appContainer.assignmentReminderScheduler,
+                        gezerRepository = appContainer.gezerRepository,
+                        mobittiRepository = appContainer.mobittiRepository,
+                        bgu4uRepository = appContainer.bgu4uRepository,
+                        examSyncCoordinator = appContainer.examSyncCoordinator,
                     ),
                 )
                 CourseHubScreen(
@@ -1257,6 +1262,10 @@ private fun AuthenticatedGraph(
                         repository = appContainer.repository,
                         settingsRepository = appContainer.settingsRepository,
                         reminderScheduler = appContainer.assignmentReminderScheduler,
+                        gezerRepository = appContainer.gezerRepository,
+                        mobittiRepository = appContainer.mobittiRepository,
+                        bgu4uRepository = appContainer.bgu4uRepository,
+                        examSyncCoordinator = appContainer.examSyncCoordinator,
                     ),
                 )
                 val hasCourseHubBelow =
@@ -1358,6 +1367,25 @@ private fun AuthenticatedGraph(
                             factory = CourseGradesViewModel.Factory(
                                 courseId = courseId,
                                 repository = appContainer.repository,
+                                credentialStore = appContainer.credentialStore,
+                                gezerRepository = appContainer.gezerRepository,
+                                mobittiRepository = appContainer.mobittiRepository,
+                                bgu4uRepository = appContainer.bgu4uRepository,
+                                pdfManager = appContainer.gezerExamPdfManager,
+                                examSyncCoordinator = appContainer.examSyncCoordinator,
+                            ),
+                        )
+                    },
+                    bgu4uViewModelProvider = {
+                        viewModel(
+                            key = "course_bgu4u_$courseId",
+                            factory = Bgu4uViewModel.Factory(
+                                credentialStore = appContainer.credentialStore,
+                                bgu4uRepository = appContainer.bgu4uRepository,
+                                moodleRepository = appContainer.repository,
+                                gezerRepository = appContainer.gezerRepository,
+                                settingsRepository = appContainer.settingsRepository,
+                                catalogRepository = appContainer.bguCourseCatalogRepository,
                             ),
                         )
                     },
@@ -1446,6 +1474,20 @@ private fun AuthenticatedGraph(
                                 showCourseJump = false,
                             ),
                         )
+                    },
+                    onOpenExams = {
+                        navController.navigate(Routes.exams()) { launchSingleTop = true }
+                    },
+                    onOpenGezerExam = { semesterTitle, examId ->
+                        navController.navigate(
+                            Routes.exams(
+                                highlightSemester = semesterTitle,
+                                highlightExamId = examId,
+                            ),
+                        )
+                    },
+                    onOpenSettings = {
+                        navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
                     },
                     assignmentDetailPane = { assignId ->
                         EmbeddedAssignmentDetail(
