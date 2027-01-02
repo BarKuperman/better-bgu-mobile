@@ -139,4 +139,15 @@ class CourseHubRulesTest {
             ),
         )
     }
+
+    @Test
+    fun formatCompactGradeBadgeStripsRedundantTrailingZeros() {
+        assertEquals("92", CourseHubRules.formatCompactGradeBadge("92.00"))
+        assertEquals("85.5", CourseHubRules.formatCompactGradeBadge("85.50"))
+        assertEquals("92%", CourseHubRules.formatCompactGradeBadge("92.00 %"))
+        assertEquals("85.5%", CourseHubRules.formatCompactGradeBadge("85.50%"))
+        assertEquals("עובר", CourseHubRules.formatCompactGradeBadge("עובר"))
+        assertNull(CourseHubRules.formatCompactGradeBadge("-"))
+        assertNull(CourseHubRules.formatCompactGradeBadge("   "))
+    }
 }

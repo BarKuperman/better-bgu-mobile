@@ -386,10 +386,10 @@ class CourseHubViewModel(
             else -> "Tap to sync"
         }
         val gradesBadge = when {
-            officialFinal != null -> officialFinal
+            officialFinal != null -> CourseHubRules.formatCompactGradeBadge(officialFinal)
             nextExamDay != null && nextExamDaysUntil != null && nextExamDaysUntil <= 14L ->
                 GezerExamRules.formatCountdownLabel(nextExamDay, todayEpochDay)
-            else -> ag.gradeSummaryText
+            else -> CourseHubRules.formatCompactGradeBadge(ag.gradeSummaryText)
         }
         val gradesUrgentBadge = officialFinal == null &&
             nextExamDaysUntil != null && nextExamDaysUntil in 0L..3L

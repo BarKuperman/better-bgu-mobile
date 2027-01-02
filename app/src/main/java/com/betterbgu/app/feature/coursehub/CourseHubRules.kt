@@ -71,6 +71,21 @@ object CourseHubRules {
         activeSection: CourseSection,
         returnSectionAfterJump: CourseSection?,
     ): CourseSection? = returnSectionAfterJump?.takeIf { it != activeSection }
+
+    private val DECIMAL_GRADE_REGEX = Regex("""^(\d+)\.(\d+)(?:\s*(%))?$""")
+
+    /**
+     * Compacts numeric grade strings for tight pill badges (e.g. `"92.00"` -> `"92"`,
+     * `"85.50 %"` -> `"85.5%"`) while leaving non-numeric labels intact.
+     */
+    fun formatCompactGradeBadge(rawGrade: String?): String? {
+        val trimmed = rawGrade?.trim()?.takeIf { it.isNotEmpty() && it != "-" && it != "–" } ?: return null
+        val match = DECIMAL_GRADE_REGEX.matchEntire(trimmed) ?: return trimmed
+        val intPart = match.groupValues[1]
+        val fracPart = match.groupValues[2].trimEnd('0')
+        val pct = match.groupValues[3]
+        return if (fracPart.isEmpty()) "$intPart$pct" else "$intPart.$fracPart$pct"
+    }
 }
 
 enum class CourseSectionBackAction {
