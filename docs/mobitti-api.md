@@ -382,7 +382,7 @@ Identified in the app binary for future expansion (not all live-verified):
 2. **Encrypted token storage:** Store the Mobitti session `token` UUID in `CredentialStore` (Android Keystore AES-256-GCM) alongside existing Moodle/Gezer secrets, and wipe it in `CredentialStore.clear()` / `SignOutCoordinator`.
 3. **Single-flight lazy relogin:**
    - Guard token refresh with a `Mutex` so concurrent requests don't trigger parallel logins.
-   - Send requests with the cached `token` first; only call `RashimAppSrv` (`req=203`, `<usingStoredCredentials>false</usingStoredCredentials>`, `User-Agent: Dart/3.8 (dart:io)`, `Content-Type: application/x-www-form-urlencoded; charset=UTF-8`) when no token is cached or a response fails with `1008` (`"Session Expired"`), `1022`, `er1004`, or `ret_code=350`.
+   - Send requests with the cached `token` first; only call `RashimAppSrv` (`req=203`, `<usingStoredCredentials>true</usingStoredCredentials>` on relogin / `false` on initial login, `User-Agent: Dart/3.8 (dart:io)`, `Content-Type: application/x-www-form-urlencoded; charset=UTF-8`) when no token is cached or a response fails with `1008` (`"Session Expired"`), `1022`, `er1004`, or `ret_code=350`.
    - Retry the failed request **at most once** after refreshing the token. If the retry still returns `er1004`, immediately invalidate the rejected token in memory and `CredentialStore` and record a redacted diagnostic entry in `ApiErrorLogger` so manual Retry starts cleanly.
 4. **Account-lockout guard (critical):** If `req=203` returns **`ret_code=13`** (wrong username or password, e.g. user changed their BGU password), immediately:
    - Stop retrying (`MobittiAuthException(isInvalidCredentials = true)`),

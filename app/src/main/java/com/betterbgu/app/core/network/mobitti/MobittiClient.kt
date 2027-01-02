@@ -236,11 +236,11 @@ class MobittiClient(
                 credentialProvider.clearMobittiToken()
             }
 
-            // Always perform a clean login (usingStoredCredentials=false), matching verified live
-            // RashimAppSrv req=203 behavior so expired tokens reliably mint a fresh session.
+            // Match the official app's RashimAppSrv req=203 flag: false on initial login,
+            // true when silently relogging in after an expired token.
             loginLocked(
                 deviceId = deviceId,
-                usingStoredCredentials = false,
+                usingStoredCredentials = failedToken != null,
             )
         }
     }

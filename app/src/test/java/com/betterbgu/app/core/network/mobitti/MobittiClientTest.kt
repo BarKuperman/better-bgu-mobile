@@ -130,7 +130,7 @@ class MobittiClientTest {
                     "/servlet/RashimAppSrv" -> {
                         val n = loginCalls.incrementAndGet()
                         val decoded = URLDecoder.decode(body, "UTF-8")
-                        assertTrue(decoded.contains("<usingStoredCredentials>false</usingStoredCredentials>"))
+                        assertTrue(decoded.contains("<usingStoredCredentials>true</usingStoredCredentials>"))
                         assertEquals("application/x-www-form-urlencoded; charset=UTF-8", request.getHeader("Content-Type"))
                         MockResponse().setResponseCode(200).setBody(
                             """
