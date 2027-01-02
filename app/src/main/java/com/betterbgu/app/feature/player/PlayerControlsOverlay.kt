@@ -14,6 +14,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -205,88 +207,24 @@ fun PlayerControlsOverlay(
                     .windowInsetsPadding(controlsInsets)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                // Top bar
-                Row(
+                // Top bar (adapts to 2 compact rows on narrow/portrait/transcript-split panes so title is never crushed)
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    IconButton(onClick = {
-                        onAnyInteraction()
-                        onBackClick()
-                    }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White,
-                        )
-                    }
+                    val stackTopActions = maxWidth < 520.dp
+                    val topBarActions: @Composable () -> Unit = {
+                        if (snapshot.hasDualStream) {
+                            val isSideBySide = canUseSideBySide &&
+                                snapshot.dualLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        BidiText(
-                            text = title,
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (courseName.isNotBlank()) {
-                            BidiText(
-                                text = courseName,
-                                color = Color.White.copy(alpha = 0.75f),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    if (snapshot.hasDualStream) {
-                        val isSideBySide = canUseSideBySide &&
-                            snapshot.dualLayoutMode == DualStreamLayoutMode.SIDE_BY_SIDE
-
-                        Surface(
-                            onClick = {
-                                onAnyInteraction()
-                                onToggleDualCamera()
-                            },
-                            color = if (snapshot.isDualActiveInMain) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                Color.White.copy(alpha = 0.18f)
-                            },
-                            shape = RoundedCornerShape(18.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Cameraswitch,
-                                    contentDescription = "Switch camera",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = if (snapshot.isDualActiveInMain) "Cam 2" else "Cam 1",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-
-                        if (canUseSideBySide) {
                             Surface(
                                 onClick = {
                                     onAnyInteraction()
-                                    onToggleDualLayout()
+                                    onToggleDualCamera()
                                 },
-                                color = if (isSideBySide) {
+                                color = if (snapshot.isDualActiveInMain) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     Color.White.copy(alpha = 0.18f)
@@ -299,34 +237,105 @@ fun PlayerControlsOverlay(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.ViewColumn,
-                                        contentDescription = if (isSideBySide) {
-                                            "Switch to floating overlay"
-                                        } else {
-                                            "Switch to side-by-side split"
-                                        },
+                                        imageVector = Icons.Outlined.Cameraswitch,
+                                        contentDescription = "Switch camera",
                                         tint = Color.White,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = if (isSideBySide) "Split" else "Overlay",
+                                        text = if (snapshot.isDualActiveInMain) "Cam 2" else "Cam 1",
                                         color = Color.White,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+
+                            if (canUseSideBySide) {
+                                Surface(
+                                    onClick = {
+                                        onAnyInteraction()
+                                        onToggleDualLayout()
+                                    },
+                                    color = if (isSideBySide) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.White.copy(alpha = 0.18f)
+                                    },
+                                    shape = RoundedCornerShape(18.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ViewColumn,
+                                            contentDescription = if (isSideBySide) {
+                                                "Switch to floating overlay"
+                                            } else {
+                                                "Switch to side-by-side split"
+                                            },
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = if (isSideBySide) "Split" else "Overlay",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!isSideBySide) {
+                                IconButton(onClick = {
+                                    onAnyInteraction()
+                                    onToggleMiniOverlay()
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ViewInAr,
+                                        contentDescription = "Toggle mini camera overlay",
+                                        tint = if (snapshot.isMiniOverlayVisible) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.White
+                                        },
                                     )
                                 }
                             }
                         }
 
-                        if (!isSideBySide) {
+                        if (subtitles.isNotEmpty()) {
                             IconButton(onClick = {
                                 onAnyInteraction()
-                                onToggleMiniOverlay()
+                                activePanel = PlayerOverlayPanel.SUBTITLES
                             }) {
                                 Icon(
-                                    imageVector = Icons.Outlined.ViewInAr,
-                                    contentDescription = "Toggle mini camera overlay",
-                                    tint = if (snapshot.isMiniOverlayVisible) {
+                                    imageVector = Icons.Outlined.ClosedCaption,
+                                    contentDescription = "Subtitles",
+                                    tint = if (snapshot.selectedSubtitleLanguage != null) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        Color.White.copy(alpha = 0.7f)
+                                    },
+                                )
+                            }
+
+                            IconButton(onClick = {
+                                onAnyInteraction()
+                                activePanel = null
+                                onToggleTranscript()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.Subject,
+                                    contentDescription = "Transcript",
+                                    tint = if (isTranscriptOpen) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         Color.White
@@ -334,50 +343,109 @@ fun PlayerControlsOverlay(
                                 )
                             }
                         }
-                    }
-
-                    if (subtitles.isNotEmpty()) {
-                        IconButton(onClick = {
-                            onAnyInteraction()
-                            activePanel = PlayerOverlayPanel.SUBTITLES
-                        }) {
-                            Icon(
-                                imageVector = Icons.Outlined.ClosedCaption,
-                                contentDescription = "Subtitles",
-                                tint = if (snapshot.selectedSubtitleLanguage != null) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    Color.White.copy(alpha = 0.7f)
-                                },
-                            )
-                        }
 
                         IconButton(onClick = {
                             onAnyInteraction()
-                            activePanel = null
-                            onToggleTranscript()
+                            onEnterPipClick()
                         }) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Subject,
-                                contentDescription = "Transcript",
-                                tint = if (isTranscriptOpen) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    Color.White
-                                },
+                                imageVector = Icons.Outlined.PictureInPictureAlt,
+                                contentDescription = "Picture in Picture",
+                                tint = Color.White,
                             )
                         }
                     }
 
-                    IconButton(onClick = {
-                        onAnyInteraction()
-                        onEnterPipClick()
-                    }) {
-                        Icon(
-                            imageVector = Icons.Outlined.PictureInPictureAlt,
-                            contentDescription = "Picture in Picture",
-                            tint = Color.White,
-                        )
+                    if (stackTopActions) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                IconButton(onClick = {
+                                    onAnyInteraction()
+                                    onBackClick()
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = Color.White,
+                                    )
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    BidiText(
+                                        text = title,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (courseName.isNotBlank()) {
+                                        BidiText(
+                                            text = courseName,
+                                            color = Color.White.copy(alpha = 0.75f),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                topBarActions()
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IconButton(onClick = {
+                                onAnyInteraction()
+                                onBackClick()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = Color.White,
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                BidiText(
+                                    text = title,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (courseName.isNotBlank()) {
+                                    BidiText(
+                                        text = courseName,
+                                        color = Color.White.copy(alpha = 0.75f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            topBarActions()
+                        }
                     }
                 }
 
@@ -461,7 +529,7 @@ fun PlayerControlsOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -469,6 +537,10 @@ fun PlayerControlsOverlay(
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
 
                         Row(
@@ -519,6 +591,8 @@ fun PlayerControlsOverlay(
                                         color = Color.White,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
@@ -728,9 +802,10 @@ private fun SpeedAndAudioFloatingPanel(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -739,6 +814,9 @@ private fun SpeedAndAudioFloatingPanel(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Surface(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
@@ -749,6 +827,8 @@ private fun SpeedAndAudioFloatingPanel(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                             )
                         }
@@ -881,7 +961,11 @@ private fun SpeedAndAudioFloatingPanel(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("Reset 1.0×", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            "Reset 1.0×",
+                            style = MaterialTheme.typography.labelMedium,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
                     }
 
                     FilledTonalButton(
@@ -898,9 +982,17 @@ private fun SpeedAndAudioFloatingPanel(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.size(6.dp))
-                            Text("Default", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                "Default",
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
                         } else {
-                            Text("Save as default", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                "Save as default",
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
                         }
                     }
                 }
@@ -943,13 +1035,15 @@ private fun SpeedAndAudioFloatingPanel(
                             if (audioBoostPercent > 100) {
                                 TextButton(
                                     onClick = { onAudioBoostChange(100) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(26.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 32.dp),
                                 ) {
                                     Text(
                                         text = "Reset",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White.copy(alpha = 0.75f),
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }

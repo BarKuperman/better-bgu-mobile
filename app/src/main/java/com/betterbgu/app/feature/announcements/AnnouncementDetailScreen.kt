@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -90,7 +92,11 @@ import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.HtmlTableBlock
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    ExperimentalLayoutApi::class,
+)
 @Composable
 fun AnnouncementDetailScreen(
     viewModel: AnnouncementDetailViewModel,
@@ -135,7 +141,7 @@ fun AnnouncementDetailScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Course")
+                                Text("Course", maxLines = 1, softWrap = false)
                             }
                         }
                         val moodleUrl = announcement?.discussionUrl?.takeIf { it.isNotBlank() }
@@ -174,7 +180,7 @@ fun AnnouncementDetailScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Course")
+                                Text("Course", maxLines = 1, softWrap = false)
                             }
                         }
                         val moodleUrl = announcement?.discussionUrl?.takeIf { it.isNotBlank() }
@@ -265,23 +271,28 @@ fun AnnouncementDetailScreen(
                             fontWeight = FontWeight.Bold,
                         )
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             if (announcement.authorName.isNotBlank()) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Person,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                BidiText(
-                                    text = announcement.authorName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.Medium,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Person,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    BidiText(
+                                        text = announcement.authorName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
                             if (announcement.createdText.isNotBlank()) {
                                 Text(
@@ -591,8 +602,6 @@ internal fun AttachmentCard(
                     text = attachment.filename,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (attachment.fileSize > 0L) {
                     Text(
@@ -636,6 +645,7 @@ internal fun PrivateReplyPill() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReplyCard(
     reply: AnnouncementReply,
@@ -656,9 +666,9 @@ private fun ReplyCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (reply.authorName.isNotBlank()) {
                     BidiText(

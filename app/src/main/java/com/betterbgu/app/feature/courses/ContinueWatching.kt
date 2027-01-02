@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,15 +48,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.betterbgu.app.core.database.ContinueWatchingItem
 import com.betterbgu.app.ui.theme.BidiText
-import com.betterbgu.app.ui.theme.StudyBannerShape
-import com.betterbgu.app.ui.theme.StudyRow
 
 // Draw the ribbon only in the trailing part of the banner. Geometry is cached until resize.
 private fun Modifier.lectureWave(color: Color) = drawWithCache {
@@ -97,7 +95,7 @@ internal fun ContinueWatching(
     val end = highlight.copy(alpha = 0.24f).compositeOver(Color(0xFF080D07))
     Surface(
         onClick = { onPlay(latest) },
-        shape = StudyBannerShape,
+        shape = RoundedCornerShape(16.dp),
         color = start,
         contentColor = Color.White,
         modifier = modifier.fillMaxWidth(),
@@ -105,95 +103,143 @@ internal fun ContinueWatching(
         Column(
             Modifier.background(Brush.horizontalGradient(listOf(start, end)))
                 .lectureWave(highlight)
-                .padding(start = 18.dp, end = 12.dp, bottom = 16.dp),
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp),
         ) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(Icons.Outlined.VideoLibrary, contentDescription = null, tint = highlight, modifier = Modifier.size(17.dp))
+                Icon(Icons.Outlined.VideoLibrary, contentDescription = null, tint = highlight, modifier = Modifier.size(14.dp))
                 Text(
                     "CONTINUE WATCHING",
-                    modifier = Modifier.weight(1f).padding(start = 3.dp),
+                    modifier = Modifier.weight(1f).padding(start = 2.dp),
                     color = highlight,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 if (lectures.size > 1) {
-                    TextButton(onClick = { showAll = true }) {
-                        Text("All (${lectures.size})", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    TextButton(
+                        onClick = { showAll = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.heightIn(min = 32.dp),
+                    ) {
+                        Text(
+                            "All (${lectures.size})",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
-                IconButton(onClick = { onDismiss(latest) }) {
+                IconButton(
+                    onClick = { onDismiss(latest) },
+                    modifier = Modifier.size(34.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "Dismiss continue watching",
                         tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
             BidiText(
                 text = latest.lectureTitle,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(0.73f),
+                modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
             )
             if (latest.courseName.isNotBlank()) {
                 BidiText(
                     text = latest.courseName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.85f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(0.73f).padding(top = 3.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.82f),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp, end = 8.dp),
                 )
             }
             Row(
-                Modifier.fillMaxWidth().padding(top = 16.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.size(40.dp).background(highlight, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "Resume lecture", tint = Color.Black)
+                Box(Modifier.size(28.dp).background(highlight, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "Resume lecture",
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
                 progress.fraction?.let { fraction ->
                     LinearProgressIndicator(
                         progress = { fraction },
-                        modifier = Modifier.weight(1f).height(5.dp),
+                        modifier = Modifier.weight(1f).height(4.dp),
                         color = highlight,
                         trackColor = Color.White.copy(alpha = 0.28f),
                     )
                 }
-                Text(progress.label, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    progress.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }
 
     if (showAll) {
         ModalBottomSheet(onDismissRequest = { showAll = false }) {
-            Text("Continue watching", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
+            Text(
+                "Continue watching",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
             LazyColumn {
                 items(lectures, key = { it.lectureId }) { item ->
-                    StudyRow(
-                        title = item.lectureTitle,
-                        subtitle = item.courseName,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            showAll = false
-                            onPlay(item)
-                        }.padding(horizontal = 20.dp),
-                        leading = { LectureThumbnail(item) },
-                        trailing = {
-                            Text(
-                                LectureProgress.from(item.positionMs, item.durationMs).label,
-                                style = MaterialTheme.typography.labelMedium,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showAll = false
+                                onPlay(item)
+                            }
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        LectureThumbnail(item)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            BidiText(
+                                text = item.lectureTitle,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
                             )
-                        },
-                    )
+                            if (item.courseName.isNotBlank()) {
+                                BidiText(
+                                    text = item.courseName,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                        Text(
+                            LectureProgress.from(item.positionMs, item.durationMs).label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }

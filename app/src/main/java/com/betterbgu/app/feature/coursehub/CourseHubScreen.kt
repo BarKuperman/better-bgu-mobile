@@ -543,7 +543,7 @@ private fun CourseHubTile(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 Surface(
@@ -560,6 +560,8 @@ private fun CourseHubTile(
                     }
                 }
 
+                Spacer(modifier = Modifier.weight(1f))
+
                 if (!tile.badgeText.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -568,6 +570,7 @@ private fun CourseHubTile(
                         } else {
                             courseAccent?.container ?: MaterialTheme.colorScheme.primaryContainer
                         },
+                        modifier = Modifier.weight(1f, fill = false),
                     ) {
                         Text(
                             text = tile.badgeText,
@@ -578,7 +581,7 @@ private fun CourseHubTile(
                             } else {
                                 courseAccent?.onContainer ?: MaterialTheme.colorScheme.onPrimaryContainer
                             },
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
@@ -594,15 +597,13 @@ private fun CourseHubTile(
                     text = tile.section.label,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = tile.subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -659,15 +660,13 @@ private fun CoursePageBannerCard(
                     text = tile.section.label,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = tile.subtitle.ifBlank { "Syllabus, notes, links & activities" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Icon(

@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -70,7 +72,7 @@ import com.betterbgu.app.ui.theme.ListDetailPane
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AllAnnouncementsScreen(
     viewModel: AllAnnouncementsViewModel,
@@ -108,12 +110,19 @@ fun AllAnnouncementsScreen(
                 TopAppBar(
                     title = {
                         Column {
-                            Text("Notifications", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Notifications",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             if (uiState.combinedUnreadCount > 0) {
                                 Text(
                                     text = "${uiState.combinedUnreadCount} unread",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -212,19 +221,20 @@ fun AllAnnouncementsScreen(
                             )
 
                             if (uiState.selectedTab == NotificationsHubTab.ANNOUNCEMENTS) {
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     FilterChip(
                                         selected = uiState.selectedFilter == AllAnnouncementsFilter.ALL,
                                         onClick = { viewModel.selectFilter(AllAnnouncementsFilter.ALL) },
-                                        label = { Text("All courses") },
+                                        label = { Text("All courses", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     )
                                     FilterChip(
                                         selected = uiState.selectedFilter == AllAnnouncementsFilter.STARRED,
                                         onClick = { viewModel.selectFilter(AllAnnouncementsFilter.STARRED) },
-                                        label = { Text("Starred") },
+                                        label = { Text("Starred", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     )
                                     FilterChip(
                                         selected = uiState.selectedFilter == AllAnnouncementsFilter.UNREAD,
@@ -232,19 +242,22 @@ fun AllAnnouncementsScreen(
                                         label = {
                                             Text(
                                                 if (uiState.totalUnreadCount > 0) "Unread (${uiState.totalUnreadCount})" else "Unread",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         },
                                     )
                                 }
                             } else if (uiState.selectedTab == NotificationsHubTab.BGU_INBOX) {
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     FilterChip(
                                         selected = !uiState.bguInboxUnreadOnly,
                                         onClick = { viewModel.setBguInboxUnreadOnly(false) },
-                                        label = { Text("All messages") },
+                                        label = { Text("All messages", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     )
                                     FilterChip(
                                         selected = uiState.bguInboxUnreadOnly,
@@ -252,6 +265,8 @@ fun AllAnnouncementsScreen(
                                         label = {
                                             Text(
                                                 if (uiState.unreadBguInboxCount > 0) "Unread (${uiState.unreadBguInboxCount})" else "Unread",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         },
                                     )

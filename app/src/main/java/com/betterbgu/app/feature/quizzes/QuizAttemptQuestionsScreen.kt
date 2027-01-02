@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -367,6 +369,7 @@ fun QuizAttemptQuestionsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuizQuestionCard(
     question: ParsedQuizQuestion,
@@ -407,10 +410,10 @@ private fun QuizQuestionCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Question Header
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -421,6 +424,8 @@ private fun QuizQuestionCard(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
@@ -428,12 +433,9 @@ private fun QuizQuestionCard(
                     text = MoodleQuizParsers.formatQuestionTypeLabel(question.type),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (question.markText.isNotBlank()) {
-                    Text(
+                    BidiText(
                         text = question.markText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -445,7 +447,7 @@ private fun QuizQuestionCard(
                         shape = RoundedCornerShape(999.dp),
                         color = stateBg,
                     ) {
-                        Text(
+                        BidiText(
                             text = question.status,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,

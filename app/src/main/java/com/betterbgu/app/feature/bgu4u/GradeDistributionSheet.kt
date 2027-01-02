@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -865,19 +866,17 @@ private fun TabletTopBarCourseIdentity(
     campus: BguCampus,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         BidiText(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
         )
 
         FlowRow(
@@ -923,7 +922,7 @@ private fun TabletTopBarCourseIdentity(
                         text = departmentNameHe,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
@@ -966,7 +965,8 @@ private fun CohortSegmentedTrack(
         },
         modifier = modifier.fillMaxWidth(),
     ) {
-        if (cohorts.size <= 4) {
+        val scrollableCohorts = cohorts.size > 3 || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+        if (!scrollableCohorts) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1263,10 +1263,11 @@ private fun DistributionMainBodySection(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 text = "התפלגות לפי טווח ציונים",
@@ -1445,7 +1446,7 @@ private fun DistributionMainBodySection(
                                     text = subtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1481,6 +1482,7 @@ private fun DistributionMainBodySection(
                                             fontWeight = FontWeight.Bold,
                                             color = deltaToneColor,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     Text(
@@ -1489,6 +1491,7 @@ private fun DistributionMainBodySection(
                                         fontWeight = FontWeight.SemiBold,
                                         color = deltaToneColor,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
 
@@ -1514,6 +1517,8 @@ private fun DistributionMainBodySection(
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         )
                                     }
@@ -1710,10 +1715,11 @@ private fun TabletGradeBandBreakdownCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = "חלוקה לפי קבוצות ציונים",
@@ -1780,6 +1786,7 @@ private fun TabletGradeBandBreakdownCard(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -1790,13 +1797,16 @@ private fun TabletGradeBandBreakdownCard(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Text(
                                 text = "${item.count} נבחנים",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -1874,7 +1884,7 @@ private fun CourseDistributionHeaderBlock(
                         text = departmentNameHe,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     )
@@ -1942,16 +1952,16 @@ private fun TermSwitcherBar(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             modifier = Modifier
                 .weight(1f)
-                .height(38.dp)
+                .heightIn(min = 38.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClick = onOpenPicker),
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1965,6 +1975,7 @@ private fun TermSwitcherBar(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (isEnrolledSitting) {
                         Surface(
@@ -2153,7 +2164,7 @@ private fun MultiYearComparisonCard(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp),
+                                .heightIn(min = 44.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.BarChart,
@@ -2440,6 +2451,7 @@ private fun MultiYearFilterPill(
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = fg,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
         )
     }
@@ -2472,13 +2484,15 @@ private fun MultiYearKpiTile(
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!extra.isNullOrBlank()) {
@@ -2488,7 +2502,9 @@ private fun MultiYearKpiTile(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = extraColor,
-                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -2557,10 +2573,11 @@ private fun MultiYearTrendChart(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2605,15 +2622,16 @@ private fun MultiYearTrendChart(
             }
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                val fontScaleFactor = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
                 val valueStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
                 val axisStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp)
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(142.dp)
+                        .height((142f * fontScaleFactor).dp)
                         .pointerInput(points) {
                             detectTapGestures { tapOffset ->
-                                val padL = 28.dp.toPx()
+                                val padL = (28f * fontScaleFactor).dp.toPx()
                                 val padR = 16.dp.toPx()
                                 val plotW = (size.width - padL - padR).coerceAtLeast(1f)
                                 val nearest = points.indices.minByOrNull { idx ->
@@ -2630,10 +2648,18 @@ private fun MultiYearTrendChart(
                             }
                         },
                 ) {
-                    val padL = 28.dp.toPx()
+                    val maxAxisLayout = textMeasurer.measure(
+                        text = String.format(Locale.US, "%.0f", maxVal),
+                        style = axisStyle.copy(color = labelColor),
+                    )
+                    val minAxisLayout = textMeasurer.measure(
+                        text = String.format(Locale.US, "%.0f", minVal),
+                        style = axisStyle.copy(color = labelColor),
+                    )
+                    val padL = maxOf(28.dp.toPx(), maxOf(maxAxisLayout.size.width, minAxisLayout.size.width) + 6.dp.toPx())
                     val padR = 16.dp.toPx()
-                    val padT = 20.dp.toPx()
-                    val padB = 26.dp.toPx()
+                    val padT = (20f * fontScaleFactor).dp.toPx()
+                    val padB = (26f * fontScaleFactor).dp.toPx()
                     val plotW = (size.width - padL - padR).coerceAtLeast(1f)
                     val plotH = (size.height - padT - padB).coerceAtLeast(1f)
 
@@ -2662,20 +2688,12 @@ private fun MultiYearTrendChart(
                         strokeWidth = 1.dp.toPx(),
                     )
 
-                    val maxAxisLayout = textMeasurer.measure(
-                        text = String.format(Locale.US, "%.0f", maxVal),
-                        style = axisStyle.copy(color = labelColor),
-                    )
                     drawText(
                         textLayoutResult = maxAxisLayout,
                         topLeft = Offset(
                             (padL - maxAxisLayout.size.width - 4.dp.toPx()).coerceAtLeast(0f),
                             padT - maxAxisLayout.size.height / 2f,
                         ),
-                    )
-                    val minAxisLayout = textMeasurer.measure(
-                        text = String.format(Locale.US, "%.0f", minVal),
-                        style = axisStyle.copy(color = labelColor),
                     )
                     drawText(
                         textLayoutResult = minAxisLayout,
@@ -2851,6 +2869,7 @@ private fun MultiYearBandRow(
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (isMine) {
                         Surface(
@@ -3123,16 +3142,17 @@ private fun TermPickerContent(
         ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = "בחירת שנה וסמסטר",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = onDismiss) {
-                        Text("סגור")
+                        Text("סגור", maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -3187,7 +3207,7 @@ private fun TermPickerContent(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -3195,6 +3215,7 @@ private fun TermPickerContent(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { showOlderYears = !showOlderYears }) {
                             Text(if (showOlderYears) "הסתר שנים ישנות" else "שנים ישנות יותר (1998+)")
@@ -3272,11 +3293,14 @@ private fun TermPickerContent(
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp)
+                                    .heightIn(min = 40.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable(role = Role.Tab) { draftSemester = semNum },
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                ) {
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelLarge,
@@ -3286,6 +3310,7 @@ private fun TermPickerContent(
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
+                                        textAlign = TextAlign.Center,
                                     )
                                 }
                             }
@@ -3298,7 +3323,7 @@ private fun TermPickerContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp),
+                        .heightIn(min = 46.dp),
                 ) {
                     Text(
                         text = "טען התפלגות (${Bgu4uRules.formatSemesterLabelHe(draftYear, draftSemester)})",
@@ -3357,7 +3382,7 @@ private fun CompactSourceStrip(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = content,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
@@ -3368,6 +3393,7 @@ private fun CompactSourceStrip(
                         color = content.copy(alpha = 0.8f),
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             } else {
@@ -3389,6 +3415,7 @@ private fun CompactSourceStrip(
                             style = MaterialTheme.typography.labelSmall,
                             color = content.copy(alpha = 0.78f),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -3484,9 +3511,10 @@ private fun UnavailableDistributionCard(
             )
             if (!isExam) {
                 Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (canStepOlder) {
                         Button(
@@ -3525,154 +3553,178 @@ private fun DistributionHistogramBars(
     val idleBarColor = highlightColor.copy(alpha = 0.30f)
     val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val maxBarHeightFloat = if (isTabletLayout) 152f else 118f
-    val rowHeightDp = if (isTabletLayout) 210.dp else 172.dp
-    val topCalloutHeight = if (isTabletLayout && mean != null) 24.dp else 0.dp
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
 
     // Keep grade scale strictly LTR (0-55 on left -> 95+ on right)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(rowHeightDp + topCalloutHeight),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             val totalWidth = maxWidth
+            val compactBuckets = !isTabletLayout && (totalWidth < 340.dp || fontScale > 1.15f)
+            val bucketTextStyle = if (compactBuckets) {
+                MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp)
+            } else {
+                MaterialTheme.typography.labelSmall
+            }
             val meanFraction = mean?.let { GradeDistributionLayoutRules.meanMarkerFraction(it) }
 
-            // Subtle horizontal dashed gridlines + vertical mean line cleanly behind bars only (never over counts)
-            if (isTabletLayout) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = topCalloutHeight + 24.dp, bottom = 24.dp)
-                        .fillMaxHeight(),
-                ) {
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-                    listOf(0f, 0.5f, 1f).forEach { frac ->
-                        val y = size.height * frac
-                        drawLine(
-                            color = gridLineColor,
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dash,
-                        )
-                    }
-                    if (meanFraction != null) {
-                        val x = size.width * meanFraction
-                        drawLine(
-                            color = highlightColor.copy(alpha = 0.65f),
-                            start = Offset(x, 0f),
-                            end = Offset(x, size.height),
-                            strokeWidth = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
-                        )
-                    }
-                }
-            }
-
-            // Dedicated top lane for Tablet Mean Callout pill (never collides with bar counts)
-            if (isTabletLayout && mean != null && meanFraction != null) {
-                val pillWidthEstimate = 84.dp
-                val rawX = totalWidth * meanFraction - pillWidthEstimate / 2
-                val clampedX = rawX.coerceIn(0.dp, (totalWidth - pillWidthEstimate).coerceAtLeast(0.dp))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = highlightContainerColor,
-                    modifier = Modifier
-                        .offset(x = clampedX, y = 0.dp)
-                        .widthIn(min = 64.dp),
-                ) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                        Text(
-                            text = "ממוצע ${String.format(Locale.US, "%.1f", mean)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = highlightOnContainerColor,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = topCalloutHeight)
-                    .height(rowHeightDp),
-                horizontalArrangement = Arrangement.spacedBy(if (isTabletLayout) 4.dp else 3.dp),
-                verticalAlignment = Alignment.Bottom,
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                buckets.forEachIndexed { idx, bucket ->
-                    val isMine = idx == studentBucketIndex
-                    val isSelected = idx == selectedBucketIndex
-                    val isBandFocused = selectedBandFilter != null &&
-                        GradeDistributionLayoutRules.bandForBucketLabel(bucket.label) == selectedBandFilter
-                    val fraction = (bucket.count.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)
-                    val targetHeightDp = if (bucket.count == 0) {
-                        3.dp
-                    } else {
-                        (fraction * maxBarHeightFloat).coerceAtLeast(9f).dp
-                    }
-                    val animatedBarHeight by animateDpAsState(
-                        targetValue = targetHeightDp,
-                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                        label = "histBar_$idx",
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
-                            )
-                            .clickable { onSelectBucket(idx) }
-                            .padding(vertical = 3.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
-                    ) {
-                        Text(
-                            text = bucket.count.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isMine || isSelected || isBandFocused) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isMine) highlightColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Box(
+                // Dedicated top lane for Tablet Mean Callout pill (grows naturally with fontScale)
+                if (isTabletLayout && mean != null && meanFraction != null) {
+                    val pillWidthEstimate = (88f * fontScale.coerceIn(1f, 1.4f)).dp
+                    val rawX = totalWidth * meanFraction - pillWidthEstimate / 2
+                    val clampedX = rawX.coerceIn(0.dp, (totalWidth - pillWidthEstimate).coerceAtLeast(0.dp))
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = highlightContainerColor,
                             modifier = Modifier
-                                .fillMaxWidth(0.76f)
-                                .height(animatedBarHeight)
-                                .clip(
-                                    RoundedCornerShape(
-                                        topStart = 5.dp,
-                                        topEnd = 5.dp,
-                                        bottomStart = 2.dp,
-                                        bottomEnd = 2.dp,
-                                    ),
+                                .offset(x = clampedX, y = 0.dp)
+                                .widthIn(min = 64.dp),
+                        ) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                Text(
+                                    text = "ממוצע ${String.format(Locale.US, "%.1f", mean)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = highlightOnContainerColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
-                                .background(
-                                    when {
-                                        isMine -> highlightColor
-                                        isSelected || isBandFocused -> highlightColor.copy(alpha = 0.62f)
-                                        else -> idleBarColor
-                                    },
-                                ),
-                        )
-                        Spacer(modifier = Modifier.height(5.dp))
-                        Text(
-                            text = Bgu4uRules.formatBucketShortLabel(bucket.label),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isMine || isSelected || isBandFocused) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isMine || isSelected || isBandFocused) {
-                                MaterialTheme.colorScheme.onSurface
+                            }
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    // Subtle horizontal dashed gridlines + vertical mean line behind bars only
+                    if (isTabletLayout) {
+                        Canvas(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .padding(top = 24.dp, bottom = 24.dp),
+                        ) {
+                            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                            listOf(0f, 0.5f, 1f).forEach { frac ->
+                                val y = size.height * frac
+                                drawLine(
+                                    color = gridLineColor,
+                                    start = Offset(0f, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = 1.dp.toPx(),
+                                    pathEffect = dash,
+                                )
+                            }
+                            if (meanFraction != null) {
+                                val x = size.width * meanFraction
+                                drawLine(
+                                    color = highlightColor.copy(alpha = 0.65f),
+                                    start = Offset(x, 0f),
+                                    end = Offset(x, size.height),
+                                    strokeWidth = 1.5.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(if (isTabletLayout) 4.dp else 2.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        buckets.forEachIndexed { idx, bucket ->
+                            val isMine = idx == studentBucketIndex
+                            val isSelected = idx == selectedBucketIndex
+                            val isBandFocused = selectedBandFilter != null &&
+                                GradeDistributionLayoutRules.bandForBucketLabel(bucket.label) == selectedBandFilter
+                            val fraction = (bucket.count.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)
+                            val targetHeightDp = if (bucket.count == 0) {
+                                3.dp
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
+                                (fraction * maxBarHeightFloat).coerceAtLeast(9f).dp
+                            }
+                            val animatedBarHeight by animateDpAsState(
+                                targetValue = targetHeightDp,
+                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                label = "histBar_$idx",
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                                    )
+                                    .clickable { onSelectBucket(idx) }
+                                    .padding(vertical = 3.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(maxBarHeightFloat.dp + 24.dp),
+                                    contentAlignment = Alignment.BottomCenter,
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Bottom,
+                                    ) {
+                                        Text(
+                                            text = bucket.count.toString(),
+                                            style = bucketTextStyle,
+                                            fontWeight = if (isMine || isSelected || isBandFocused) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isMine) highlightColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.76f)
+                                                .height(animatedBarHeight)
+                                                .clip(
+                                                    RoundedCornerShape(
+                                                        topStart = 5.dp,
+                                                        topEnd = 5.dp,
+                                                        bottomStart = 2.dp,
+                                                        bottomEnd = 2.dp,
+                                                    ),
+                                                )
+                                                .background(
+                                                    when {
+                                                        isMine -> highlightColor
+                                                        isSelected || isBandFocused -> highlightColor.copy(alpha = 0.62f)
+                                                        else -> idleBarColor
+                                                    },
+                                                ),
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Text(
+                                    text = Bgu4uRules.formatBucketShortLabel(bucket.label),
+                                    style = bucketTextStyle,
+                                    fontWeight = if (isMine || isSelected || isBandFocused) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isMine || isSelected || isBandFocused) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -3703,11 +3755,14 @@ private fun CohortSegment(
         shape = RoundedCornerShape(10.dp),
         color = if (selected) selectedBg else Color.Transparent,
         modifier = modifier
-            .height(38.dp)
+            .heightIn(min = 38.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Tab, onClick = onClick),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = if (compactHorizontalPadding) 6.dp else 12.dp, vertical = 6.dp),
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
@@ -3717,7 +3772,6 @@ private fun CohortSegment(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = if (compactHorizontalPadding) 6.dp else 12.dp),
             )
         }
     }
@@ -3749,12 +3803,15 @@ private fun GradeTypePill(
         shape = shape,
         color = bg,
         modifier = modifier
-            .height(if (compactInTrack) 38.dp else 40.dp)
+            .heightIn(min = if (compactInTrack) 38.dp else 40.dp)
             .alpha(if (enabled) 1f else 0.42f)
             .clip(shape)
             .clickable(enabled = enabled, role = Role.Tab, onClick = onClick),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
@@ -3764,7 +3821,6 @@ private fun GradeTypePill(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
     }
@@ -3793,7 +3849,8 @@ private fun CompactStatTile(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -3803,6 +3860,7 @@ private fun CompactStatTile(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
