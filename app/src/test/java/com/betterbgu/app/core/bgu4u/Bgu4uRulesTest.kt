@@ -7,6 +7,7 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uMoedGrade
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.core.network.bgu4u.ParsedPage22ExamRow
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -26,6 +27,11 @@ class Bgu4uRulesTest {
         assertEquals("תשפ\"ו · א'", Bgu4uRules.formatSemesterLabelHe(2026, 1))
         assertEquals("תשפ\"ו · ב'", Bgu4uRules.formatSemesterLabelHe(2026, 2))
         assertEquals("תשפ\"ז · קיץ", Bgu4uRules.formatSemesterLabelHe(2027, 3))
+        assertEquals("2025 · א'", Bgu4uRules.formatSemesterLabelHe(2025, 1, AcademicYearFormat.GREGORIAN))
+        assertEquals("2026 · ב'", Bgu4uRules.formatSemesterLabelHe(2026, 2, AcademicYearFormat.GREGORIAN))
+        assertEquals("פטורים", Bgu4uRules.formatSemesterLabelHe(0, 0, AcademicYearFormat.GREGORIAN))
+        assertEquals("2022–2026", Bgu4uRules.formatAcademicYearRange(2022, 2026, AcademicYearFormat.GREGORIAN))
+        assertEquals("תשפ\"ב–תשפ\"ו", Bgu4uRules.formatAcademicYearRange(2022, 2026, AcademicYearFormat.HEBREW))
     }
 
     @Test

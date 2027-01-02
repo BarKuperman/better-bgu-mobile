@@ -534,9 +534,12 @@ fun CalendarExamDetailContent(
                 )
             }
 
+            val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
             val extraMeta = buildList {
                 row.campusDisplay?.let { add("Campus" to it) }
-                row.exam.semesterTitle.takeIf { it.isNotBlank() }?.let { add("Semester" to it) }
+                row.exam.semesterTitle.takeIf { it.isNotBlank() }?.let {
+                    add("Semester" to GezerExamRules.formatSemesterTitle(it, yearFormat))
+                }
                 row.exam.examPeriod.takeIf { it.isNotBlank() }?.let { add("Period" to it) }
                 row.exam.groupNumber.takeIf { it.isNotBlank() }?.let { add("Group" to it) }
             }

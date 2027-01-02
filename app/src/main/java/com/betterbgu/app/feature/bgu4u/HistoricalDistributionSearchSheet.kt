@@ -609,12 +609,16 @@ private fun CatalogCourseRow(
                             maxLines = 1,
                         )
                     }
+                    val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                     val meta = buildList {
                         hit.matchedPreviousCode?.takeIf { it != hit.course.courseCode }?.let { prev ->
                             add("קוד קודם $prev")
                         }
                         hit.departmentNameHe?.takeIf { it.isNotBlank() }?.let { add(it) }
-                        hit.activeYearRangeHe?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        val yearRange = com.betterbgu.app.core.bgu4u.BguCourseCatalogRules
+                            .formatActiveYearRangeHe(hit.course.terms, yearFormat)
+                            ?: hit.activeYearRangeHe
+                        yearRange?.takeIf { it.isNotBlank() }?.let { add(it) }
                     }.joinToString(" · ")
                     if (meta.isNotEmpty()) {
                         Text(
@@ -703,8 +707,9 @@ private fun EnrolledQuickRow(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
+                    val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                     Text(
-                        text = "· ${Bgu4uRules.formatSemesterLabelHe(course.entity.year, course.entity.semester)}",
+                        text = "· ${Bgu4uRules.formatSemesterLabelHe(course.entity.year, course.entity.semester, yearFormat)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

@@ -11,6 +11,7 @@ import com.betterbgu.app.core.network.bgu4u.Bgu4uParsers
 import com.betterbgu.app.core.network.bgu4u.Bgu4uSittingType
 import com.betterbgu.app.core.network.bgu4u.GradeDistributionBucket
 import com.betterbgu.app.core.network.bgu4u.ParsedPage22ExamRow
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -125,6 +126,8 @@ data class Bgu4uSemesterKey(
 ) {
     val id: String get() = if (year == 0 && semester == 0) "EXEMPT" else "$year-$semester"
     val displayLabelHe: String get() = Bgu4uRules.formatSemesterLabelHe(year, semester)
+    fun displayLabel(yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW): String =
+        Bgu4uRules.formatSemesterLabelHe(year, semester, yearFormat)
 }
 
 data class Bgu4uSemesterSummary(
@@ -622,16 +625,43 @@ object Bgu4uRules {
             ?: record.lecturerEn.trim()
     }
 
-    fun formatSemesterLabelHe(year: Int, semester: Int): String {
+    fun formatSemesterLabelHe(
+        year: Int,
+        semester: Int,
+        yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
+    ): String {
         if (year == 0 && semester == 0) return "פטורים"
-        val hebrewYear = formatHebrewAcademicYear(year)
+        val yearLabel = formatAcademicYear(year, yearFormat)
         val semName = when (semester) {
             1 -> "א'"
             2 -> "ב'"
             3 -> "קיץ"
             else -> semester.toString()
         }
-        return if (hebrewYear != null) "$hebrewYear · $semName" else "$year · $semName"
+        return "$yearLabel · $semName"
+    }
+
+    /**
+     * Formats an academic year according to the user's [yearFormat] preference
+     * (e.g. `2025` -> `"תשפ\"ה"` in [AcademicYearFormat.HEBREW] or `"2025"` in [AcademicYearFormat.GREGORIAN]).
+     */
+    fun formatAcademicYear(
+        gregorianYear: Int,
+        yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
+    ): String = when (yearFormat) {
+        AcademicYearFormat.GREGORIAN -> gregorianYear.toString()
+        AcademicYearFormat.HEBREW -> formatHebrewAcademicYear(gregorianYear) ?: gregorianYear.toString()
+    }
+
+    fun formatAcademicYearRange(
+        minYear: Int,
+        maxYear: Int,
+        yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
+    ): String {
+        val lo = formatAcademicYear(minYear, yearFormat)
+        if (minYear == maxYear) return lo
+        val hi = formatAcademicYear(maxYear, yearFormat)
+        return "$lo–$hi"
     }
 
     /**

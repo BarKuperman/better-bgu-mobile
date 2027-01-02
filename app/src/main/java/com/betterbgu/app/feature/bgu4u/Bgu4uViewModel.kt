@@ -1652,8 +1652,9 @@ class Bgu4uViewModel(
             localControls.update {
                 it.copy(distributionSheet = it.distributionSheet?.copy(isSharing = true))
             }
+            val yearFormat = settingsRepository.currentSettings().academicYearFormat
             val semLabel = buildString {
-                append(Bgu4uRules.formatSemesterLabelHe(sheet.year, sheet.semester))
+                append(Bgu4uRules.formatSemesterLabelHe(sheet.year, sheet.semester, yearFormat))
                 if (sheet.campus == BguCampus.EILAT) {
                     append(" · קמפוס אילת")
                 }

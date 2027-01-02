@@ -78,6 +78,7 @@ import com.betterbgu.app.ui.theme.AppErrorState
 import com.betterbgu.app.ui.theme.AppRefreshBox
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.GezerIcons
+import com.betterbgu.app.ui.theme.LocalAcademicYearFormat
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.StudyCardShape
 import com.betterbgu.app.ui.theme.formatLastUpdated
@@ -165,9 +166,12 @@ fun CourseGradesContent(
                     // 1. Exams section (always visible: upcoming with exact time/room, past/graded
                     // with scans & distribution, or a clear unavailable/connect state)
                     item(key = "exams_section_header") {
+                        val yearFormat = LocalAcademicYearFormat.current
                         SectionHeaderRow(
                             title = "Exams",
-                            subtitle = exams.semesterTitle?.let { GezerExamRules.formatShortSemesterChip(it) },
+                            subtitle = exams.semesterTitle?.let {
+                                GezerExamRules.formatShortSemesterChip(it, yearFormat)
+                            },
                         )
                     }
 

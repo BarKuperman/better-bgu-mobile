@@ -18,6 +18,7 @@ import com.betterbgu.app.core.notifications.AssignmentReminderScheduler
 import com.betterbgu.app.core.repository.MoodleRepository
 import com.betterbgu.app.core.security.CredentialProvider
 import com.betterbgu.app.core.security.SignOutCoordinator
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import com.betterbgu.app.core.settings.AnnouncementNotificationScope
 import com.betterbgu.app.core.settings.AppAccentColor
 import com.betterbgu.app.core.settings.AppSettings
@@ -183,6 +184,10 @@ class SettingsViewModel(
 
     fun setAccentColor(color: AppAccentColor) {
         viewModelScope.launch { settingsRepository.setAccentColor(color) }
+    }
+
+    fun setAcademicYearFormat(format: AcademicYearFormat) {
+        viewModelScope.launch { settingsRepository.setAcademicYearFormat(format) }
     }
 
     fun setDefaultCourseFilter(filter: CourseClassification) {

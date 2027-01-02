@@ -175,8 +175,10 @@ class WhatIfCalculatorViewModel(
         credentialStore.hasGezerIdFlow,
         localControls,
         catalogLocal,
-        settingsRepository.activeHistoricalCampusFlow,
-    ) { snapshot, hasId, controls, catState, activeCampus ->
+        settingsRepository.settingsFlow,
+    ) { snapshot, hasId, controls, catState, settings ->
+        val activeCampus = settings.effectiveBguCampus
+        val yearFormat = settings.academicYearFormat
         val computation = WhatIfCalculatorRules.compute(
             summary = snapshot.summary,
             bgu4uRecords = snapshot.bgu4uRecords,
@@ -219,9 +221,11 @@ class WhatIfCalculatorViewModel(
             emptyList()
         }
         val yearRange = catalog?.let {
-            val lo = com.betterbgu.app.core.bgu4u.Bgu4uRules.formatHebrewAcademicYear(it.minYear)
-            val hi = com.betterbgu.app.core.bgu4u.Bgu4uRules.formatHebrewAcademicYear(it.maxYear)
-            if (lo != null && hi != null) "$lo–$hi" else "${it.minYear}–${it.maxYear}"
+            com.betterbgu.app.core.bgu4u.Bgu4uRules.formatAcademicYearRange(
+                minYear = it.minYear,
+                maxYear = it.maxYear,
+                yearFormat = yearFormat,
+            )
         }
 
         WhatIfCalculatorUiState(

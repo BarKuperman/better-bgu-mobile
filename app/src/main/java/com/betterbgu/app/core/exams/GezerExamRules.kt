@@ -1,9 +1,11 @@
 package com.betterbgu.app.core.exams
 
+import com.betterbgu.app.core.bgu4u.Bgu4uRules
 import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.ExamGradeStatus
 import com.betterbgu.app.core.database.ExamRecordEntity
 import com.betterbgu.app.core.download.FilenameSanitizer
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.ZoneId
@@ -370,12 +372,83 @@ object GezerExamRules {
     fun normalizeMoedLabel(moed: String): String =
         moed.trim().replace(Regex("""\s+"""), " ")
 
-    fun formatShortSemesterChip(semesterTitle: String): String {
+    fun formatSemesterTitle(
+        semesterTitle: String,
+        yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
+    ): String {
+        if (yearFormat == AcademicYearFormat.HEBREW) return semesterTitle
+        val parsed = Bgu4uRules.parseGezerSemesterTitle(semesterTitle)
+        if (parsed != null) {
+            val (year, semester) = parsed
+            val semName = when (semester) {
+                1 -> "סמסטר א'"
+                2 -> "סמסטר ב'"
+                3 -> "סמסטר קיץ"
+                else -> "סמסטר $semester"
+            }
+            return "שנה\"ל $year $semName"
+        }
+        return replaceHebrewYearTokensWithGregorian(semesterTitle)
+    }
+
+    fun formatShortSemesterChip(
+        semesterTitle: String,
+        yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
+    ): String {
+        if (yearFormat == AcademicYearFormat.GREGORIAN) {
+            val parsed = Bgu4uRules.parseGezerSemesterTitle(semesterTitle)
+            if (parsed != null) {
+                val (year, semester) = parsed
+                val semName = when (semester) {
+                    1 -> "א'"
+                    2 -> "ב'"
+                    3 -> "קיץ"
+                    else -> semester.toString()
+                }
+                return "$year $semName"
+            }
+            return replaceHebrewYearTokensWithGregorian(
+                semesterTitle
+                    .removePrefix("שנה\"ל ")
+                    .replace("סמסטר ", "")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim(),
+            )
+        }
         return semesterTitle
             .removePrefix("שנה\"ל ")
             .replace("סמסטר ", "")
             .replace(Regex("""\s+"""), " ")
             .trim()
+    }
+
+    private val HEBREW_YEAR_TOKEN_REGEX = Regex("""תש([נסעפצ])["'״׳]{0,2}([א-ט])?""")
+
+    private fun replaceHebrewYearTokensWithGregorian(text: String): String {
+        return HEBREW_YEAR_TOKEN_REGEX.replace(text) { match ->
+            val tens = when (match.groupValues[1]) {
+                "נ" -> 50
+                "ס" -> 60
+                "ע" -> 70
+                "פ" -> 80
+                "צ" -> 90
+                else -> return@replace match.value
+            }
+            val ones = when (match.groupValues[2]) {
+                "" -> 0
+                "א" -> 1
+                "ב" -> 2
+                "ג" -> 3
+                "ד" -> 4
+                "ה" -> 5
+                "ו" -> 6
+                "ז" -> 7
+                "ח" -> 8
+                "ט" -> 9
+                else -> return@replace match.value
+            }
+            (5700 + tens + ones - 3760).toString()
+        }
     }
 
     fun formatShortPublishedAt(publishedAtText: String): String {

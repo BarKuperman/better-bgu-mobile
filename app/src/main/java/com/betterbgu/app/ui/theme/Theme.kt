@@ -11,6 +11,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -19,8 +20,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import com.betterbgu.app.core.settings.AppSettings
 import com.betterbgu.app.core.settings.ThemeMode
+
+val LocalAcademicYearFormat = staticCompositionLocalOf { AcademicYearFormat.HEBREW }
 
 private val AppTypography = Typography().run {
     copy(
@@ -75,7 +79,10 @@ fun BetterBguTheme(
     }
 
     // Keep overall UI LTR (English) while BidiText renders Hebrew content cleanly
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Ltr,
+        LocalAcademicYearFormat provides settings.academicYearFormat,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,

@@ -2,6 +2,7 @@ package com.betterbgu.app.core.bgu4u
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
@@ -75,6 +76,8 @@ data class BguCatalogTerm(
 ) : Comparable<BguCatalogTerm> {
     val packed: Int get() = year * 10 + semester
     val displayLabelHe: String get() = Bgu4uRules.formatSemesterLabelHe(year, semester)
+    fun displayLabel(yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW): String =
+        Bgu4uRules.formatSemesterLabelHe(year, semester, yearFormat)
 
     override fun compareTo(other: BguCatalogTerm): Int {
         val y = year.compareTo(other.year)
@@ -530,13 +533,13 @@ object BguCourseCatalogRules {
         return null
     }
 
-    fun formatActiveYearRangeHe(terms: List<BguCatalogTerm>): String? {
+    fun formatActiveYearRangeHe(
+        terms: List<BguCatalogTerm>,
+        yearFormat: AcademicYearFormat = AcademicYearFormat.HEBREW,
+    ): String? {
         val newest = terms.firstOrNull()?.year ?: return null
         val oldest = terms.lastOrNull()?.year ?: newest
-        val hi = Bgu4uRules.formatHebrewAcademicYear(newest)
-        if (newest == oldest) return hi
-        val lo = Bgu4uRules.formatHebrewAcademicYear(oldest)
-        return "$lo–$hi"
+        return Bgu4uRules.formatAcademicYearRange(oldest, newest, yearFormat)
     }
 
     /**

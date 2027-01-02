@@ -55,6 +55,7 @@ import com.betterbgu.app.core.bgu4u.Bgu4uSittingChipKind
 import com.betterbgu.app.core.network.bgu4u.Bgu4uGradeStatus
 import com.betterbgu.app.ui.theme.AppErrorBanner
 import com.betterbgu.app.ui.theme.BidiText
+import com.betterbgu.app.ui.theme.LocalAcademicYearFormat
 import com.betterbgu.app.ui.theme.StudyCardShape
 import com.betterbgu.app.ui.theme.rememberCourseAccent
 import java.util.Locale
@@ -182,6 +183,7 @@ fun Bgu4uGradesContent(
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val yearFormat = LocalAcademicYearFormat.current
                                 uiState.semesters.forEach { semKey ->
                                     val selected = semKey == uiState.selectedSemester
                                     Surface(
@@ -196,7 +198,7 @@ fun Bgu4uGradesContent(
                                             .clickable(role = Role.Tab) { onSelectSemester(semKey) },
                                     ) {
                                         Text(
-                                            text = semKey.displayLabelHe,
+                                            text = semKey.displayLabel(yearFormat),
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                             color = if (selected) {

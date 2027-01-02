@@ -117,6 +117,7 @@ import com.betterbgu.app.ui.theme.AppSnackbarHost
 import com.betterbgu.app.ui.theme.BidiText
 import com.betterbgu.app.ui.theme.GezerIcons
 import com.betterbgu.app.ui.theme.InlineFormError
+import com.betterbgu.app.ui.theme.LocalAcademicYearFormat
 import com.betterbgu.app.ui.theme.LocalWindowLayoutInfo
 import com.betterbgu.app.ui.theme.ReadableWidthContainer
 import com.betterbgu.app.ui.theme.StudyCardShape
@@ -613,6 +614,7 @@ private fun ExamsRtlTabListContent(
     onAddSingleToCalendar: (ExamCardModel) -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val yearFormat = LocalAcademicYearFormat.current
     val horizontalPadding = if (gridColumns > 1) 24.dp else 16.dp
     val activeListState = if (uiState.selectedTab == ExamsTab.UPCOMING) upcomingListState else gezerListState
 
@@ -832,7 +834,7 @@ private fun ExamsRtlTabListContent(
                         if (uiState.selectedSemesterTitle == null) {
                             item(key = "sem_hdr_${sectionIndex}_$semesterTitle") {
                                 BidiText(
-                                    text = semesterTitle,
+                                    text = GezerExamRules.formatSemesterTitle(semesterTitle, yearFormat),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
@@ -935,6 +937,7 @@ private fun SemesterFilterBar(
     selectedSemesterTitle: String?,
     onSelectSemester: (String?) -> Unit,
 ) {
+    val yearFormat = LocalAcademicYearFormat.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -944,7 +947,7 @@ private fun SemesterFilterBar(
     ) {
         for (semester in semesterTitles) {
             GezerPillChip(
-                label = GezerExamRules.formatShortSemesterChip(semester),
+                label = GezerExamRules.formatShortSemesterChip(semester, yearFormat),
                 selected = selectedSemesterTitle == semester,
                 onClick = { onSelectSemester(semester) },
             )
@@ -1298,6 +1301,8 @@ private fun SemesterSummaryHeroCard(
     summary: SemesterGradeSummary,
     compactHorizontal: Boolean,
 ) {
+    val yearFormat = LocalAcademicYearFormat.current
+    val formattedSemesterTitle = GezerExamRules.formatSemesterTitle(summary.semesterTitle, yearFormat)
     val tone90 = rememberGradeToneColors(95.0)
     val tone80 = rememberGradeToneColors(85.0)
     val toneBelow = GradeToneColors(
@@ -1324,7 +1329,7 @@ private fun SemesterSummaryHeroCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     BidiText(
-                        text = summary.semesterTitle,
+                        text = formattedSemesterTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
@@ -1399,7 +1404,7 @@ private fun SemesterSummaryHeroCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         BidiText(
-                            text = summary.semesterTitle,
+                            text = formattedSemesterTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,

@@ -443,9 +443,10 @@ private fun WhatIfCourseListContent(
                             selected = uiState.selectedSemester == null,
                             onClick = { onSelectSemester(null) },
                         )
+                        val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                         uiState.semesters.forEach { semKey ->
                             WhatIfChoiceChip(
-                                label = semKey.displayLabelHe,
+                                label = semKey.displayLabel(yearFormat),
                                 selected = uiState.selectedSemester == semKey,
                                 onClick = { onSelectSemester(semKey) },
                             )
@@ -834,12 +835,13 @@ private fun WhatIfCourseCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        val yearFormat = com.betterbgu.app.ui.theme.LocalAcademicYearFormat.current
                         val metaText = buildString {
                             if (item.courseCode.isNotBlank()) {
                                 append(item.courseCode)
                                 append(" · ")
                             }
-                            append(item.semesterKey.displayLabelHe)
+                            append(item.semesterKey.displayLabel(yearFormat))
                         }
                         BidiText(
                             text = metaText,

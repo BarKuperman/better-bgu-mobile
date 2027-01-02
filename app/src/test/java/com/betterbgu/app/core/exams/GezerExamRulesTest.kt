@@ -4,6 +4,7 @@ import com.betterbgu.app.core.database.CourseEntity
 import com.betterbgu.app.core.database.ExamGradeStatus
 import com.betterbgu.app.core.database.ExamNotebookStatus
 import com.betterbgu.app.core.database.ExamRecordEntity
+import com.betterbgu.app.core.settings.AcademicYearFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -502,5 +503,17 @@ class GezerExamRulesTest {
             "3 קורסים · ממוצע משוקלל (2/3 עם נק\"ז · 6 נק\"ז)",
             GezerExamRules.formatSummarySubtitleHe(partial),
         )
+    }
+
+    @Test
+    fun `formatSemesterTitle and formatShortSemesterChip honor Hebrew and Gregorian year formats`() {
+        val raw = "שנה\"ל תשפ''ו סמסטר ב'"
+        assertEquals(raw, GezerExamRules.formatSemesterTitle(raw, AcademicYearFormat.HEBREW))
+        assertEquals("שנה\"ל 2026 סמסטר ב'", GezerExamRules.formatSemesterTitle(raw, AcademicYearFormat.GREGORIAN))
+
+        assertEquals("תשפ''ו ב'", GezerExamRules.formatShortSemesterChip(raw, AcademicYearFormat.HEBREW))
+        assertEquals("2026 ב'", GezerExamRules.formatShortSemesterChip(raw, AcademicYearFormat.GREGORIAN))
+
+        assertEquals("כל הסמסטרים", GezerExamRules.formatSemesterTitle("כל הסמסטרים", AcademicYearFormat.GREGORIAN))
     }
 }
